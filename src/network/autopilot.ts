@@ -10,7 +10,8 @@ export interface AutoMove {
 
 /** The move the host has to make because no person will, or null while the game waits for a person. */
 export function nextAutoMove(state: GameState, standIns: ReadonlySet<string>): AutoMove | null {
-  // Nothing to decide here, and a phone with its screen off must not hold up the table.
+  // Nothing to decide here. Normally a screen reports that it has shown the walk, long before this is
+  // due, but a phone with its screen off must not hold up the table.
   if (state.phase === 'MOVING') {
     return { action: { type: 'FINISH_MOVE', playerId: activePlayerId(state) }, isWithdrawal: false }
   }

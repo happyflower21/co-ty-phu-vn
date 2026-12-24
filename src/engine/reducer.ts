@@ -14,26 +14,42 @@ import type {
   TradeSide,
 } from './types'
 
-const START_CASH = 15000
-const GO_BONUS = 2000
-export const JAIL_FINE = 500
-export const MIN_RAISE = 50
-/** `PropertyState.houses` value that means a hotel. */
-const HOTEL = 5
+const START_CASH = 2000
+const GO_BONUS = 300
+export const JAIL_FINE = 100
+export const MIN_RAISE = 20
+/** What building levels 1 and 2 costs, relative to the base price, for whoever cannot wait after buying the land. */
+const EARLY_BUILD = [1.2, 1.35]
 const MAX_JAIL_TURNS = 3
 const FESTIVAL_ROUNDS = 3
 const BLACKOUT_ROUNDS = 1
 
 // ---------- Queries (also used by the bots and the UI) ----------
 
-export const mortgageValue = (index: number): number => deedAt(index).price / 2
+const round10 = (amount: number): number => Math.round(amount / 10) * 10
 
-export const unmortgageCost = (index: number): number => (deedAt(index).price * 55) / 100
+export const mortgageValue = (index: number): number => round10(deedAt(index).price / 2)
 
-const houseRefund = (index: number): number => {
+/** Rounded up, so that it always exceeds what the mortgage brought in. */
+export const unmortgageCost = (index: number): number => Math.ceil((deedAt(index).price * 55) / 1000) * 10
+
+const buildCosts = (index: number): readonly number[] => {
   const deed = deedAt(index)
-  return deed.kind === 'STREET' ? deed.houseCost / 2 : 0
+  return deed.kind === 'STREET' ? deed.buildCosts : []
 }
+
+/** Base price of the next level, for a street that is no hotel yet. */
+export const nextLevelCost = (s: GameState, index: number): number => buildCosts(index)[s.properties[index].level]
+
+/** Price of a tile without an owner when its first `level` levels are built right away. */
+export const purchasePrice = (index: number, level: number): number =>
+  EARLY_BUILD.slice(0, level).reduce((sum, factor, i) => sum + round10(buildCosts(index)[i] * factor), deedAt(index).price)
+
+/** What tearing down the top level brings in. */
+export const houseRefund = (index: number, level: number): number => round10(buildCosts(index)[level - 1] / 2)
+
+const buildingRefund = (index: number, { level }: PropertyState): number =>
+  buildCosts(index).slice(0, level).reduce((sum, _, i) => sum + houseRefund(index, i + 1), 0)
 
 const playerById = (s: GameState, id: string): Player => s.players.find((p) => p.id === id)!
 
@@ -43,16 +59,21 @@ const playersInGame = (s: GameState): Player[] => s.players.filter((p) => !p.ban
 export const activePlayerId = (s: GameState): string =>
   s.debts[0]?.debtorId ?? s.players[s.currentPlayerIndex].id
 
+/** Whether one player owns every street of this color. */
+export function isMonopoly(s: GameState, index: number): boolean {
+  const { ownerId } = s.properties[index]
+  return ownerId !== null && deedAt(index).kind === 'STREET' && setOf(index).every((i) => s.properties[i].ownerId === ownerId)
+}
+
 /** Rent an opponent would pay on this tile right now. */
 export function getRent(s: GameState, index: number): number {
   const prop = s.properties[index]
   if (!prop.ownerId || prop.mortgaged || s.turn <= prop.blackoutUntil) return 0
   const deed = deedAt(index)
-  const set = setOf(index)
-  const owned = set.filter((i) => s.properties[i].ownerId === prop.ownerId).length
+  const owned = setOf(index).filter((i) => s.properties[i].ownerId === prop.ownerId).length
   let rent: number
   if (deed.kind === 'STREET') {
-    rent = deed.rents[prop.houses] * (prop.houses === 0 && owned === set.length ? 2 : 1)
+    rent = deed.rents[prop.level] * (isMonopoly(s, index) ? 2 : 1)
   } else if (deed.kind === 'STATION') {
     rent = STATION_RENTS[owned - 1]
   } else {
@@ -94,9 +115,10 @@ const PERMISSIONS: Record<
   FINISH_MOVE: { who: 'ACTIVE', phases: ['MOVING'] },
   BUY_PROPERTY: { who: 'ACTIVE', phases: ['ACTION'] },
   DECLINE_BUY: { who: 'ACTIVE', phases: ['ACTION'] },
+  SKIP_UPGRADE: { who: 'ACTIVE', phases: ['ACTION'] },
   APPLY_FESTIVAL: { who: 'ACTIVE', phases: ['ACTION'] },
   APPLY_BLACKOUT: { who: 'ACTIVE', phases: ['ACTION'] },
-  BUILD_HOUSE: { who: 'ACTIVE', phases: MANAGE },
+  BUILD_HOUSE: { who: 'ACTIVE', phases: ['ROLL', 'ACTION', 'END_TURN'] },
   UNMORTGAGE: { who: 'ACTIVE', phases: MANAGE },
   SELL_HOUSE: { who: 'ACTIVE', phases: RAISE_CASH },
   MORTGAGE: { who: 'ACTIVE', phases: RAISE_CASH },
@@ -105,6 +127,7 @@ const PERMISSIONS: Record<
 }
 
 const NO_CASH = 'Bạn không đủ tiền mặt.'
+const NOT_A_STREET = 'Chỉ xây được nhà trên ô đất có màu.'
 
 /**
  * Why the action is illegal right now, worded for the player, or null when it is legal.
@@ -130,11 +153,18 @@ export function getActionError(s: GameState, a: GameAction): string | null {
       if (!player.inJail) return 'Bạn đâu có ở trong tù.'
       return player.jailCards.length > 0 ? null : 'Bạn không có thẻ Miễn Tù.'
 
-    case 'BUY_PROPERTY':
+    case 'BUY_PROPERTY': {
       if (s.choice !== 'BUY') return 'Không có ô đất nào đang chờ mua.'
-      return player.cash >= deedAt(player.position).price ? null : NO_CASH
+      const level: number = a.level ?? 0
+      if (!Number.isInteger(level) || level < 0) return 'Thao tác không hợp lệ.'
+      if (level > EARLY_BUILD.length) return 'Lúc mua đất chỉ xây sẵn được tối đa Cấp 2.'
+      if (level > 0 && deedAt(player.position).kind !== 'STREET') return NOT_A_STREET
+      return player.cash >= purchasePrice(player.position, level) ? null : NO_CASH
+    }
     case 'DECLINE_BUY':
       return s.choice === 'BUY' ? null : 'Không có ô đất nào đang chờ mua.'
+    case 'SKIP_UPGRADE':
+      return s.choice === 'UPGRADE' ? null : 'Không có ô đất nào đang chờ nâng cấp.'
 
     case 'PLACE_BID': {
       const error = bidderError(s, player)
@@ -151,8 +181,9 @@ export function getActionError(s: GameState, a: GameAction): string | null {
 
     case 'SELL_HOUSE':
     case 'MORTGAGE':
-      // Pawning the only possible target of a festival or blackout would leave that card unplayable.
-      if (s.phase === 'ACTION' && s.choice !== 'BUY') return 'Hãy chọn ô đất cho thẻ vừa rút trước đã.'
+      // Only a purchase may need more cash: an upgrade is only offered to who can pay for it, and
+      // pawning the only possible target of a festival or blackout would leave that card unplayable.
+      if (s.phase === 'ACTION' && s.choice !== 'BUY') return 'Hãy hoàn tất lựa chọn đang chờ trước đã.'
       return deedError(s, player, a.type, a.tile)
     case 'BUILD_HOUSE':
     case 'UNMORTGAGE':
@@ -210,25 +241,33 @@ function deedError(
     return player.cash >= unmortgageCost(index) ? null : NO_CASH
   }
 
-  const set = setOf(index).map((i) => s.properties[i])
-  const houses = set.map((p) => p.houses)
   if (type === 'MORTGAGE') {
     if (prop.mortgaged) return 'Ô này đã thế chấp rồi.'
-    return Math.max(...houses) === 0 ? null : 'Phải bán hết nhà trong bộ màu trước khi thế chấp.'
+    return prop.level === 0 ? null : 'Phải bán hết nhà trên ô này trước khi thế chấp.'
   }
-  if (type === 'SELL_HOUSE') {
-    if (prop.houses === 0) return 'Ô này không có nhà để bán.'
-    return prop.houses === Math.max(...houses) ? null : 'Phải bán nhà đồng đều trong bộ màu.'
-  }
+  if (type === 'SELL_HOUSE') return prop.level > 0 ? null : 'Ô này không có nhà để bán.'
 
-  const deed = deedAt(index)
-  if (deed.kind !== 'STREET') return 'Chỉ xây được nhà trên ô đất có màu.'
-  if (set.some((p) => p.ownerId !== player.id)) return 'Cần sở hữu đủ bộ màu mới được xây nhà.'
-  if (set.some((p) => p.mortgaged)) return 'Phải chuộc hết đất trong bộ màu trước khi xây.'
-  if (prop.houses === HOTEL) return 'Ô này đã có khách sạn.'
-  if (prop.houses > Math.min(...houses)) return 'Phải xây nhà đồng đều trong bộ màu.'
-  return player.cash >= deed.houseCost ? null : NO_CASH
+  const error = upgradeError(s, index)
+  if (error) return error
+  if (s.phase === 'ACTION') {
+    if (index !== player.position) return 'Lúc này chỉ nâng cấp được ô bạn vừa dừng.'
+  } else if (!isMonopoly(s, index)) {
+    return 'Chưa đủ bộ màu thì chỉ nâng cấp được khi dừng ở ô này.'
+  }
+  return player.cash >= nextLevelCost(s, index) ? null : NO_CASH
 }
+
+/** Why no building on this tile can grow, wherever its owner stands and however rich they are. */
+function upgradeError(s: GameState, index: number): string | null {
+  const { level, mortgaged } = s.properties[index]
+  if (deedAt(index).kind !== 'STREET') return NOT_A_STREET
+  if (mortgaged) return 'Phải chuộc ô này trước khi xây.'
+  if (level === 3) return 'Ô này đã có khách sạn.'
+  return level < 2 || isMonopoly(s, index) ? null : 'Phải có đủ bộ màu mới xây được khách sạn.'
+}
+
+const canUpgrade = (s: GameState, owner: Player, index: number): boolean =>
+  !upgradeError(s, index) && owner.cash >= nextLevelCost(s, index)
 
 function tradeError(
   s: GameState,
@@ -259,7 +298,8 @@ function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | 
       return `${owner.name} không sở hữu ô đất này.`
     }
     if (s.properties[index].mortgaged) return 'Phải chuộc đất đang thế chấp trước khi giao dịch.'
-    if (setOf(index).some((i) => s.properties[i].houses > 0)) {
+    // Of the whole color, so that no hotel is left behind without its monopoly.
+    if (setOf(index).some((i) => s.properties[i].ownerId === owner.id && s.properties[i].level > 0)) {
       return 'Phải bán hết nhà trong bộ màu trước khi giao dịch.'
     }
   }
@@ -269,9 +309,9 @@ function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | 
 /** What selling every house and pawning every deed would bring in. */
 function raisableCash(s: GameState, playerId: string): number {
   return OWNABLE_TILES.reduce((sum, i) => {
-    const { ownerId, houses, mortgaged } = s.properties[i]
-    if (ownerId !== playerId) return sum
-    return sum + houses * houseRefund(i) + (mortgaged ? 0 : mortgageValue(i))
+    const prop = s.properties[i]
+    if (prop.ownerId !== playerId) return sum
+    return sum + buildingRefund(i, prop) + (prop.mortgaged ? 0 : mortgageValue(i))
   }, 0)
 }
 
@@ -279,7 +319,7 @@ function raisableCash(s: GameState, playerId: string): number {
 
 const newProperty = (): PropertyState => ({
   ownerId: null,
-  houses: 0,
+  level: 0,
   mortgaged: false,
   festivalUntil: 0,
   blackoutUntil: 0,
@@ -337,11 +377,13 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       finishMove(s, player, rng)
       break
 
-    case 'BUY_PROPERTY':
-      player.cash -= deedAt(player.position).price
-      s.properties[player.position].ownerId = player.id
+    case 'BUY_PROPERTY': {
+      const { level = 0 } = action
+      player.cash -= purchasePrice(player.position, level)
+      Object.assign(s.properties[player.position], { ownerId: player.id, level })
       s.choice = null
       break
+    }
     case 'DECLINE_BUY':
       s.choice = null
       s.auction = {
@@ -370,14 +412,22 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       closeAuction(s)
       break
 
-    case 'BUILD_HOUSE':
-      player.cash -= houseRefund(action.tile) * 2
-      s.properties[action.tile].houses++
+    case 'BUILD_HOUSE': {
+      player.cash -= nextLevelCost(s, action.tile)
+      s.properties[action.tile].level++
+      // Whoever landed here may go on for as long as there is something to build and cash to pay for it.
+      if (s.choice && !canUpgrade(s, player, action.tile)) s.choice = null
       break
-    case 'SELL_HOUSE':
-      player.cash += houseRefund(action.tile)
-      s.properties[action.tile].houses--
+    }
+    case 'SKIP_UPGRADE':
+      s.choice = null
       break
+    case 'SELL_HOUSE': {
+      const prop = s.properties[action.tile]
+      player.cash += houseRefund(action.tile, prop.level)
+      prop.level--
+      break
+    }
     case 'MORTGAGE':
       player.cash += mortgageValue(action.tile)
       s.properties[action.tile].mortgaged = true
@@ -514,6 +564,7 @@ function finishMove(s: GameState, player: Player, rng: Rng): void {
       const { ownerId } = s.properties[player.position]
       if (!ownerId) s.choice = 'BUY'
       else if (ownerId !== player.id) owe(s, player.id, ownerId, getRent(s, player.position))
+      else if (canUpgrade(s, player, player.position)) s.choice = 'UPGRADE'
       break
     }
     case 'TAX':
@@ -557,8 +608,8 @@ function drawCard(s: GameState, player: Player, deck: DeckKind, rng: Rng): void 
     case 'REPAIR': {
       let cost = 0
       for (const i of OWNABLE_TILES) {
-        const { ownerId, houses } = s.properties[i]
-        if (ownerId === player.id) cost += houses === HOTEL ? effect.perHotel : houses * effect.perHouse
+        const { ownerId, level } = s.properties[i]
+        if (ownerId === player.id && level > 0) cost += level === 3 ? effect.perHotel : effect.perHouse
       }
       owe(s, player.id, null, cost)
       break
@@ -628,8 +679,8 @@ function goBankrupt(s: GameState, player: Player): void {
   for (const i of OWNABLE_TILES) {
     const prop = s.properties[i]
     if (prop.ownerId !== player.id) continue
-    cash += prop.houses * houseRefund(i)
-    if (creditorId) Object.assign(prop, { ownerId: creditorId, houses: 0 })
+    cash += buildingRefund(i, prop)
+    if (creditorId) Object.assign(prop, { ownerId: creditorId, level: 0 })
     else s.properties[i] = newProperty()
   }
   if (creditorId) {

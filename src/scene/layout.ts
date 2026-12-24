@@ -1,0 +1,237 @@
+import { MathUtils, Vector3, type PerspectiveCamera } from 'three'
+import { BOARD, JAIL_TILE } from '../engine/boardData'
+import type { GameState, Player } from '../engine/types'
+
+// Where things are and how they move, as plain numbers: nothing here needs a browser, so all of it is
+// covered by tests. One unit is the width of a side tile.
+
+export const TILE_DEPTH = 1.6
+/** From the middle of the board to where the tiles begin, and to where they end. */
+export const SEA_HALF = 4.5
+export const BOARD_HALF = SEA_HALF + TILE_DEPTH
+/** Turns the square board into a diamond with Xuất Phát at six o'clock. */
+export const BOARD_YAW = -Math.PI / 4
+/** Depth of the color strip, where the houses stand. */
+const STRIP_DEPTH = 0.36
+
+export interface Point {
+  x: number
+  z: number
+}
+
+export interface TileSpot extends Point {
+  /** Turn that makes the tile readable: never more than 45° off in the default view. */
+  yaw: number
+  /** Where the inner edge is for someone reading the tile: above the text (-1) or below it (1). */
+  inner: -1 | 1
+  isCorner: boolean
+}
+
+export function spotOf(index: number): TileSpot {
+  const side = Math.floor(index / 10)
+  const step = index % 10
+  const isCorner = step === 0
+  const middle = SEA_HALF + TILE_DEPTH / 2
+  const along = isCorner ? middle : SEA_HALF + 0.5 - step
+  const [x, z] = [
+    [along, middle],
+    [-middle, along],
+    [-along, -middle],
+    [middle, -along],
+  ][side]
+  return {
+    x,
+    z,
+    yaw: isCorner ? -BOARD_YAW : side % 2 ? Math.PI / 2 : 0,
+    inner: side === 0 || side === 3 ? -1 : 1,
+    isCorner,
+  }
+}
+
+/** A point on a tile as its reader sees it: right and down from its middle. */
+export const onTile = ({ x, z, yaw }: TileSpot, right: number, down: number): Point => ({
+  x: x + right * Math.cos(yaw) + down * Math.sin(yaw),
+  z: z - right * Math.sin(yaw) + down * Math.cos(yaw),
+})
+
+/** The tile under a point of the board, or null for the sea and the frame. */
+export function tileAt({ x, z }: Point): number | null {
+  const [ax, az] = [Math.abs(x), Math.abs(z)]
+  if (Math.max(ax, az) > BOARD_HALF || Math.max(ax, az) <= SEA_HALF) return null
+  if (Math.min(ax, az) > SEA_HALF) return z > 0 ? (x > 0 ? 0 : 10) : x < 0 ? 20 : 30
+  const step = (along: number) => MathUtils.clamp(Math.round(SEA_HALF + 0.5 - along), 1, 9)
+  if (az > ax) return z > 0 ? step(x) : 20 + step(-x)
+  return x < 0 ? 10 + step(z) : 30 + step(-z)
+}
+
+/** Which of five models shows a building: land, house, villa, hotel, or the tower that Landmark 81 is named after. */
+export const lookOf = (tile: number, level: number): number => (level === 3 && tile === BOARD.length - 1 ? 4 : level)
+
+// ---------- Standing on a tile ----------
+
+type Offset = readonly [right: number, down: number]
+
+const CROWD: readonly (readonly Offset[])[] = [
+  [[0, 0]],
+  [[-0.25, 0], [0.25, 0]],
+  [[-0.25, -0.25], [0.25, -0.25], [0, 0.26]],
+  [[-0.25, -0.26], [0.25, -0.26], [-0.25, 0.26], [0.25, 0.26]],
+]
+/** Corners are read diagonally, so a crowd that follows their edges forms a diamond. */
+const CORNER_CROWD: readonly (readonly Offset[])[] = [
+  [[0, 0]],
+  [[-0.26, 0], [0.26, 0]],
+  [[-0.3, 0], [0.3, 0], [0, 0.38]],
+  [[0, -0.34], [-0.34, 0], [0.34, 0], [0, 0.34]],
+]
+/** Visitors keep to the path that runs around the cell. */
+const VISITORS: readonly Offset[] = [[-0.72, 0], [-0.36, 0.42], [-0.36, -0.42], [0, 0.8]]
+/** Middle of the cell, which fills the inner corner of the jail tile. */
+export const CELL: Offset = [0.44, 0]
+
+type Seated = Pick<Player, 'position' | 'inJail' | 'bankrupt'>
+
+/** Where the figure of `players[seat]` rests, next to everybody else on the same tile. */
+export function standingSpot(players: readonly Seated[], seat: number): Point {
+  const { position, inJail } = players[seat]
+  const isNeighbour = (p: Seated) => p.position === position && p.inJail === inJail && !p.bankrupt
+  const rank = players.slice(0, seat).filter(isNeighbour).length
+  const count = Math.min(Math.max(players.filter(isNeighbour).length, 1), CROWD.length)
+  const spot = spotOf(position)
+  if (position === JAIL_TILE && !inJail) {
+    const [right, down] = VISITORS[rank % VISITORS.length]
+    return onTile(spot, right, down)
+  }
+  const crowd = (spot.isCorner ? CORNER_CROWD : CROWD)[count - 1]
+  const [right, down] = crowd[rank % crowd.length]
+  if (inJail) return onTile(spot, CELL[0] + right * 0.8, CELL[1] + down * 0.8)
+  // Corners carry their building at the back, side tiles their houses along the inner edge.
+  return onTile(spot, right, down + (spot.isCorner ? 0.4 : (-spot.inner * STRIP_DEPTH) / 2))
+}
+
+// ---------- Moving ----------
+
+export const DICE_MS = 1350
+const HOP_MS = 290
+/** A card can send a figure almost once around the board, which must not take forever. */
+const LONGEST_WALK_MS = 4200
+
+export interface Walk {
+  /** Only a roll throws the dice; the walk that a card asks for starts at once. */
+  hasDice: boolean
+  /** The tiles stepped on, in order. */
+  tiles: number[]
+  hopMs: number
+  totalMs: number
+}
+
+/** What everyone's table has to show before the current move is over, or null when nobody is moving. */
+export function walkOf(state: GameState): Walk | null {
+  const { pendingSteps, lastCard } = state
+  if (state.phase !== 'MOVING' || pendingSteps === null) return null
+  const { position } = state.players[state.currentPlayerIndex]
+  const count = Math.abs(pendingSteps)
+  const tiles = Array.from(
+    { length: count },
+    (_, i) => (position + Math.sign(pendingSteps) * (i + 1) + BOARD.length) % BOARD.length,
+  )
+  const hopMs = Math.min(HOP_MS, LONGEST_WALK_MS / Math.max(count, 1))
+  // The engine clears the last card on every roll, so a card on the table means that it moves us.
+  const hasDice = lastCard === null
+  return { hasDice, tiles, hopMs, totalMs: (hasDice ? DICE_MS : 0) + count * hopMs }
+}
+
+/** The same for as long as one walk lasts, also after the host has reloaded, and different for the next one. */
+export function walkKey(state: GameState): string | null {
+  const { position } = state.players[state.currentPlayerIndex]
+  return walkOf(state) && `${rollKey(state)} ${position} ${state.pendingSteps}`
+}
+
+/**
+ * Different for any two rolls of a game: a second roll within a turn follows a double. Null until the
+ * first roll of a turn, because the state keeps the dice of the turn before.
+ */
+export const rollKey = ({ turn, doublesCount, canRoll, dice }: GameState): string | null =>
+  dice && (doublesCount > 0 || !canRoll) ? `${turn} ${doublesCount} ${dice.join(' ')}` : null
+
+// ---------- Dice ----------
+
+/** Faces of a die at rest, by axis. Opposite faces add up to seven. */
+export const DIE_FACES: readonly { value: number; normal: readonly [number, number, number] }[] = [
+  { value: 1, normal: [0, 1, 0] },
+  { value: 6, normal: [0, -1, 0] },
+  { value: 2, normal: [0, 0, 1] },
+  { value: 5, normal: [0, 0, -1] },
+  { value: 3, normal: [1, 0, 0] },
+  { value: 4, normal: [-1, 0, 0] },
+]
+
+/** Turn around x and z that brings a value to the top. */
+export const DIE_TURNS: Record<number, readonly [x: number, z: number]> = {
+  1: [0, 0],
+  2: [-Math.PI / 2, 0],
+  3: [0, Math.PI / 2],
+  4: [0, -Math.PI / 2],
+  5: [Math.PI / 2, 0],
+  6: [Math.PI, 0],
+}
+
+// ---------- Camera ----------
+
+/** Pixels that panels cover along each edge of the screen. */
+export interface Insets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export interface Framing {
+  distance: number
+  /** How far the picture has to slide, in pixels, to be centred between the panels. */
+  shift: { x: number; y: number }
+}
+
+/**
+ * The closest that a camera looking at the middle of the board can get with every point in view
+ * between the panels. Moves the camera while it tries.
+ */
+export function frameBoard(
+  camera: PerspectiveCamera,
+  { theta, phi }: { theta: number; phi: number },
+  points: readonly Vector3[],
+  { width, height }: { width: number; height: number },
+  insets: Insets,
+): Framing {
+  const room = {
+    x: Math.max(width - insets.left - insets.right, 1),
+    y: Math.max(height - insets.top - insets.bottom, 1),
+  }
+  const bounds = (distance: number) => {
+    camera.position.setFromSphericalCoords(distance, phi, theta)
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    const seen = points.map((point) => point.clone().project(camera))
+    const xs = seen.map(({ x }) => ((x + 1) / 2) * width)
+    const ys = seen.map(({ y }) => ((1 - y) / 2) * height)
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+  }
+  camera.clearViewOffset()
+  camera.aspect = width / height
+  camera.updateProjectionMatrix()
+  let [near, far] = [10, 400]
+  for (let i = 0; i < 24; i++) {
+    const distance = (near + far) / 2
+    const { left, right, top, bottom } = bounds(distance)
+    if (right - left <= room.x && bottom - top <= room.y) far = distance
+    else near = distance
+  }
+  const { left, right, top, bottom } = bounds(far)
+  return {
+    distance: far,
+    shift: {
+      x: insets.left + room.x / 2 - (left + right) / 2,
+      y: insets.top + room.y / 2 - (top + bottom) / 2,
+    },
+  }
+}

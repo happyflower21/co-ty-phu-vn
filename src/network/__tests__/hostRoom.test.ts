@@ -2,7 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActionError } from '../../engine/reducer'
 import type { GameAction, GameState, Token } from '../../engine/types'
 import { landOn, own, player, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
-import { AUCTION_MS, GRACE_MS, HostRoom, newRoom, OFFER_MS, type RoomSnapshot } from '../hostRoom'
+import {
+  AUCTION_MS,
+  GRACE_MS,
+  HostRoom,
+  newRoom,
+  OFFER_MS,
+  SNAPSHOT_VERSION,
+  WALK_MS,
+  type RoomSnapshot,
+} from '../hostRoom'
 import type { HostMessage, Link, Move, StateSync } from '../protocol'
 
 beforeEach(() => void vi.useFakeTimers())
@@ -248,9 +257,9 @@ describe('moves', () => {
     const { room, host, ids } = table((s, { a }) => own(s, a, [HOAN_KIEM, LANDMARK]))
     const build: Move = { type: 'BUILD_HOUSE', tile: LANDMARK }
     expect([host.play(room, build, 7), host.play(room, build, 7), host.play(room, build, 6)]).toEqual([null, null, null])
-    expect(host.sync.state.properties[LANDMARK].houses).toBe(1)
+    expect(host.sync.state.properties[LANDMARK].level).toBe(1)
     expect(host.sync.answer).toEqual({ id: 7, error: null })
-    expect(host.play(room, build, 8)).toBe('Phải xây nhà đồng đều trong bộ màu.')
+    expect(host.play(room, { ...build, tile: 5 }, 8)).toBe('Ô này không phải của bạn.')
     expect(host.sync.you).toBe(ids.a)
   })
 
@@ -293,7 +302,7 @@ describe('auction clock', () => {
     vi.advanceTimersByTime(AUCTION_MS)
     const { state, auctionMsLeft } = host.sync
     expect([state.phase, state.properties[LANDMARK].ownerId, auctionMsLeft]).toEqual(['END_TURN', ids.c, null])
-    expect(player(state, ids.c).cash).toBe(14800)
+    expect(player(state, ids.c).cash).toBe(1800)
   })
 
   it('is not extended by someone passing or dropping out', () => {
@@ -349,19 +358,35 @@ describe('bots', () => {
   })
 
   it('leave every walk its full time, even when the one before was cut short', () => {
+    // No screen reports anything here, so the host has to end the second walk by itself.
     const { room, host, ids } = table((s) => ({
       ...setPlayer(s, s.players[0].id, { position: 4 }),
       decks: { ...s.decks, CHANCE: ['CHANCE-1'] }, // walk on to GO
     }))
     vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.2) // a 1 and a 2, onto the card
     host.play(room, { type: 'ROLL_DICE' })
-    vi.advanceTimersByTime(700)
+    vi.advanceTimersByTime(WALK_MS - 100)
     host.play(room, { type: 'FINISH_MOVE' })
-    vi.advanceTimersByTime(700)
+    vi.advanceTimersByTime(WALK_MS - 1)
     expect(host.sync.state.phase).toBe('MOVING')
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(1)
     expect(host.sync.state.phase).not.toBe('MOVING')
     expect(player(host.sync.state, ids.a).position).toBe(0)
+  })
+
+  it('end their walk when the host has seen it, unlike people with a screen of their own', () => {
+    const { room, host, b, ids } = table((s) => skipTurn(s))
+    vi.spyOn(Math, 'random').mockReturnValue(0.2) // always a double 2, onto the income tax
+    b.play(room, { type: 'ROLL_DICE' })
+    room.finishMove()
+    expect(host.sync.state.phase).toBe('MOVING')
+    room.drop(b)
+    room.finishMove()
+    expect(host.sync.action).toEqual({ type: 'FINISH_MOVE', playerId: ids.b })
+    // Somebody else's turn to roll: there is no walk to end.
+    const { rev } = host.sync
+    room.finishMove()
+    expect([host.sync.rev, host.sync.state.phase]).toEqual([rev, 'ROLL'])
   })
 
   it('are not silenced by people who keep bidding', () => {
@@ -402,7 +427,7 @@ describe('bots', () => {
     const none = { cash: 0, tiles: [], jailCards: 0 }
     s = {
       ...s,
-      trade: { id: '3-1', fromId: bot, toId: b, give: { ...none, cash: 7000 }, receive: { ...none, tiles: [LANDMARK] } },
+      trade: { id: '3-1', fromId: bot, toId: b, give: { ...none, cash: 1500 }, receive: { ...none, tiles: [LANDMARK] } },
       tradesThisTurn: 1,
     }
     const again = open({ ...rest, state: s })
@@ -437,7 +462,7 @@ describe('bots', () => {
     const [a, , bot] = state.players.map((p) => p.id)
     const onHostTurn = { ...state, currentPlayerIndex: 0, phase: 'ROLL' as const, canRoll: true, pendingSteps: null }
     const secrets = { [a]: secretOf('An'), [b.sync.you]: secretOf('Bình') }
-    const again = open({ rev: 1, savedAt: 0, secrets, state: onHostTurn })
+    const again = open({ version: SNAPSHOT_VERSION, rev: 1, savedAt: 0, secrets, state: onHostTurn })
     const none = { cash: 0, tiles: [], jailCards: 0 }
     again.host.play(again.room, { type: 'PROPOSE_TRADE', toId: bot, give: { ...none, cash: 1 }, receive: { ...none, tiles: [HOAN_KIEM] } })
     expect(again.host.sync.state.trade).not.toBeNull()
@@ -502,7 +527,7 @@ describe('someone who is gone', () => {
 
   it('does not hold up a debt that is theirs to pay', () => {
     const { room, host, b, ids } = table((s, { a, b: bId }) =>
-      landOn(own(setPlayer(own(skipTurn(s), a, [LANDMARK, HOAN_KIEM]), bId, { cash: 100 }), bId, [5]), LANDMARK),
+      landOn(own(setPlayer(own(skipTurn(s), a, [LANDMARK, HOAN_KIEM]), bId, { cash: 250 }), bId, [5]), LANDMARK),
     )
     expect(host.sync.state.phase).toBe('DEBT_RESOLUTION')
     room.drop(b)
@@ -548,7 +573,9 @@ describe('host reload', () => {
   })
 })
 
+/** The simplest legal move for the host, whose screen also reports every walk as soon as it begins. */
 function playSimply(room: HostRoom, phone: Phone): void {
+  room.finishMove()
   const { state, you } = phone.sync
   const tiles = Object.keys(state.properties).map(Number)
   const moves: Move[] = [
@@ -562,6 +589,7 @@ function playSimply(room: HostRoom, phone: Phone): void {
       : []),
     { type: 'DECLINE_BUY' },
     { type: 'ROLL_DICE' },
+    { type: 'FINISH_MOVE' },
     { type: 'END_TURN' },
   ]
   const move = moves.find((m) => !getActionError(state, { ...m, playerId: you } as GameAction))

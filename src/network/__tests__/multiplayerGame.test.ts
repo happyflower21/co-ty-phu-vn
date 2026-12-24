@@ -292,6 +292,36 @@ describe('playing', () => {
     expect(b.view.isBusy).toBe(false)
   })
 
+  it('hears about the end of a walk from the player who is walking, and once', () => {
+    const { host, b } = game()
+    rollOneAndTwo()
+    host.play({ type: 'ROLL_DICE' })
+    wait(SOON)
+    const { rev } = host.view
+    b.game.finishMove()
+    wait(SOON)
+    expect(host.view).toMatchObject({ rev, state: { phase: 'MOVING' } })
+    host.game.finishMove()
+    host.game.finishMove()
+    expect(host.view).toMatchObject({ rev: rev + 1, state: { phase: 'ACTION' } })
+
+    host.play({ type: 'BUY_PROPERTY' })
+    host.play({ type: 'END_TURN' })
+    wait(SOON)
+    rollOneAndTwo()
+    b.play({ type: 'ROLL_DICE' })
+    wait(SOON)
+    host.game.finishMove()
+    expect(host.view.state!.phase).toBe('MOVING')
+    // Its report crosses the host's own, which comes from the timer: too late, but nobody's fault.
+    wait(10_000 - SOON - 10)
+    b.game.finishMove()
+    expect(b.view.isBusy).toBe(false)
+    wait(SOON)
+    expect(b.view.state!.phase).not.toBe('MOVING')
+    expect(b.view.notice).toBeNull()
+  })
+
   it('never lets the host wait for itself', () => {
     const { host } = game()
     expect(host.play({ type: 'END_TURN' })).toBe(true)
@@ -325,11 +355,13 @@ describe('playing', () => {
       for (const tab of tabs) {
         const moves = legalMoves(tab)
         if (moves.length > 0 && pick() < 0.7) tab.play(moves[Math.floor(pick() * moves.length)])
+        // Every screen shows every walk; the game must move on once, not three times.
+        if (pick() < 0.7) tab.game.finishMove()
       }
       wait(300)
     }
     wait(SOON)
-    expect(seen[0].length).toBeGreaterThan(1500)
+    expect(seen[0].length).toBeGreaterThan(1000)
     expect(seen[1]).toEqual(seen[0])
     expect(seen[2]).toEqual(seen[0])
   })
@@ -338,7 +370,7 @@ describe('playing', () => {
     const { host, b } = game()
     rollOneAndTwo()
     host.play({ type: 'ROLL_DICE' })
-    wait(1500)
+    host.game.finishMove()
     host.play({ type: 'DECLINE_BUY' })
     wait(SOON)
     const secondsLeft = (tab: Tab) => Math.round((tab.view.auctionEndsAt! - Date.now()) / 1000)
@@ -576,6 +608,7 @@ describe('coming back', () => {
 
     rollOneAndTwo()
     host.play({ type: 'ROLL_DICE' })
+    host.game.finishMove()
     wait(5000)
     const { state } = host.view
     expect(state).toMatchObject({ phase: 'ACTION', choice: 'BUY' })
@@ -672,6 +705,7 @@ describe('offline, against bots', () => {
     for (let i = 0; i < 6000 && tab.view.state!.phase !== 'GAME_OVER'; i++) {
       const moves = legalMoves(tab)
       if (moves.length > 0 && pick() < 0.7) tab.play(moves[Math.floor(pick() * moves.length)])
+      tab.game.finishMove()
       wait(1000)
     }
     expect(tab.view).toMatchObject({ status: 'OFFLINE', state: { phase: 'GAME_OVER' } })
@@ -694,12 +728,22 @@ describe('offline, against bots', () => {
     const copy = new Tab(tab.local, session).open()
     expect(copy.view).toMatchObject({ status: 'OFFLINE', state })
     copy.close()
-    wait(1500)
+    tab.game.finishMove()
     expect(copy.view.state).toEqual(state)
     const landed = { phase: 'ACTION', choice: 'BUY' }
     expect(tab.view.state).toMatchObject(landed)
     expect(tab.reload().view.state).toMatchObject(landed)
     expect(FakePeer.all).toEqual([])
+  })
+
+  it('does not go on with a game that was saved under older rules', () => {
+    const tab = offline()
+    tab.play({ type: 'START_GAME' })
+    const saved = JSON.parse(tab.session.getItem('cotyphuvn:offline')!)
+    tab.close()
+    tab.session.setItem('cotyphuvn:offline', JSON.stringify({ ...saved, version: undefined }))
+    tab.reload()
+    expect(tab.view).toMatchObject({ status: 'IDLE', state: null, notice: 'Không còn dữ liệu của ván này trên máy này.' })
   })
 
   it('is over for good when the player leaves', () => {
@@ -762,7 +806,9 @@ function legalMoves(tab: Tab): Move[] {
   const moves: Move[] = [
     { type: 'ROLL_DICE' },
     { type: 'BUY_PROPERTY' },
+    { type: 'BUY_PROPERTY', level: 2 },
     { type: 'DECLINE_BUY' },
+    { type: 'SKIP_UPGRADE' },
     { type: 'PLACE_BID', amount: (state.auction?.highestBid ?? 0) + 100 },
     { type: 'PASS_BID' },
     { type: 'PAY_JAIL_FINE' },

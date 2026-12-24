@@ -50,70 +50,70 @@ export const CARDS: readonly Card[] = [
       { kind: 'BLACKOUT' },
     ],
     [
-      'Mấy chỉ vàng cưới cất đáy tủ giờ lên giá chóng mặt. Bán chốt lời, nhận 1.5M.',
-      { kind: 'MONEY', amount: 1500 },
+      'Mấy chỉ vàng cưới cất đáy tủ giờ lên giá chóng mặt. Bán chốt lời, nhận 200k.',
+      { kind: 'MONEY', amount: 200 },
     ],
     [
-      'Clip bạn ngã xe tự nhiên lên xu hướng, nhãn hàng dầu gió tìm tới tận nhà. Nhận 500k.',
-      { kind: 'MONEY', amount: 500 },
+      'Clip bạn ngã xe tự nhiên lên xu hướng, nhãn hàng dầu gió tìm tới tận nhà. Nhận 100k.',
+      { kind: 'MONEY', amount: 100 },
     ],
     [
-      'Tấp vào mua ly trà đá, quay ra thấy biên bản đỗ xe sai chỗ. Nộp phạt 150k.',
-      { kind: 'MONEY', amount: -150 },
+      'Tấp vào mua ly trà đá, quay ra thấy biên bản đỗ xe sai chỗ. Nộp phạt 50k.',
+      { kind: 'MONEY', amount: -50 },
     ],
     [
-      'Lỡ miệng hô "hôm nay tôi bao". Trả tiền nhậu cho mỗi người chơi 500k.',
-      { kind: 'MONEY_EACH', amount: -500 },
+      'Lỡ miệng hô "hôm nay tôi bao". Trả tiền nhậu cho mỗi người chơi 50k.',
+      { kind: 'MONEY_EACH', amount: -50 },
     ],
     [
-      'Mùa mưa tới, nhà nào cũng dột. Chống thấm hết 250k mỗi căn nhà, 1M mỗi khách sạn.',
-      { kind: 'REPAIR', perHouse: 250, perHotel: 1000 },
+      'Mùa mưa tới, nhà nào cũng dột. Chống thấm hết 30k mỗi căn nhà, 100k mỗi khách sạn.',
+      { kind: 'REPAIR', perHouse: 30, perHotel: 100 },
     ],
   ]),
   ...deck('FORTUNE', [
     [
-      'Bà nội trúng số, chia cho đứa cháu hay gọi điện hỏi thăm nhất. Nhận 2M.',
-      { kind: 'MONEY', amount: 2000 },
+      'Bà nội trúng số, chia cho đứa cháu hay gọi điện hỏi thăm nhất. Nhận 300k.',
+      { kind: 'MONEY', amount: 300 },
     ],
     [
-      'Lương tháng 13 về tài khoản, tạm quên hết chuyện nghỉ việc. Nhận 1M.',
-      { kind: 'MONEY', amount: 1000 },
-    ],
-    [
-      'Chơi hụi 12 tháng, chủ hụi vẫn còn ở nhà. Nhận 1M.',
-      { kind: 'MONEY', amount: 1000 },
-    ],
-    [
-      'Dọn nhà đón Tết, bán được cả đống ve chai với cái tủ lạnh cũ. Nhận 500k.',
-      { kind: 'MONEY', amount: 500 },
-    ],
-    [
-      'Giặt quần jean, vớt được tờ tiền còn nguyên trong túi. Nhận 200k.',
+      'Lương tháng 13 về tài khoản, tạm quên hết chuyện nghỉ việc. Nhận 200k.',
       { kind: 'MONEY', amount: 200 },
     ],
     [
-      'Hôm nay sinh nhật bạn, ai cũng phải có phong bì. Mỗi người chơi tặng bạn 300k.',
-      { kind: 'MONEY_EACH', amount: 300 },
+      'Chơi hụi 12 tháng, chủ hụi vẫn còn ở nhà. Nhận 150k.',
+      { kind: 'MONEY', amount: 150 },
     ],
     [
-      'Mùa cưới, một tuần nhận bốn tấm thiệp hồng. Mừng mỗi người chơi 200k.',
-      { kind: 'MONEY_EACH', amount: -200 },
+      'Dọn nhà đón Tết, bán được cả đống ve chai với cái tủ lạnh cũ. Nhận 100k.',
+      { kind: 'MONEY', amount: 100 },
     ],
     [
-      'Răng khôn mọc đúng mùng Một, nha sĩ tính giá ngày Tết. Trả 1M.',
-      { kind: 'MONEY', amount: -1000 },
+      'Giặt quần jean, vớt được tờ tiền còn nguyên trong túi. Nhận 50k.',
+      { kind: 'MONEY', amount: 50 },
     ],
     [
-      'Họp phụ huynh đầu năm, về nhà với ba tờ danh sách khoản thu. Đóng 500k.',
-      { kind: 'MONEY', amount: -500 },
+      'Hôm nay sinh nhật bạn, ai cũng phải có phong bì. Mỗi người chơi tặng bạn 50k.',
+      { kind: 'MONEY_EACH', amount: 50 },
     ],
     [
-      'Triều cường ngập tới yên, xe chết máy giữa đường. Trả tiền sửa xe 300k.',
-      { kind: 'MONEY', amount: -300 },
+      'Mùa cưới, một tuần nhận bốn tấm thiệp hồng. Mừng mỗi người chơi 50k.',
+      { kind: 'MONEY_EACH', amount: -50 },
     ],
     [
-      'Phường nhắc sơn lại mặt tiền cho kịp đón đoàn kiểm tra. Trả 400k mỗi căn nhà, 1.2M mỗi khách sạn.',
-      { kind: 'REPAIR', perHouse: 400, perHotel: 1200 },
+      'Răng khôn mọc đúng mùng Một, nha sĩ tính giá ngày Tết. Trả 150k.',
+      { kind: 'MONEY', amount: -150 },
+    ],
+    [
+      'Họp phụ huynh đầu năm, về nhà với ba tờ danh sách khoản thu. Đóng 100k.',
+      { kind: 'MONEY', amount: -100 },
+    ],
+    [
+      'Triều cường ngập tới yên, xe chết máy giữa đường. Trả tiền sửa xe 50k.',
+      { kind: 'MONEY', amount: -50 },
+    ],
+    [
+      'Phường nhắc sơn lại mặt tiền cho kịp đón đoàn kiểm tra. Trả 30k mỗi căn nhà, 100k mỗi khách sạn.',
+      { kind: 'REPAIR', perHouse: 30, perHotel: 100 },
     ],
     [
       'Hát karaoke tới 2 giờ sáng, cả xóm cùng ký đơn. Vào tù ngay, không được nhận tiền qua ô Xuất Phát.',

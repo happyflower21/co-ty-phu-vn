@@ -24,7 +24,7 @@ const RULES: { key: keyof HouseRules; name: string; effect: string }[] = [
     name: 'Quỹ Đỗ Xe',
     effect: 'Tiền thuế, tiền phạt dồn vào ô Đỗ Xe, ai dừng ở đó nhận hết.',
   },
-  { key: 'doubleGoBonus', name: 'Thưởng đôi', effect: 'Dừng đúng ô Xuất Phát nhận 4M thay vì 2M.' },
+  { key: 'doubleGoBonus', name: 'Thưởng đôi', effect: 'Dừng đúng ô Xuất Phát nhận 600k thay vì 300k.' },
 ]
 
 const BOTS: { bot: BotPersonality; habit: string }[] = [

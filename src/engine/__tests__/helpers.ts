@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
-import { OWNABLE_TILES, setOf } from '../boardData'
+import { deedAt, OWNABLE_TILES } from '../boardData'
 import { CARDS } from '../cardsData'
-import { applyAction, createLobby, getActionError } from '../reducer'
+import { applyAction, createLobby, getActionError, isMonopoly } from '../reducer'
 import type {
   BotPersonality,
   CardEffect,
@@ -124,14 +124,13 @@ export function brokenInvariants(s: GameState): string[] {
   }
 
   for (const i of OWNABLE_TILES) {
-    const prop = s.properties[i]
-    const set = setOf(i).map((t) => s.properties[t])
-    if (prop.ownerId) check(!player(s, prop.ownerId).bankrupt, `tile ${i} belongs to a bankrupt player`)
-    else check(prop.houses === 0 && !prop.mortgaged, `unowned tile ${i} is not clean`)
-    if (prop.houses > 0) {
-      check(prop.houses <= 5, `tile ${i} has ${prop.houses} houses`)
-      check(set.every((p) => p.ownerId === prop.ownerId && !p.mortgaged), `houses on broken set of tile ${i}`)
-      check(set.every((p) => prop.houses - p.houses <= 1), `uneven houses around tile ${i}`)
+    const { ownerId, level, mortgaged } = s.properties[i]
+    if (ownerId) check(!player(s, ownerId).bankrupt, `tile ${i} belongs to a bankrupt player`)
+    else check(level === 0 && !mortgaged, `unowned tile ${i} is not clean`)
+    if (level !== 0) {
+      check([1, 2, 3].includes(level), `tile ${i} is at level ${level}`)
+      check(deedAt(i).kind === 'STREET' && !mortgaged, `tile ${i} may not have a building`)
+      check(level < 3 || isMonopoly(s, i), `a hotel without a monopoly on tile ${i}`)
     }
   }
 

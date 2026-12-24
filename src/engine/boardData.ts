@@ -1,77 +1,78 @@
 import type { ColorGroup, OwnableTile, StreetTile, Tile } from './types'
 
-const HOUSE_COST: Record<ColorGroup, number> = {
-  BROWN: 500,
-  LIGHT_BLUE: 500,
-  PINK: 1000,
-  ORANGE: 1000,
-  RED: 1500,
-  YELLOW: 1500,
-  GREEN: 2000,
-  DARK_BLUE: 2000,
+const GROUPS: Record<ColorGroup, Pick<StreetTile, 'buildCosts' | 'rents'>> = {
+  BROWN: { buildCosts: [40, 60, 100], rents: [15, 50, 120, 240] },
+  LIGHT_BLUE: { buildCosts: [60, 90, 140], rents: [25, 80, 180, 340] },
+  PINK: { buildCosts: [80, 120, 190], rents: [35, 110, 250, 460] },
+  ORANGE: { buildCosts: [110, 160, 240], rents: [45, 150, 330, 600] },
+  RED: { buildCosts: [140, 200, 300], rents: [60, 200, 420, 760] },
+  YELLOW: { buildCosts: [170, 250, 380], rents: [75, 250, 540, 950] },
+  GREEN: { buildCosts: [220, 320, 480], rents: [95, 320, 680, 1200] },
+  DARK_BLUE: { buildCosts: [280, 420, 650], rents: [130, 420, 900, 1600] },
 }
 
+/** The most expensive street of a group brings in a little more than the others. */
 const street = (
   name: string,
   group: ColorGroup,
   price: number,
-  rents: StreetTile['rents'],
-): StreetTile => ({ kind: 'STREET', name, group, price, rents, houseCost: HOUSE_COST[group] })
+  rents: StreetTile['rents'] = GROUPS[group].rents,
+): StreetTile => ({ kind: 'STREET', name, group, price, rents, buildCosts: GROUPS[group].buildCosts })
 
 /** The 40 tiles in walking order; the array index is the board position. */
 export const BOARD: readonly Tile[] = [
   /* 0 */ { kind: 'GO', name: 'Xuất Phát' },
-  /* 1 */ street('Lào Cai', 'BROWN', 600, [20, 100, 300, 900, 1600, 2500]),
+  /* 1 */ street('Lào Cai', 'BROWN', 60),
   /* 2 */ { kind: 'FORTUNE', name: 'Khí Vận' },
-  /* 3 */ street('Hà Giang', 'BROWN', 600, [40, 200, 600, 1800, 3200, 4500]),
-  /* 4 */ { kind: 'TAX', name: 'Thuế Thu Nhập', amount: 2000 },
-  /* 5 */ { kind: 'STATION', name: 'Ga Hà Nội', price: 2000 },
-  /* 6 */ street('Ninh Bình', 'LIGHT_BLUE', 1000, [60, 300, 900, 2700, 4000, 5500]),
+  /* 3 */ street('Hà Giang', 'BROWN', 80, [20, 60, 130, 270]),
+  /* 4 */ { kind: 'TAX', name: 'Thuế Thu Nhập', amount: 200 },
+  /* 5 */ { kind: 'STATION', name: 'Ga Hà Nội', price: 200 },
+  /* 6 */ street('Ninh Bình', 'LIGHT_BLUE', 100),
   /* 7 */ { kind: 'CHANCE', name: 'Cơ Hội' },
-  /* 8 */ street('Hạ Long', 'LIGHT_BLUE', 1000, [60, 300, 900, 2700, 4000, 5500]),
-  /* 9 */ street('Hải Phòng', 'LIGHT_BLUE', 1200, [80, 400, 1000, 3000, 4500, 6000]),
+  /* 8 */ street('Hạ Long', 'LIGHT_BLUE', 100),
+  /* 9 */ street('Hải Phòng', 'LIGHT_BLUE', 120, [30, 90, 200, 380]),
 
   /* 10 */ { kind: 'JAIL', name: 'Thăm Tù / Trong Tù' },
-  /* 11 */ street('Huế', 'PINK', 1400, [100, 500, 1500, 4500, 6250, 7500]),
-  /* 12 */ { kind: 'UTILITY', name: 'Điện lực EVN', price: 1500 },
-  /* 13 */ street('Hội An', 'PINK', 1400, [100, 500, 1500, 4500, 6250, 7500]),
-  /* 14 */ street('Đà Nẵng', 'PINK', 1600, [120, 600, 1800, 5000, 7000, 9000]),
-  /* 15 */ { kind: 'STATION', name: 'Sân bay Nội Bài', price: 2000 },
-  /* 16 */ street('Quy Nhơn', 'ORANGE', 1800, [140, 700, 2000, 5500, 7500, 9500]),
+  /* 11 */ street('Huế', 'PINK', 140),
+  /* 12 */ { kind: 'UTILITY', name: 'Điện lực EVN', price: 180 },
+  /* 13 */ street('Hội An', 'PINK', 140),
+  /* 14 */ street('Đà Nẵng', 'PINK', 160, [40, 120, 280, 520]),
+  /* 15 */ { kind: 'STATION', name: 'Sân bay Nội Bài', price: 200 },
+  /* 16 */ street('Quy Nhơn', 'ORANGE', 180),
   /* 17 */ { kind: 'FORTUNE', name: 'Khí Vận' },
-  /* 18 */ street('Nha Trang', 'ORANGE', 1800, [140, 700, 2000, 5500, 7500, 9500]),
-  /* 19 */ street('Đà Lạt', 'ORANGE', 2000, [160, 800, 2200, 6000, 8000, 10000]),
+  /* 18 */ street('Nha Trang', 'ORANGE', 180),
+  /* 19 */ street('Đà Lạt', 'ORANGE', 200, [50, 170, 370, 670]),
 
   /* 20 */ { kind: 'FREE_PARKING', name: 'Đỗ Xe Miễn Phí' },
-  /* 21 */ street('Cần Thơ', 'RED', 2200, [180, 900, 2500, 7000, 8750, 10500]),
+  /* 21 */ street('Cần Thơ', 'RED', 220),
   /* 22 */ { kind: 'CHANCE', name: 'Cơ Hội' },
-  /* 23 */ street('Vũng Tàu', 'RED', 2200, [180, 900, 2500, 7000, 8750, 10500]),
-  /* 24 */ street('Phú Quốc', 'RED', 2400, [200, 1000, 3000, 7500, 9250, 11000]),
-  /* 25 */ { kind: 'STATION', name: 'Ga Sài Gòn', price: 2000 },
-  /* 26 */ street('Thủ Đức', 'YELLOW', 2600, [220, 1100, 3300, 8000, 9750, 11500]),
-  /* 27 */ street('Thảo Điền', 'YELLOW', 2600, [220, 1100, 3300, 8000, 9750, 11500]),
-  /* 28 */ { kind: 'UTILITY', name: 'Cấp nước & Viễn thông', price: 1500 },
-  /* 29 */ street('Cầu Giấy', 'YELLOW', 2800, [240, 1200, 3600, 8500, 10250, 12000]),
+  /* 23 */ street('Vũng Tàu', 'RED', 220),
+  /* 24 */ street('Phú Quốc', 'RED', 250, [70, 220, 470, 850]),
+  /* 25 */ { kind: 'STATION', name: 'Ga Sài Gòn', price: 200 },
+  /* 26 */ street('Thủ Đức', 'YELLOW', 270),
+  /* 27 */ street('Thảo Điền', 'YELLOW', 270),
+  /* 28 */ { kind: 'UTILITY', name: 'Cấp nước & Viễn thông', price: 180 },
+  /* 29 */ street('Cầu Giấy', 'YELLOW', 300, [80, 280, 600, 1060]),
 
   /* 30 */ { kind: 'GO_TO_JAIL', name: 'Vào Tù' },
-  /* 31 */ street('Tây Hồ', 'GREEN', 3000, [260, 1300, 3900, 9000, 11000, 12750]),
-  /* 32 */ street('Phố đi bộ Nguyễn Huệ', 'GREEN', 3000, [260, 1300, 3900, 9000, 11000, 12750]),
+  /* 31 */ street('Tây Hồ', 'GREEN', 340),
+  /* 32 */ street('Phố đi bộ Nguyễn Huệ', 'GREEN', 340),
   /* 33 */ { kind: 'FORTUNE', name: 'Khí Vận' },
-  /* 34 */ street('Chợ Bến Thành', 'GREEN', 3200, [280, 1500, 4500, 10000, 12000, 14000]),
-  /* 35 */ { kind: 'STATION', name: 'Sân bay Tân Sơn Nhất', price: 2000 },
+  /* 34 */ street('Chợ Bến Thành', 'GREEN', 380, [110, 360, 760, 1340]),
+  /* 35 */ { kind: 'STATION', name: 'Sân bay Tân Sơn Nhất', price: 200 },
   /* 36 */ { kind: 'CHANCE', name: 'Cơ Hội' },
-  /* 37 */ street('Hồ Hoàn Kiếm', 'DARK_BLUE', 3500, [350, 1750, 5000, 11000, 13000, 15000]),
-  /* 38 */ { kind: 'TAX', name: 'Thuế Xa Xỉ', amount: 1000 },
-  /* 39 */ street('Landmark 81', 'DARK_BLUE', 4000, [500, 2000, 6000, 14000, 17000, 20000]),
+  /* 37 */ street('Hồ Hoàn Kiếm', 'DARK_BLUE', 450),
+  /* 38 */ { kind: 'TAX', name: 'Thuế Xa Xỉ', amount: 150 },
+  /* 39 */ street('Landmark 81', 'DARK_BLUE', 550, [150, 470, 1010, 1790]),
 ]
 
 export const JAIL_TILE = 10
 
 /** Rent for owning 1, 2, 3, 4 stations. */
-export const STATION_RENTS = [250, 500, 1000, 2000] as const
+export const STATION_RENTS = [50, 100, 200, 400] as const
 
 /** Rent per dice pip for owning 1 or 2 utilities. */
-export const UTILITY_RENTS = [40, 100] as const
+export const UTILITY_RENTS = [15, 35] as const
 
 const isOwnable = (tile: Tile): tile is OwnableTile => 'price' in tile
 

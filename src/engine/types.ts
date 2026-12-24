@@ -1,4 +1,4 @@
-// All money in the engine is an integer number of thousand đồng (600 = 600k, 1500 = 1.5M).
+// All money in the engine is an integer number of thousand đồng (60 = 60k, 1500 = 1.5M).
 
 /** Returns a float in [0, 1), like Math.random. Injected so every action can be replayed. */
 export type Rng = () => number
@@ -32,9 +32,10 @@ export interface StreetTile {
   name: string
   group: ColorGroup
   price: number
-  /** Rent with 0, 1, 2, 3, 4 houses, then a hotel. */
-  rents: readonly [number, number, number, number, number, number]
-  houseCost: number
+  /** Rent at levels 0 to 3, before a monopoly doubles it. */
+  rents: readonly [number, number, number, number]
+  /** Base price of going up to level 1, 2 and 3. */
+  buildCosts: readonly [number, number, number]
 }
 
 export type OwnableTile = StreetTile | { kind: 'STATION' | 'UTILITY'; name: string; price: number }
@@ -93,10 +94,12 @@ export interface Player {
 /** What the lobby knows about a player before the game starts. */
 export type Seat = Pick<Player, 'id' | 'name' | 'token' | 'bot'>
 
+/** Land only, small house, villa, hotel. */
+export type Level = 0 | 1 | 2 | 3
+
 export interface PropertyState {
   ownerId: string | null
-  /** 0-4 houses, 5 = hotel. */
-  houses: number
+  level: Level
   mortgaged: boolean
   /** Last `GameState.turn` on which rent is doubled; 0 = no festival. */
   festivalUntil: number
@@ -165,7 +168,7 @@ export interface GameState {
   /** Signed number of tiles the current player is about to move. */
   pendingSteps: number | null
   /** The decision the current player owes during ACTION. */
-  choice: 'BUY' | 'FESTIVAL' | 'BLACKOUT' | null
+  choice: 'BUY' | 'UPGRADE' | 'FESTIVAL' | 'BLACKOUT' | null
   /** Keyed by board index; ownable tiles only. */
   properties: Record<number, PropertyState>
   auction: AuctionState | null
@@ -187,8 +190,8 @@ export type GameAction = { playerId: string } & (
         | 'START_GAME'
         | 'ROLL_DICE'
         | 'FINISH_MOVE'
-        | 'BUY_PROPERTY'
         | 'DECLINE_BUY'
+        | 'SKIP_UPGRADE'
         | 'PASS_BID'
         | 'PAY_JAIL_FINE'
         | 'USE_JAIL_CARD'
@@ -205,6 +208,8 @@ export type GameAction = { playerId: string } & (
         | 'APPLY_BLACKOUT'
       tile: number
     }
+  /** `level` builds a small house or a villa right away, for a surcharge. */
+  | { type: 'BUY_PROPERTY'; level?: 0 | 1 | 2 }
   | { type: 'PLACE_BID'; amount: number }
   /** `bidCount` is the one the countdown ran for, so a last-second bid beats a stale timer. */
   | { type: 'RESOLVE_AUCTION'; bidCount: number }

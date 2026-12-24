@@ -1,0 +1,165 @@
+import { Mesh, Vector3, type Object3D } from 'three'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { act, edit, newGame, own, seededRng } from '../../engine/__tests__/helpers'
+import type { GameState } from '../../engine/types'
+import { nextAutoMove } from '../../network/autopilot'
+import { DICE_MS, DIE_FACES, standingSpot, tileAt, walkOf } from '../layout'
+import { mixPaints, type Paints } from '../paints'
+import { Pieces } from '../pieces'
+
+let paints: Paints
+
+beforeAll(() => {
+  vi.useFakeTimers()
+  // Just enough of a browser to paint the textures, which nobody looks at here.
+  const brush = new Proxy({}, { get: () => () => ({ width: 0, addColorStop: () => {} }) })
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => brush }) })
+  vi.stubGlobal('Path2D', function () {
+    return brush
+  })
+  vi.stubGlobal('ImageData', function (width: number, height: number) {
+    return { data: new Uint8ClampedArray(width * height * 4) }
+  })
+  paints = mixPaints()
+})
+
+/** What someone sees who opens the page now. */
+function open(state: GameState): Pieces {
+  const pieces = new Pieces(paints, state)
+  pieces.sync(state)
+  return pieces
+}
+
+/** Returns whether anything is still moving afterwards. */
+function wait(pieces: Pieces, ms: number): boolean {
+  vi.advanceTimersByTime(ms)
+  return pieces.animate(performance.now())
+}
+
+/** What a model is made of. Copies of one model share all of it. */
+function shapesOf(model: Object3D): string[] {
+  const shapes: string[] = []
+  model.traverse((part) => part instanceof Mesh && shapes.push(part.geometry.uuid))
+  return shapes
+}
+
+const tileOf = (pieces: Pieces, seat: number) => tileAt(pieces.whereIs(seat))
+
+/** The values on top of the dice, or undefined for one that stands on an edge. */
+const shown = (pieces: Pieces) =>
+  pieces['dice'].map(
+    ({ mesh }) => DIE_FACES.find(({ normal }) => new Vector3(...normal).applyQuaternion(mesh.quaternion).y > 0.999)?.value,
+  )
+
+describe('figures and dice', () => {
+  it('are always where the engine says by the time that a walk is reported to be over', () => {
+    const rng = seededRng(5)
+    const seen = new Set<string>()
+    let s = newGame(4, { speedMode: true }, ['AGGRESSIVE', 'TRADER', 'CAUTIOUS', 'TRADER'])
+    const pieces = open(s)
+    for (let step = 0; step < 1500 && s.phase !== 'GAME_OVER'; step++) {
+      const walk = walkOf(s)
+      const seat = s.currentPlayerIndex
+      if (walk) {
+        seen.add(walk.hasDice ? 'roll' : 'card')
+        if (walk.hasDice) {
+          wait(pieces, DICE_MS)
+          // Nobody sets off before the dice lie still.
+          expect([shown(pieces), tileOf(pieces, seat)], `step ${step}`).toEqual([s.dice, s.players[seat].position])
+        }
+        wait(pieces, walk.tiles.length * walk.hopMs)
+        expect(tileOf(pieces, seat), `step ${step}`).toBe(walk.tiles.at(-1))
+      } else if (step % 3) {
+        // The next state arrives while figures are still making room for each other.
+        wait(pieces, 50)
+      } else {
+        wait(pieces, 2000)
+        for (const [i, { bankrupt, inJail }] of s.players.entries()) {
+          seen.add(bankrupt ? 'bankrupt' : inJail ? 'jail' : 'free')
+          expect(pieces['figures'][i].root.visible).toBe(!bankrupt)
+          if (bankrupt) continue
+          const [{ x, z }, spot] = [pieces.whereIs(i), standingSpot(s.players, i)]
+          expect(Math.hypot(x - spot.x, z - spot.z), `player ${i} at step ${step}`).toBeLessThan(0.001)
+        }
+      }
+      const { action } = nextAutoMove(s, new Set())!
+      const [{ landsAt }] = pieces['dice']
+      s = act(s, action, rng)
+      pieces.sync(s)
+      expect(pieces['dice'][0].landsAt !== landsAt, `dice thrown by ${action.type} at step ${step}`).toBe(action.type === 'ROLL_DICE')
+    }
+    expect([...seen].sort()).toEqual(['bankrupt', 'card', 'free', 'jail', 'roll'])
+  })
+
+  it('show all of a walk to someone who reloads in the middle, whatever else happens meanwhile', () => {
+    const pips = [2, 3]
+    const s = act(newGame(2), { type: 'ROLL_DICE', playerId: 'a' }, () => (pips.shift()! - 0.5) / 6)
+    const { hopMs } = walkOf(s)!
+    const pieces = open(s)
+    expect(tileOf(pieces, 0)).toBe(0)
+    wait(pieces, DICE_MS + 2 * hopMs)
+    expect(tileOf(pieces, 0)).toBe(2)
+    pieces.sync(edit(s, (d) => void (d.players[1].cash += 1)))
+    wait(pieces, 3 * hopMs)
+    expect([wait(pieces, 500), shown(pieces), tileOf(pieces, 0)]).toEqual([false, [2, 3], 5])
+
+    const later = open(act(s, { type: 'FINISH_MOVE', playerId: 'a' }))
+    expect([wait(later, 0), shown(later), tileOf(later, 0)]).toEqual([false, [2, 3], 5])
+  })
+})
+
+describe('buildings', () => {
+  const FLAT = 0.05
+  /** Heights of what lies on a tile. */
+  const heights = (pieces: Pieces, tile: number) => pieces['tiles'].get(tile)!.group.children.map(({ position }) => position.y)
+  const isFalling = (pieces: Pieces, tile: number) => Math.max(0, ...heights(pieces, tile)) > 1
+
+  it('fall onto the card when they are bought or built, and at no other time', () => {
+    const land = own(newGame(2), 'a', [6])
+    const house = edit(land, (d) => void (d.properties[6].level = 1))
+    const pieces = open(newGame(2))
+    const steps: [what: string, state: GameState, falls: boolean][] = [
+      ['land is bought', land, true],
+      ['a house is built', house, true],
+      ['a festival is held', edit(house, (d) => void (d.properties[6].festivalUntil = 99)), false],
+      ['somebody else gets it', own(house, 'b', [6], { level: 1 }), true],
+      ['the house is sold', own(house, 'b', [6], { level: 0 }), false],
+      ['the bank gets it back', newGame(2), false],
+      ['somebody buys it with a villa on it', own(land, 'a', [6], { level: 2 }), true],
+    ]
+    for (const [what, state, falls] of steps) {
+      pieces.sync(state)
+      expect([wait(pieces, 200), isFalling(pieces, 6)], what).toEqual([falls, falls])
+      expect([wait(pieces, 1000), Math.max(0, ...heights(pieces, 6)) < FLAT], what).toEqual([false, true])
+    }
+    // Somebody who opens the page later finds everything standing.
+    expect([wait(open(house), 0), isFalling(open(house), 6)]).toEqual([false, false])
+  })
+
+  it('are told apart by level and by owner', () => {
+    const pieces = open(newGame(2))
+    const looks = ['a', 'b'].flatMap((id) =>
+      ([0, 1, 2, 3] as const).map((level) => {
+        pieces.sync(own(newGame(2), id, [37, 39], { level }))
+        return [37, 39].map((tile) => shapesOf(pieces['tiles'].get(tile)!.group).join())
+      }),
+    )
+    expect(new Set(looks.map(([hoanKiem]) => hoanKiem)).size).toBe(8)
+    // The tower instead of a hotel.
+    expect(looks.map(([hoanKiem, landmark]) => hoanKiem === landmark)).toEqual([true, true, true, false, true, true, true, false])
+  })
+
+  it('get a brass border once their owner has the whole color, closed around tiles that touch', () => {
+    const [ownsTwo, ownsAll] = [own(newGame(2), 'a', [11, 13]), own(newGame(2), 'a', [11, 13, 14])]
+    const pieces = open(ownsTwo)
+    const trimOf = (tile: number) => {
+      const shapes = shapesOf(pieces['tiles'].get(tile)!.group)
+      return pieces['models'].trims.findIndex((trim) => shapes.includes(shapesOf(trim)[0]))
+    }
+    expect([11, 13, 14].map(trimOf)).toEqual([-1, -1, -1])
+    pieces.sync(ownsAll)
+    // Reading them from the board's left side, 14 is to the right of 13.
+    expect([11, 13, 14].map(trimOf)).toEqual([0, 2, 1])
+    expect([wait(pieces, 200), isFalling(pieces, 11), wait(pieces, 1000)]).toEqual([true, true, false])
+  })
+})

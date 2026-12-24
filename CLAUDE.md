@@ -5,7 +5,7 @@
 - Tách bạch tuyệt đối 3 tầng:
   1. `src/engine/`: Pure TypeScript, KHÔNG import React, DOM, hay PeerJS. Mọi thay đổi state đi qua reducer thuần túy `applyAction(state, action, rng)`.
   2. `src/network/`: Host-Authoritative qua PeerJS (WebRTC P2P). Chỉ Host chạy reducer và broadcast `STATE_SYNC`.
-  3. `src/components/` & `src/audio/`: UI Isometric 2.5D + Web Audio API.
+  3. `src/components/`, `src/scene/` & `src/audio/`: UI React + bàn cờ 3D Three.js (toàn bộ mã Three.js nằm trong `src/scene/`) + Web Audio API.
 - Ngôn ngữ hiển thị trên UI: 100% tiếng Việt tự nhiên, không dịch thô. Code/comment/tên biến viết tiếng Anh.
 - Sau mỗi đợt bắt buộc chạy kiểm tra (`npx vitest run` và/hoặc `npm run build`) xanh 100% trước khi báo xong.
 

@@ -20,6 +20,8 @@ export const AUCTION_MS = 10_000
 export const GRACE_MS = 15_000
 /** Time for a person to think about a bot's offer before the bot takes it back and plays on. */
 export const OFFER_MS = 18_000
+/** Longer than the longest walk that a screen shows, and a page reload in the middle of it. */
+export const WALK_MS = 10_000
 const botDelay = () => 800 + Math.random() * 400
 
 export const BOT_NAMES: Record<BotPersonality, string> = {
@@ -40,8 +42,12 @@ interface Human {
   graceTimer?: Timer
 }
 
+/** To be raised whenever the rules or the shape of the state change: a game from before cannot go on. */
+export const SNAPSHOT_VERSION = 2
+
 /** Everything the host needs to carry on after a reload. Holds secrets, so it never leaves the host. */
 export interface RoomSnapshot {
+  version: number
   rev: number
   state: GameState
   secrets: Record<string, string>
@@ -52,7 +58,7 @@ export function newRoom(host: Profile): RoomSnapshot {
   const id = randomId()
   const rules = { speedMode: false, freeParkingJackpot: false, doubleGoBonus: false }
   const state = createLobby(id, [{ id, bot: null, ...distinct(host, []) }], rules)
-  return { rev: 0, state, secrets: { [id]: randomId() }, savedAt: Date.now() }
+  return { version: SNAPSHOT_VERSION, rev: 0, state, secrets: { [id]: randomId() }, savedAt: Date.now() }
 }
 
 /** Nobody shares a name or a token: a number is added, or another token is handed out. */
@@ -234,6 +240,13 @@ export class HostRoom {
     else this.apply(action)
   }
 
+  /** The host's own screen has shown the walk of a player who has no screen: a bot, or somebody gone. */
+  finishMove(): void {
+    const { phase, players, currentPlayerIndex } = this.state
+    const { id } = players[currentPlayerIndex]
+    if (phase === 'MOVING' && !this.humans.get(id)?.link) this.apply({ type: 'FINISH_MOVE', playerId: id })
+  }
+
   private apply(action: GameAction): void {
     const next = applyAction(this.state, action, Math.random)
     if (next !== this.state) this.commit(next, action)
@@ -245,6 +258,7 @@ export class HostRoom {
     this.rev++
     this.timeAuction()
     this.save({
+      version: SNAPSHOT_VERSION,
       rev: this.rev,
       state: next,
       secrets: Object.fromEntries([...this.humans].map(([id, human]) => [id, human.secret])),
@@ -292,7 +306,7 @@ export class HostRoom {
         const due = nextAutoMove(this.state, this.standIns())
         if (due) this.apply(due.action)
       },
-      move.isWithdrawal ? OFFER_MS : botDelay(),
+      move.isWithdrawal ? OFFER_MS : move.action.type === 'FINISH_MOVE' ? WALK_MS : botDelay(),
     )
   }
 

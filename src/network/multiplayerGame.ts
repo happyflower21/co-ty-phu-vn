@@ -1,5 +1,6 @@
+import { activePlayerId } from '../engine/reducer'
 import type { BotPersonality, GameAction, GameState, HouseRules } from '../engine/types'
-import { HostRoom, newRoom, type RoomSnapshot } from './hostRoom'
+import { HostRoom, newRoom, SNAPSHOT_VERSION, type RoomSnapshot } from './hostRoom'
 import { dialRoom, openRoom, type Failure, type HangUp } from './peerManager'
 import {
   cleanProfile,
@@ -228,7 +229,7 @@ export class MultiplayerGame {
   private takeHostSeat(roomCode: string | null, isNew: boolean): void {
     const [storage, key] = this.slotOf(roomCode)
     const snapshot = isNew ? newRoom(this.view.profile) : read<RoomSnapshot>(storage, key)
-    if (!snapshot) {
+    if (snapshot?.version !== SNAPSHOT_VERSION) {
       return this.goHome(`Không còn dữ liệu của ${roomCode ? `phòng ${roomCode}` : 'ván này'} trên máy này.`)
     }
     const { secrets, state } = snapshot
@@ -306,6 +307,15 @@ export class MultiplayerGame {
     this.set({ isBusy: true, notice: null })
     this.link.send({ type: 'PLAYER_ACTION', id: this.lastMoveId, move })
     return true
+  }
+
+  /** This screen has shown the whole walk. Only one of all screens at the table passes that on. */
+  finishMove = (): void => {
+    const { state, myId } = this.view
+    if (state?.phase !== 'MOVING') return
+    if (activePlayerId(state) !== myId) return this.room?.finishMove()
+    // Not through `play`: nobody pressed anything, so there is nothing to wait for or to explain.
+    this.link?.send({ type: 'PLAYER_ACTION', id: ++this.lastMoveId, move: { type: 'FINISH_MOVE' } })
   }
 
   sendChat = (text: string): void => this.link?.send({ type: 'CHAT_MSG', text })

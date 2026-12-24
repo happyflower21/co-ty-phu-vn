@@ -1,14 +1,23 @@
 import { X } from 'lucide-react'
-import DebugScreen from './components/DebugScreen'
+import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
 import LobbyScreen from './components/LobbyScreen'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
+
+// The three-dimensional board is many times the size of the lobby, so it follows while people gather.
+const loadGameScreen = () => import('./components/GameScreen')
+const GameScreen = lazy(loadGameScreen)
 
 export default function App() {
   const game = useMultiplayerGame()
   const { status, isHost, state, notice } = game
+  const isPlaying = state !== null && state.phase !== 'LOBBY'
+  useEffect(() => void loadGameScreen().catch(() => {}), [])
   return (
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center px-3 py-5 sm:px-6">
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-3 top-3 z-10 grid justify-items-center gap-2">
+      <div
+        aria-live="polite"
+        className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'top-24 portrait:top-44' : 'top-3'}`}
+      >
         {status === 'RECONNECTING' && state && (
           <p className="rounded-md bg-walnut px-5 py-3 font-bold text-paper shadow-card">
             {isHost
@@ -32,7 +41,34 @@ export default function App() {
           </div>
         )}
       </div>
-      {state && state.phase !== 'LOBBY' ? <DebugScreen game={game} state={state} /> : <LobbyScreen game={game} />}
+      {isPlaying ? (
+        <SafetyNet>
+          <Suspense fallback={<p className="text-center text-lg font-bold">Đang lấy bàn cờ ra…</p>}>
+            <GameScreen game={game} state={state} />
+          </Suspense>
+        </SafetyNet>
+      ) : (
+        <LobbyScreen game={game} />
+      )}
     </main>
   )
+}
+
+/** For a board that cannot be downloaded or drawn. Reloading is safe: every tab finds back to its seat. */
+class SafetyNet extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
+  state = { hasFailed: false }
+  static getDerivedStateFromError() {
+    return { hasFailed: true }
+  }
+  render() {
+    if (!this.state.hasFailed) return this.props.children
+    return (
+      <div className="sheet mx-auto grid max-w-md justify-items-center gap-4 px-8 py-7 text-center">
+        <p className="text-lg font-bold">Bàn cờ chưa mở lên được. Bạn kiểm tra mạng rồi tải lại trang, ván đang chơi vẫn còn.</p>
+        <button type="button" className="btn btn-brick" onClick={() => location.reload()}>
+          Tải lại trang
+        </button>
+      </div>
+    )
+  }
 }

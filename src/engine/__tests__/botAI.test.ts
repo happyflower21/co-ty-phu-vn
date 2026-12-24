@@ -31,15 +31,13 @@ const decide = (s: GameState, id = 'a') => decideBotAction(s, id)
 describe('deedWorth', () => {
   it('values a deed by what it does to its set', () => {
     const s = newGame()
-    const plain = deedWorth(s, 'a', 16)
+    const plain = deedWorth(own(s, 'b', [18]), 'a', 16)
     const started = deedWorth(own(s, 'a', [18]), 'a', 16)
     const blocking = deedWorth(own(s, 'b', [18, 19]), 'a', 16)
     const completing = deedWorth(own(s, 'a', [18, 19]), 'a', 16)
-    const contested = deedWorth(own(s, 'b', [18]), 'a', 16)
-    expect([contested, plain, started, blocking, completing]).toEqual(
-      [contested, plain, started, blocking, completing].sort((a, b) => a - b),
-    )
-    expect(new Set([contested, plain, started, blocking, completing]).size).toBe(5)
+    expect(plain).toBeLessThan(started)
+    expect(started).toBeLessThan(blocking)
+    expect(blocking).toBeLessThan(completing)
   })
 
   it('values stations more with every station owned', () => {
@@ -48,18 +46,44 @@ describe('deedWorth', () => {
 })
 
 describe('buying and bidding', () => {
-  const buys = (personality: BotPersonality, cash: number, tile = 24) =>
-    decide(landOn(setPlayer(botGame(personality), 'a', { cash }), tile))!.type === 'BUY_PROPERTY'
+  /** The level at which each personality buys Phú Quốc (250k, 420k or 690k), or null if it does not. */
+  const levels = (cash: number) =>
+    ALL.map((personality) => {
+      const action = decide(landOn(setPlayer(botGame(personality), 'a', { cash }), 24))!
+      return action.type === 'BUY_PROPERTY' ? action.level : null
+    })
 
   it('spends down to a reserve that depends on the personality', () => {
-    expect(ALL.map((p) => buys(p, 2400 + 2500))).toEqual([true, true, true]) // Phú Quốc, 2.4M
-    expect(ALL.map((p) => buys(p, 2400 + 1500))).toEqual([true, true, false])
-    expect(ALL.map((p) => buys(p, 2400 + 500))).toEqual([true, false, false])
-    expect(ALL.map((p) => buys(p, 2399))).toEqual([false, false, false])
+    expect(levels(250 + 250)).toEqual([0, 0, 0])
+    expect(levels(250 + 200)).toEqual([0, 0, null])
+    expect(levels(250 + 100)).toEqual([0, null, null])
+    expect(levels(250 + 99)).toEqual([null, null, null])
+  })
+
+  it('weighs the surcharge for building early against the cash it has left', () => {
+    expect(levels(2300)).toEqual([2, 2, 2])
+    expect(levels(2000)).toEqual([2, 2, 1])
+    expect(levels(1200)).toEqual([2, 1, 0])
+    expect(levels(1000)).toEqual([2, 0, 0])
+    expect(levels(700)).toEqual([1, 0, 0])
+  })
+
+  it('never pays the surcharge for the street that completes a color, but builds there right after', () => {
+    let s = landOn(own(botGame('AGGRESSIVE'), 'a', [21, 23]), 24)
+    const purchase = decide(s)!
+    expect(purchase).toMatchObject({ type: 'BUY_PROPERTY', level: 0 })
+    s = act(s, purchase)
+    expect(decide(s)).toMatchObject({ type: 'BUILD_HOUSE' })
+  })
+
+  it('buys stations and companies without asking for a building', () => {
+    for (const tile of [5, 12]) {
+      expect(decide(landOn(botGame('AGGRESSIVE'), tile))).toMatchObject({ type: 'BUY_PROPERTY', level: 0 })
+    }
   })
 
   it('digs into the reserve to finish a set', () => {
-    const s = setPlayer(botGame('CAUTIOUS'), 'a', { cash: 2400 + 1000 })
+    const s = setPlayer(botGame('CAUTIOUS'), 'a', { cash: 250 + 150 })
     expect(decide(landOn(s, 24))!.type).toBe('DECLINE_BUY')
     expect(decide(landOn(own(s, 'a', [21, 23]), 24))!.type).toBe('BUY_PROPERTY')
   })
@@ -74,7 +98,7 @@ describe('buying and bidding', () => {
       const action = decide(auction)!
       if (action.type !== 'PLACE_BID') return best
       best = action.amount
-      auction = act(act(auction, action), { type: 'PLACE_BID', playerId: 'b', amount: best + 50 })
+      auction = act(act(auction, action), { type: 'PLACE_BID', playerId: 'b', amount: best + 20 })
     }
   }
 
@@ -83,7 +107,7 @@ describe('buying and bidding', () => {
     const plain = ceiling(game)
     const blocking = ceiling(own(game, 'c', [21, 23]))
     const completing = ceiling(own(game, 'a', [21, 23]))
-    expect(plain).toBeGreaterThanOrEqual(2400)
+    expect(plain).toBeGreaterThanOrEqual(250)
     expect(blocking).toBeGreaterThan(plain)
     expect(completing).toBeGreaterThan(blocking)
 
@@ -92,11 +116,11 @@ describe('buying and bidding', () => {
   })
 
   it('never bids into its reserve, and waits while it leads', () => {
-    expect(ceiling(setPlayer(botGame('CAUTIOUS'), 'a', { cash: 2300 }))).toBe(300)
-    expect(ceiling(setPlayer(botGame('CAUTIOUS'), 'a', { cash: 1000 }))).toBe(0)
+    expect(ceiling(setPlayer(botGame('CAUTIOUS'), 'a', { cash: 290 }))).toBe(40)
+    expect(ceiling(setPlayer(botGame('CAUTIOUS'), 'a', { cash: 250 }))).toBe(0)
 
     const open = act(landOn(botGame('AGGRESSIVE'), 24), { type: 'DECLINE_BUY', playerId: 'a' })
-    expect(decide(open)).toMatchObject({ amount: 1200 }) // half of 2.4M
+    expect(decide(open)).toMatchObject({ amount: 130 }) // half of 250k
     const leading = act(open, decide(open)!)
     expect(leading.auction!.highestBidderId).toBe('a')
     expect(decide(leading)).toBeNull()
@@ -104,26 +128,50 @@ describe('buying and bidding', () => {
 })
 
 describe('managing deeds', () => {
-  it.each([
-    ['AGGRESSIVE', 5],
-    ['TRADER', 4],
-    ['CAUTIOUS', 3],
-  ] as const)('%s builds evenly up to %i houses', (personality, houses) => {
-    let s = endOfTurn(own(setPlayer(botGame(personality), 'a', { cash: 50000 }), 'a', [16, 18, 19]))
+  /** Lets "a" do whatever it wants before ending the turn. */
+  const manage = (s: GameState) => {
     for (let action = decide(s)!; action.type !== 'END_TURN'; action = decide(s)!) s = act(s, action)
-    expect([16, 18, 19].map((i) => s.properties[i].houses)).toEqual([houses, houses, houses])
+    return s
+  }
+
+  it.each(ALL)('%s turns a monopoly into hotels when it can afford to', (personality) => {
+    const s = manage(endOfTurn(own(setPlayer(botGame(personality), 'a', { cash: 3000 }), 'a', [16, 18, 19])))
+    expect([16, 18, 19].map((i) => s.properties[i].level)).toEqual([3, 3, 3])
   })
 
   it('stops building at its reserve', () => {
-    let s = endOfTurn(own(setPlayer(botGame('TRADER'), 'a', { cash: 3900 }), 'a', [16, 18, 19]))
-    for (let action = decide(s)!; action.type !== 'END_TURN'; action = decide(s)!) s = act(s, action)
-    expect(player(s, 'a').cash).toBe(1900)
+    // Đà Lạt twice for 110k and 160k. Another 110k would leave less than 200k.
+    const s = manage(endOfTurn(own(setPlayer(botGame('TRADER'), 'a', { cash: 570 }), 'a', [16, 18, 19])))
+    expect([player(s, 'a').cash, s.properties[19].level]).toEqual([300, 2])
+  })
+
+  it('upgrades the street it lands on, down to its reserve', () => {
+    const landed = (cash: number) => landOn(own(setPlayer(botGame('TRADER'), 'a', { cash }), 'a', [19]), 19)
+    expect(decide(landed(310))).toMatchObject({ type: 'BUILD_HOUSE', tile: 19 })
+    expect(decide(landed(309))).toMatchObject({ type: 'SKIP_UPGRADE' })
+  })
+
+  it('clears its villas out of split colors once everybody is too rich for rents to matter', () => {
+    const split = own(own(newGame(2, {}, ['TRADER', 'TRADER']), 'a', [16, 18, 37], { level: 2 }), 'b', [19, 39], { level: 2 })
+    const rich = setPlayer(setPlayer(split, 'a', { cash: 9000 }), 'b', { cash: 9000 })
+    const levels = (s: GameState, id: string) =>
+      Object.values(s.properties).filter((p) => p.ownerId === id).map((p) => p.level)
+
+    const cleared = manage(endOfTurn(own(rich, 'a', [1, 3], { level: 3 }), [1, 2]))
+    expect(levels(cleared, 'a')).toEqual([3, 3, 0, 0, 0]) // the monopoly on the first color stays
+    const nextRoll = edit(cleared, (d) => void Object.assign(d, { phase: 'ROLL', canRoll: true }))
+    expect(decide(landOn(nextRoll, 37))).toMatchObject({ type: 'SKIP_UPGRADE' })
+    // With the other side cleared too, the colors can be completed by trading again.
+    expect(decide(endOfTurn(own(cleared, 'b', [19, 39], { level: 0 })))).toMatchObject({ type: 'PROPOSE_TRADE' })
+
+    const stillDecided = manage(endOfTurn(setPlayer(rich, 'b', { cash: 500 }), [1, 2]))
+    expect(levels(stillDecided, 'a')).toEqual([2, 2, 2])
   })
 
   it('buys back pawned deeds, those of a set first', () => {
-    const s = own(setPlayer(botGame('TRADER'), 'a', { cash: 5000 }), 'a', [5, 16, 18, 19], { mortgaged: true })
+    const s = own(setPlayer(botGame('TRADER'), 'a', { cash: 1000 }), 'a', [5, 16, 18, 19], { mortgaged: true })
     expect(decide(endOfTurn(s))).toMatchObject({ type: 'UNMORTGAGE', tile: 19 })
-    expect(decide(endOfTurn(setPlayer(s, 'a', { cash: 1500 })))!.type).toBe('END_TURN')
+    expect(decide(endOfTurn(setPlayer(s, 'a', { cash: 299 })))!.type).toBe('END_TURN')
   })
 
   it('puts a festival on its best deed and a blackout on the scariest one', () => {
@@ -139,7 +187,7 @@ describe('jail', () => {
   it('hurries out while there is land to buy, sits it out later', () => {
     expect(decide(jailed({ jailCards: ['CHANCE-9'] }))!.type).toBe('USE_JAIL_CARD')
     expect(decide(jailed())!.type).toBe('PAY_JAIL_FINE')
-    expect(decide(jailed({ cash: 1600 }))!.type).toBe('ROLL_DICE')
+    expect(decide(jailed({ cash: 299 }))!.type).toBe('ROLL_DICE')
     const lateGame = own(jailed(), 'b', Object.keys(jailed().properties).map(Number))
     expect(decide(lateGame)!.type).toBe('ROLL_DICE')
   })
@@ -147,8 +195,8 @@ describe('jail', () => {
 
 describe('debts', () => {
   it('pawns the least valuable deeds first and sells houses only when it must', () => {
-    let s = own(own(setPlayer(botGame('TRADER'), 'a', { cash: 0 }), 'a', [16, 18, 19], { houses: 1 }), 'a', [1, 3, 5])
-    s = edit(landOn(s, 4), (d) => void (d.debts[0].amount = 5000))
+    let s = own(own(setPlayer(botGame('TRADER'), 'a', { cash: 0 }), 'a', [16, 18, 19], { level: 1 }), 'a', [1, 3, 5])
+    s = edit(landOn(s, 4), (d) => void (d.debts[0].amount = 600))
     const steps: unknown[] = []
     while (s.phase === 'DEBT_RESOLUTION') {
       const action = decide(s)!
@@ -157,10 +205,11 @@ describe('debts', () => {
     }
     expect(steps).toEqual([
       ['MORTGAGE', 1], ['MORTGAGE', 3], ['MORTGAGE', 5],
-      ['SELL_HOUSE', 16], ['SELL_HOUSE', 18], ['SELL_HOUSE', 19],
-      ['MORTGAGE', 16], ['MORTGAGE', 18], ['MORTGAGE', 19],
+      ['SELL_HOUSE', 16], ['MORTGAGE', 16],
+      ['SELL_HOUSE', 18], ['MORTGAGE', 18],
+      ['SELL_HOUSE', 19], ['MORTGAGE', 19],
     ])
-    expect(player(s, 'a').cash).toBe(1600 + 1500 + 2800 - 5000) // deeds, houses, streets, debt
+    expect(player(s, 'a').cash).toBe(170 + 180 + 280 - 600) // deeds, houses, streets, debt
   })
 
   it('gives up at once when nothing can cover the debt', () => {
@@ -191,7 +240,7 @@ describe('trading', () => {
   })
 
   it('offers the deed the other player is missing when cash is short', () => {
-    const s = own(own(setPlayer(oneShort, 'a', { cash: 1000 }), 'a', [11]), 'b', [13, 14])
+    const s = own(own(setPlayer(oneShort, 'a', { cash: 300 }), 'a', [11]), 'b', [13, 14])
     expect(decide(endOfTurn(s))).toMatchObject({ give: { cash: 0, tiles: [11] }, receive: { tiles: [19] } })
   })
 
@@ -211,13 +260,13 @@ describe('trading', () => {
       })
       return decide(proposed, 'b')
     }
-    expect(answer(2000)).toMatchObject({ type: 'RESPOND_TRADE', accept: false }) // face value arms a rival
-    expect(answer(4000)).toMatchObject({ type: 'RESPOND_TRADE', accept: true })
+    expect(answer(200)).toMatchObject({ type: 'RESPOND_TRADE', accept: false }) // face value arms a rival
+    expect(answer(400)).toMatchObject({ type: 'RESPOND_TRADE', accept: true })
   })
 
   it('declines an offer that can no longer go through', () => {
     const s = act(own(newGame(2, {}, ['TRADER', 'AGGRESSIVE']), 'b', [19]), {
-      type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b', give: { ...EMPTY, cash: 9000 }, receive: { ...EMPTY, tiles: [19] },
+      type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b', give: { ...EMPTY, cash: 1500 }, receive: { ...EMPTY, tiles: [19] },
     })
     expect(decide(setPlayer(s, 'a', { cash: 100 }), 'b')).toMatchObject({ accept: false })
   })
@@ -242,7 +291,7 @@ describe('whose decision it is', () => {
 })
 
 describe('bot-only games', () => {
-  it.each(Array.from({ length: 20 }, (_, i) => i + 1))('are played to the end with legal moves only (seed %i)', (seed) => {
+  it.each(Array.from({ length: 50 }, (_, i) => i + 1))('are played to the end with legal moves only (seed %i)', (seed) => {
     const rng = seededRng(seed)
     const bots = Array.from({ length: 2 + (seed % 5) }, (_, i) => ALL[(i + seed) % 3])
     const rules = { speedMode: seed % 2 === 0, freeParkingJackpot: seed % 3 === 0, doubleGoBonus: seed % 4 === 0 }
@@ -260,5 +309,6 @@ describe('bot-only games', () => {
       if (broken.length > 0) throw new Error(`${broken.join(', ')} after ${JSON.stringify(action)}`)
     }
     expect([s.phase, s.winnerId]).toEqual(['GAME_OVER', expect.any(String)])
+    expect(s.turn).toBeLessThan(400)
   })
 })

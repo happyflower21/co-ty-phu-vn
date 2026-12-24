@@ -5,9 +5,12 @@ import {
   canTarget,
   getActionError,
   getRent,
+  isMonopoly,
   JAIL_FINE,
   MIN_RAISE,
   mortgageValue,
+  nextLevelCost,
+  purchasePrice,
   unmortgageCost,
 } from './reducer'
 import type { BotPersonality, GameAction, GameState, Player, StreetTile, TradeSide } from './types'
@@ -15,9 +18,10 @@ import type { BotPersonality, GameAction, GameState, Player, StreetTile, TradeSi
 interface Style {
   /** Cash kept aside when spending is optional. */
   reserve: number
+  /** Cash that must be left to accept the surcharge for building while still buying the land. */
+  earlyReserve: number
   /** How far above a deed's worth the bot will go. */
   appetite: number
-  maxHouses: number
   /** Dice total from which the bot brings up a trade that turn, so nobody is nagged every round. */
   offersFrom: number
   /** How much richer an offer must leave the bot before it accepts. */
@@ -25,13 +29,16 @@ interface Style {
 }
 
 const STYLES: Record<BotPersonality, Style> = {
-  AGGRESSIVE: { reserve: 300, appetite: 1.4, maxHouses: 5, offersFrom: 9, minTradeGain: 0 },
-  TRADER: { reserve: 1200, appetite: 1.2, maxHouses: 4, offersFrom: 6, minTradeGain: 0 },
-  CAUTIOUS: { reserve: 2000, appetite: 1, maxHouses: 3, offersFrom: 9, minTradeGain: 500 },
+  AGGRESSIVE: { reserve: 100, earlyReserve: 250, appetite: 1.4, offersFrom: 9, minTradeGain: 0 },
+  TRADER: { reserve: 200, earlyReserve: 700, appetite: 1.2, offersFrom: 6, minTradeGain: 0 },
+  CAUTIOUS: { reserve: 250, earlyReserve: 1400, appetite: 1, offersFrom: 9, minTradeGain: 50 },
 }
 
 /** With this many deeds still for sale, walking the board beats sitting safely in jail. */
 const LAND_RUSH = 6
+
+/** Once even the poorest player has this much cash, rents no longer decide the game. */
+const STALEMATE_CASH = 6000
 
 type DeedAction = 'BUILD_HOUSE' | 'SELL_HOUSE' | 'MORTGAGE' | 'UNMORTGAGE'
 
@@ -84,10 +91,9 @@ export function deedWorth(s: GameState, playerId: string, index: number): number
   const others = setOf(index).filter((i) => i !== index).map((i) => s.properties[i].ownerId)
   const mine = others.filter((id) => id === playerId).length
   if (kind !== 'STREET') return price * (1 + 0.25 * mine)
-  if (mine === others.length) return price * 2.2 // completes the set, houses can go up
+  if (mine === others.length) return price * 2.2 // completes the set, rents double and hotels can go up
   if (others[0] && others.every((id) => id === others[0])) return price * 1.6 // stops a rival's set
-  const isContested = others.some((id) => id && id !== playerId)
-  return price * (isContested ? 0.9 : 1 + 0.3 * mine)
+  return price * (1 + 0.3 * mine)
 }
 
 /** The most the bot pays for a deed. Finishing or blocking a set is worth dipping into the reserve. */
@@ -126,18 +132,26 @@ const bestTile = (tiles: number[], score: (index: number) => number): number | u
 const legalTiles = (s: GameState, playerId: string, type: DeedAction): number[] =>
   OWNABLE_TILES.filter((tile) => !getActionError(s, { type, playerId, tile }))
 
-/** Rent gained per đồng spent by going from `houses` to one more. */
-function houseYield(index: number, houses: number): number {
-  const { rents, houseCost } = deedAt(index) as StreetTile
-  return (rents[houses + 1] - rents[houses]) / houseCost
+/** Rent gained per đồng spent by going up one level from `level`. */
+function houseYield(index: number, level: number): number {
+  const { rents, buildCosts } = deedAt(index) as StreetTile
+  return (rents[level + 1] - rents[level]) / buildCosts[level]
 }
+
+/** Buildings lock their deeds out of trades, and in a stalemate only a trade can still complete a color. */
+const isInTheWay = (s: GameState, index: number): boolean =>
+  s.players.every((p) => p.bankrupt || p.cash > STALEMATE_CASH) && !isMonopoly(s, index)
+
+/** Whether the bot wants the next level of a street and still has its reserve after paying for it. */
+const wantsLevel = (s: GameState, bot: Player, style: Style, index: number): boolean =>
+  bot.cash - nextLevelCost(s, index) >= style.reserve && !isInTheWay(s, index)
 
 function decideBid(s: GameState, bot: Player, style: Style): GameAction | null {
   const { tile, bidderIds, highestBid, highestBidderId } = s.auction!
   if (!bidderIds.includes(bot.id) || highestBidderId === bot.id) return null
   const limit = priceLimit(s, bot, style, tile)
   // Opening at the pawn value is risk-free; after that, climb in steps a person can follow.
-  const step = Math.max(MIN_RAISE, Math.round(deedAt(tile).price / 1000) * 50)
+  const step = Math.max(MIN_RAISE, Math.round(deedAt(tile).price / 100) * 10)
   const amount = highestBid === 0 ? Math.min(mortgageValue(tile), limit) : highestBid + step
   return amount >= highestBid + MIN_RAISE && amount <= limit
     ? { type: 'PLACE_BID', playerId: bot.id, amount }
@@ -146,15 +160,26 @@ function decideBid(s: GameState, bot: Player, style: Style): GameAction | null {
 
 function decideChoice(s: GameState, bot: Player, style: Style): GameAction {
   const playerId = bot.id
-  if (s.choice === 'BUY') {
+  const choice = s.choice!
+  if (choice === 'BUY') {
     const isWorthIt = priceLimit(s, bot, style, bot.position) >= deedAt(bot.position).price
-    return { type: isWorthIt ? 'BUY_PROPERTY' : 'DECLINE_BUY', playerId }
+    return isWorthIt ? { type: 'BUY_PROPERTY', playerId, level: earlyLevel(s, bot, style) } : { type: 'DECLINE_BUY', playerId }
+  }
+  if (choice === 'UPGRADE') {
+    const tile = bot.position
+    return wantsLevel(s, bot, style, tile) ? { type: 'BUILD_HOUSE', playerId, tile } : { type: 'SKIP_UPGRADE', playerId }
   }
   // The highest rent gains the most from a festival and loses the most to a blackout.
-  const choice = s.choice!
   const targets = OWNABLE_TILES.filter((i) => canTarget(s, playerId, choice, i))
   const tile = bestTile(targets, (i) => getRent(s, i))!
   return { type: choice === 'FESTIVAL' ? 'APPLY_FESTIVAL' : 'APPLY_BLACKOUT', playerId, tile }
+}
+
+/** How much to build while buying. A deed that completes a color can be built on at the base price right after. */
+function earlyLevel(s: GameState, bot: Player, style: Style): 0 | 1 | 2 {
+  const tile = bot.position
+  if (deedAt(tile).kind !== 'STREET' || holdsRestOfSet(s, bot.id, tile)) return 0
+  return ([2, 1] as const).find((level) => bot.cash - purchasePrice(tile, level) >= style.earlyReserve) ?? 0
 }
 
 /** Pawning costs little to undo while a sold house loses half its price, so houses go last. */
@@ -169,7 +194,7 @@ function raiseCash(s: GameState, bot: Player): GameAction {
   // Not bankrupt and nothing left to pawn, so there is a house to sell.
   const house = bestTile(
     legalTiles(s, playerId, 'SELL_HOUSE'),
-    (i) => -houseYield(i, s.properties[i].houses - 1),
+    (i) => -houseYield(i, s.properties[i].level - 1),
   )!
   return { type: 'SELL_HOUSE', playerId, tile: house }
 }
@@ -178,11 +203,12 @@ function manage(s: GameState, bot: Player, style: Style): GameAction {
   const playerId = bot.id
   const canSpend = (cost: number) => bot.cash - cost >= style.reserve
 
+  const blocker = legalTiles(s, playerId, 'SELL_HOUSE').find((i) => isInTheWay(s, i))
+  if (blocker !== undefined) return { type: 'SELL_HOUSE', playerId, tile: blocker }
+
   const site = bestTile(
-    legalTiles(s, playerId, 'BUILD_HOUSE').filter(
-      (i) => s.properties[i].houses < style.maxHouses && canSpend((deedAt(i) as StreetTile).houseCost),
-    ),
-    (i) => houseYield(i, s.properties[i].houses),
+    legalTiles(s, playerId, 'BUILD_HOUSE').filter((i) => wantsLevel(s, bot, style, i)),
+    (i) => houseYield(i, s.properties[i].level),
   )
   if (site !== undefined) return { type: 'BUILD_HOUSE', playerId, tile: site }
 
@@ -208,7 +234,7 @@ function findOffer(s: GameState, playerId: string): GameAction | null {
     const toId = s.properties[wanted].ownerId
     if (!toId || toId === playerId || !holdsRestOfSet(s, playerId, wanted)) continue
 
-    const cash = Math.round((deedAt(wanted).price * 1.8) / 50) * 50
+    const cash = Math.round((deedAt(wanted).price * 1.8) / 10) * 10
     const swaps = OWNABLE_TILES.filter(
       (i) => isStreet(i) && s.properties[i].ownerId === playerId && holdsRestOfSet(s, toId, i),
     )
