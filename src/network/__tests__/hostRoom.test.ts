@@ -1,0 +1,569 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getActionError } from '../../engine/reducer'
+import type { GameAction, GameState, Token } from '../../engine/types'
+import { landOn, own, player, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
+import { AUCTION_MS, GRACE_MS, HostRoom, newRoom, OFFER_MS, type RoomSnapshot } from '../hostRoom'
+import type { HostMessage, Link, Move, StateSync } from '../protocol'
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => vi.restoreAllMocks())
+
+const LANDMARK = 39
+const HOAN_KIEM = 37
+const secretOf = (name: string) => name.padEnd(32, '.')
+
+/** A player's end of a connection. */
+class Phone implements Link<HostMessage> {
+  readonly inbox: HostMessage[] = []
+  private lastId = 0
+  send(message: HostMessage): void {
+    this.inbox.push(structuredClone(message))
+  }
+  close(lastWord: HostMessage): void {
+    this.send(lastWord)
+  }
+  get sync(): StateSync {
+    return this.inbox.findLast((m) => m.type === 'STATE_SYNC')!
+  }
+  get goodbye(): string | undefined {
+    return this.inbox.find((m) => m.type === 'BYE')?.reason
+  }
+  /** Extra fields stand for whatever a tampered client may add. */
+  play(room: HostRoom, move: Move & { playerId?: string }, id = ++this.lastId): string | null {
+    room.receive(this, { type: 'PLAYER_ACTION', id, move })
+    return this.sync.answer!.error
+  }
+}
+
+function open(snapshot: RoomSnapshot = newRoom({ name: 'An', token: 'PHO' })) {
+  const host = new Phone()
+  const saved: RoomSnapshot[] = []
+  const room = new HostRoom(snapshot, host, (s) => void saved.push(structuredClone(s)))
+  return { room, host, saved, latest: () => saved.at(-1)! }
+}
+
+function join(room: HostRoom, name: string, token: Token = 'CUB', playerId: string | null = null): Phone {
+  const phone = new Phone()
+  room.receive(phone, { type: 'JOIN_REQUEST', name, token, playerId, secret: secretOf(name) })
+  return phone
+}
+
+/** Host An, guests Bình and Chi, put into a hand-made situation through the host's own reload path. */
+function table(change: (s: GameState, ids: { a: string; b: string; c: string }) => GameState = (s) => s) {
+  const lobby = open()
+  const [b, c] = [join(lobby.room, 'Bình'), join(lobby.room, 'Chi', 'PHIN')]
+  lobby.host.play(lobby.room, { type: 'START_GAME' })
+  lobby.room.stop()
+  const ids = { a: lobby.host.sync.you, b: b.sync.you, c: c.sync.you }
+  const { state, ...rest } = lobby.latest()
+  const reopened = open({ ...rest, state: change(state, ids) })
+  return {
+    ...reopened,
+    ids,
+    b: join(reopened.room, 'Bình', 'CUB', ids.b),
+    c: join(reopened.room, 'Chi', 'PHIN', ids.c),
+  }
+}
+
+const names = (s: GameState) => s.players.map((p) => p.name)
+
+describe('lobby', () => {
+  it('seats guests under ids of its own, with their own name and token', () => {
+    const { room, host } = open()
+    const b = join(room, 'An', 'PHO', 'i-would-like-this-id')
+    const [first, second] = host.sync.state.players
+    expect([first.name, first.token, second.name, second.token]).toEqual(['An', 'PHO', 'An 2', 'ROBOT'])
+    expect(b.sync.you).toBe(second.id)
+    expect(second.id).toMatch(/^[0-9a-f]{32}$/)
+    expect(b.sync.state).toEqual(host.sync.state)
+    expect(host.sync.presence).toEqual({ [first.id]: 'ONLINE', [second.id]: 'ONLINE' })
+  })
+
+  it('cleans up names that would spoil the screens of others', () => {
+    const { room, host } = open()
+    join(room, ' \u202E Trùm\u0000  Đất\nxxxxxxxxxx')
+    expect(names(host.sync.state)).toEqual(['An', 'Trùm Đất xxxxxxx'])
+  })
+
+  it('has room for four, bots included', () => {
+    const { room, host } = open()
+    room.addBot('TRADER')
+    room.addBot('TRADER')
+    join(room, 'Bình')
+    expect(names(host.sync.state)).toEqual(['An', 'Cò Đất', 'Cò Đất 2', 'Bình'])
+    expect(new Set(host.sync.state.players.map((p) => p.token)).size).toBe(4)
+    const late = join(room, 'Chi')
+    room.addBot('CAUTIOUS')
+    expect(late.goodbye).toBe('Phòng đã đủ 4 người.')
+    expect(host.sync.state.players).toHaveLength(4)
+  })
+
+  it('lets everyone change their own name and token, but not take a token in use', () => {
+    const { room, host } = open()
+    const b = join(room, 'Bình', 'CUB')
+    room.receive(b, { type: 'JOIN_REQUEST', name: 'Bi', token: 'DRAGON', playerId: null, secret: secretOf('Bình') })
+    expect(host.sync.state.players[1]).toMatchObject({ id: b.sync.you, name: 'Bi', token: 'DRAGON' })
+    room.receive(b, { type: 'JOIN_REQUEST', name: 'Bi', token: 'PHO', playerId: null, secret: secretOf('Bình') })
+    expect(host.sync.state.players[1]).toMatchObject({ name: 'Bi', token: 'DRAGON' })
+    expect(host.sync.state.players).toHaveLength(2)
+  })
+
+  it('removes bots and absent people, never someone who is connected', () => {
+    const { room, host } = open()
+    const b = join(room, 'Bình')
+    room.addBot('AGGRESSIVE')
+    const [a, , bot] = host.sync.state.players
+    for (const id of [a.id, b.sync.you, 'nobody']) room.removeSeat(id)
+    expect(names(host.sync.state)).toEqual(['An', 'Bình', 'Hổ Báo'])
+    room.removeSeat(bot.id)
+    room.drop(b)
+    room.removeSeat(b.sync.you)
+    expect(names(host.sync.state)).toEqual(['An'])
+    // Bình's time to come back runs out during a game that Bình is no longer part of.
+    room.addBot('TRADER')
+    host.play(room, { type: 'START_GAME' })
+    vi.advanceTimersByTime(GRACE_MS)
+    expect(host.sync.presence).toEqual({ [a.id]: 'ONLINE' })
+  })
+
+  it('keeps the seat of a guest who reloads, and frees it when they stay away', () => {
+    const { room, host } = open()
+    const b = join(room, 'Bình')
+    room.drop(b)
+    expect(host.sync.presence[b.sync.you]).toBe('OFFLINE')
+    vi.advanceTimersByTime(GRACE_MS - 1)
+    const back = join(room, 'Bình', 'CUB', b.sync.you)
+    expect(back.sync.you).toBe(b.sync.you)
+    vi.advanceTimersByTime(GRACE_MS * 2)
+    expect(names(host.sync.state)).toEqual(['An', 'Bình'])
+    room.drop(back)
+    vi.advanceTimersByTime(GRACE_MS)
+    expect(names(host.sync.state)).toEqual(['An'])
+  })
+
+  it('takes the house rules into the game and freezes the lobby once it starts', () => {
+    const { room, host } = open()
+    const b = join(room, 'Bình')
+    const rules = { speedMode: true, freeParkingJackpot: true, doubleGoBonus: false }
+    room.setRules(rules)
+    expect(b.play(room, { type: 'START_GAME' })).toBe('Chỉ chủ phòng mới làm được việc này.')
+    expect(host.play(room, { type: 'START_GAME' })).toBeNull()
+    const { state } = host.sync
+    expect([state.phase, state.rules]).toEqual(['ROLL', rules])
+    expect(Object.values(state.properties).filter((p) => p.ownerId)).toHaveLength(4)
+
+    room.setRules({ ...rules, speedMode: false })
+    room.addBot('TRADER')
+    room.receive(b, { type: 'JOIN_REQUEST', name: 'Bi', token: 'DRAGON', playerId: null, secret: secretOf('Bình') })
+    expect(join(room, 'Chi').goodbye).toMatch(/đã bắt đầu/)
+    expect(host.sync.state).toEqual(state)
+  })
+})
+
+describe('who is who', () => {
+  it('goes by the connection, whatever player id a message claims', () => {
+    const { room, host, b, ids } = table()
+    const before = host.sync.state
+    expect(b.play(room, { type: 'ROLL_DICE', playerId: ids.a })).toBe('Chưa tới lượt bạn.')
+    expect(host.sync.state).toEqual(before)
+    expect(host.play(room, { type: 'ROLL_DICE', playerId: ids.b })).toBeNull()
+    expect(host.sync.action).toEqual({ type: 'ROLL_DICE', playerId: ids.a })
+  })
+
+  it('keeps the clock of the auction out of the hands of guests', () => {
+    const { room, host, b, ids } = table((s) => landOn(s, LANDMARK))
+    host.play(room, { type: 'DECLINE_BUY' })
+    const move = { type: 'RESOLVE_AUCTION', bidCount: 0, playerId: ids.a } as const
+    expect(b.play(room, move)).toBe('Chỉ chủ phòng mới làm được việc này.')
+    expect(host.sync.state.phase).toBe('AUCTION')
+  })
+
+  it('ignores connections that never took a seat', () => {
+    const { room, host } = table()
+    const stranger = new Phone()
+    const heard = host.inbox.length
+    room.receive(stranger, { type: 'PLAYER_ACTION', id: 1, move: { type: 'ROLL_DICE' } })
+    room.receive(stranger, { type: 'CHAT_MSG', text: 'Alo' })
+    room.receive(stranger, { type: 'BYE' })
+    room.drop(stranger)
+    expect([stranger.inbox.length, host.inbox.length]).toEqual([0, heard])
+  })
+
+  it('gives a seat back only to whoever knows its secret', () => {
+    const { room, host, b, ids } = table()
+    for (const name of ['Kẻ gian', 'Chi']) {
+      expect(join(room, name, 'CUB', ids.b).goodbye).toMatch(/đã bắt đầu/)
+    }
+    expect(join(room, 'Kẻ gian', 'CUB', ids.a).goodbye).toMatch(/đã bắt đầu/)
+    expect(b.goodbye).toBeUndefined()
+
+    const newTab = join(room, 'Bình', 'CUB', ids.b)
+    expect(newTab.sync.you).toBe(ids.b)
+    expect(b.goodbye).toMatch(/tab khác/)
+    room.drop(b) // the old connection closing must not count as the player leaving
+    expect(host.sync.presence[ids.b]).toBe('ONLINE')
+    const [heard, before] = [b.inbox.length, host.sync]
+    room.receive(b, { type: 'PLAYER_ACTION', id: 99, move: { type: 'PASS_BID' } })
+    room.receive(b, { type: 'CHAT_MSG', text: 'Alo' })
+    expect([b.inbox.length, host.sync]).toEqual([heard, before])
+  })
+
+  it('never lets a secret out', () => {
+    const { room, host, b, c, latest } = table()
+    b.play(room, { type: 'ROLL_DICE' })
+    room.drop(c)
+    const secrets = Object.values(latest().secrets)
+    expect(secrets).toHaveLength(3)
+    const everythingSent = JSON.stringify([host.inbox, b.inbox, c.inbox])
+    for (const secret of secrets) expect(everythingSent).not.toContain(secret)
+  })
+
+  it('survives malformed messages', () => {
+    const { room, host, b } = table()
+    const [stranger, heard] = [new Phone(), [host.inbox.length, b.inbox.length]]
+    const id = 50
+    const junk: unknown[] = [
+      null, undefined, 7, 'ROLL_DICE', [], {},
+      { type: 'STATE_SYNC', state: {} },
+      { type: 'PLAYER_ACTION' },
+      { type: 'PLAYER_ACTION', id: '1', move: { type: 'ROLL_DICE' } },
+      { type: 'PLAYER_ACTION', id: 1.5, move: { type: 'ROLL_DICE' } },
+      { type: 'PLAYER_ACTION', id, move: 'ROLL_DICE' },
+      { type: 'PLAYER_ACTION', id, move: { type: 'ROLL_DICE', padding: 'x'.repeat(2000) } },
+      { type: 'CHAT_MSG', text: '   ' },
+      { type: 'CHAT_MSG', text: { toString: 'Alo' } },
+      { type: 'EMOTE', emote: '<b>' },
+      { type: 'JOIN_REQUEST', name: 'Bình', token: 'CUB' },
+      { type: 'JOIN_REQUEST', name: 'Bình', token: 'CUB', secret: 'too short' },
+    ]
+    for (const message of junk) for (const phone of [host, b, stranger]) room.receive(phone, message)
+    expect([host.inbox.length, b.inbox.length]).toEqual(heard)
+    expect(stranger.inbox).toEqual([])
+    expect(b.play(room, { type: '__proto__' } as never, id)).toBe('Thao tác không hợp lệ.')
+  })
+})
+
+describe('moves', () => {
+  it('plays a move that arrives twice only once, and repeats the answer', () => {
+    const { room, host, ids } = table((s, { a }) => own(s, a, [HOAN_KIEM, LANDMARK]))
+    const build: Move = { type: 'BUILD_HOUSE', tile: LANDMARK }
+    expect([host.play(room, build, 7), host.play(room, build, 7), host.play(room, build, 6)]).toEqual([null, null, null])
+    expect(host.sync.state.properties[LANDMARK].houses).toBe(1)
+    expect(host.sync.answer).toEqual({ id: 7, error: null })
+    expect(host.play(room, build, 8)).toBe('Phải xây nhà đồng đều trong bộ màu.')
+    expect(host.sync.you).toBe(ids.a)
+  })
+
+  it('tells only the sender why a move was refused', () => {
+    const { room, host, b, c } = table()
+    const [heardByHost, heardByC, rev] = [host.inbox.length, c.inbox.length, host.sync.rev]
+    expect(b.play(room, { type: 'ROLL_DICE' })).toBe('Chưa tới lượt bạn.')
+    expect([host.inbox.length, c.inbox.length, b.sync.rev]).toEqual([heardByHost, heardByC, rev])
+  })
+
+  it('passes chat and emotes on to everyone, signed by the host', () => {
+    const { room, host, b, c, ids } = table()
+    room.receive(b, { type: 'CHAT_MSG', text: '  Trả  tiền\nđi! ', playerId: ids.a })
+    room.receive(b, { type: 'EMOTE', emote: '🤑', playerId: ids.a })
+    for (const phone of [host, b, c]) {
+      expect(phone.inbox.slice(-2)).toEqual([
+        { type: 'CHAT_MSG', playerId: ids.b, text: 'Trả tiền đi!' },
+        { type: 'EMOTE', playerId: ids.b, emote: '🤑' },
+      ])
+    }
+  })
+})
+
+describe('auction clock', () => {
+  const auction = () => {
+    const t = table((s) => landOn(s, LANDMARK))
+    t.host.play(t.room, { type: 'DECLINE_BUY' })
+    return t
+  }
+
+  it('gives every new bid the full ten seconds, then hands over the deed', () => {
+    const { room, host, b, c, ids } = auction()
+    expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
+    vi.advanceTimersByTime(AUCTION_MS - 1)
+    expect(b.play(room, { type: 'PLACE_BID', amount: 100 })).toBeNull()
+    expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
+    vi.advanceTimersByTime(AUCTION_MS - 1)
+    expect(host.sync.state.phase).toBe('AUCTION')
+    expect(c.play(room, { type: 'PLACE_BID', amount: 200 })).toBeNull()
+    vi.advanceTimersByTime(AUCTION_MS)
+    const { state, auctionMsLeft } = host.sync
+    expect([state.phase, state.properties[LANDMARK].ownerId, auctionMsLeft]).toEqual(['END_TURN', ids.c, null])
+    expect(player(state, ids.c).cash).toBe(14800)
+  })
+
+  it('is not extended by someone passing or dropping out', () => {
+    const { room, host, b, c } = auction()
+    vi.advanceTimersByTime(6000)
+    b.play(room, { type: 'PASS_BID' })
+    room.drop(c)
+    expect(host.sync.auctionMsLeft).toBe(4000)
+    vi.advanceTimersByTime(4000)
+    expect(host.sync.state).toMatchObject({ phase: 'END_TURN', auction: null })
+    expect(host.sync.state.properties[LANDMARK].ownerId).toBeNull()
+  })
+
+  it('starts afresh for an auction that follows right after another', () => {
+    const { room, host, b, c } = auction()
+    vi.advanceTimersByTime(9000)
+    for (const phone of [host, b, c]) phone.play(room, { type: 'PASS_BID' })
+    host.play(room, { type: 'END_TURN' })
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.2) // a 1 and a 2
+    b.play(room, { type: 'ROLL_DICE' })
+    b.play(room, { type: 'FINISH_MOVE' })
+    b.play(room, { type: 'DECLINE_BUY' })
+    expect(host.sync.state.auction).toMatchObject({ tile: 3, bidCount: 0 })
+    vi.advanceTimersByTime(AUCTION_MS - 1)
+    expect(host.sync.state.phase).toBe('AUCTION')
+    vi.advanceTimersByTime(1)
+    expect(host.sync.state.phase).toBe('END_TURN')
+  })
+})
+
+describe('bots', () => {
+  it('take a natural 0.8 to 1.2 seconds per move', () => {
+    vi.spyOn(Math, 'random').mockImplementation(seededRng(7))
+    const { room, host } = open()
+    room.addBot('TRADER')
+    room.addBot('CAUTIOUS')
+    host.play(room, { type: 'START_GAME' })
+    vi.advanceTimersByTime(60_000)
+    expect(host.sync.state.phase).toBe('ROLL') // the host's own turn, which nobody plays for them
+
+    const waits: number[] = []
+    while (waits.length < 200) {
+      const { rev } = host.sync
+      playSimply(room, host)
+      if (host.sync.rev !== rev) continue
+      const since = Date.now()
+      vi.advanceTimersToNextTimer()
+      waits.push(Date.now() - since)
+    }
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(800)
+    expect(Math.max(...waits)).toBeLessThanOrEqual(1200)
+    expect(new Set(waits).size).toBeGreaterThan(50)
+  })
+
+  it('leave every walk its full time, even when the one before was cut short', () => {
+    const { room, host, ids } = table((s) => ({
+      ...setPlayer(s, s.players[0].id, { position: 4 }),
+      decks: { ...s.decks, CHANCE: ['CHANCE-1'] }, // walk on to GO
+    }))
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.2) // a 1 and a 2, onto the card
+    host.play(room, { type: 'ROLL_DICE' })
+    vi.advanceTimersByTime(700)
+    host.play(room, { type: 'FINISH_MOVE' })
+    vi.advanceTimersByTime(700)
+    expect(host.sync.state.phase).toBe('MOVING')
+    vi.advanceTimersByTime(500)
+    expect(host.sync.state.phase).not.toBe('MOVING')
+    expect(player(host.sync.state, ids.a).position).toBe(0)
+  })
+
+  it('are not silenced by people who keep bidding', () => {
+    const { room, host, b } = (() => {
+      const lobby = open()
+      const guest = join(lobby.room, 'Bình')
+      lobby.room.addBot('AGGRESSIVE')
+      lobby.host.play(lobby.room, { type: 'START_GAME' })
+      lobby.room.stop()
+      const { state, ...rest } = lobby.latest()
+      const again = open({ ...rest, state: landOn(state, LANDMARK) })
+      return { ...again, b: join(again.room, 'Bình', 'CUB', guest.sync.you) }
+    })()
+    host.play(room, { type: 'DECLINE_BUY' })
+    const bot = host.sync.state.players[2].id
+    let amount = 0
+    let hasBotBid = false
+    for (let i = 0; i < 6 && !hasBotBid; i++) {
+      amount = Math.max(amount, host.sync.state.auction!.highestBid) + 50
+      const bidder = i % 2 ? host : b
+      bidder.play(room, { type: 'PLACE_BID', amount })
+      vi.advanceTimersByTime(500)
+      hasBotBid = host.sync.action?.playerId === bot
+    }
+    expect(hasBotBid).toBe(true)
+  })
+
+  /** A bot on turn that already offered Bình a trade. */
+  function withOffer() {
+    const lobby = open()
+    const guest = join(lobby.room, 'Bình')
+    lobby.room.addBot('TRADER')
+    lobby.host.play(lobby.room, { type: 'START_GAME' })
+    lobby.room.stop()
+    const { state, ...rest } = lobby.latest()
+    const [, b, bot] = state.players.map((p) => p.id)
+    let s = own(own(skipTurn(skipTurn(state)), bot, [HOAN_KIEM]), b, [LANDMARK])
+    const none = { cash: 0, tiles: [], jailCards: 0 }
+    s = {
+      ...s,
+      trade: { id: '3-1', fromId: bot, toId: b, give: { ...none, cash: 7000 }, receive: { ...none, tiles: [LANDMARK] } },
+      tradesThisTurn: 1,
+    }
+    const again = open({ ...rest, state: s })
+    return { ...again, bot, b: join(again.room, 'Bình', 'CUB', guest.sync.you) }
+  }
+
+  it('leave people time to think about an offer, then take it back and play on', () => {
+    const { host, bot } = withOffer()
+    vi.advanceTimersByTime(OFFER_MS - 1)
+    expect(host.sync.state.trade).not.toBeNull()
+    vi.advanceTimersByTime(1)
+    expect(host.sync.state.trade).toBeNull()
+    expect(host.sync.action).toMatchObject({ type: 'RESPOND_TRADE', playerId: bot, accept: false })
+    vi.advanceTimersByTime(1200)
+    expect(host.sync.state.phase).toBe('MOVING')
+  })
+
+  it('go on right after an offer was accepted', () => {
+    const { room, host, b, bot } = withOffer()
+    vi.advanceTimersByTime(10_000)
+    expect(b.play(room, { type: 'RESPOND_TRADE', tradeId: '3-1', accept: true })).toBeNull()
+    expect(host.sync.state.properties[LANDMARK].ownerId).toBe(bot)
+    vi.advanceTimersByTime(1200)
+    expect(host.sync.state.phase).toBe('MOVING')
+  })
+
+  it('answer an offer from a person within the usual delay', () => {
+    const { room, host, b } = withOffer()
+    vi.advanceTimersByTime(OFFER_MS)
+    room.stop()
+    const { state } = host.sync
+    const [a, , bot] = state.players.map((p) => p.id)
+    const onHostTurn = { ...state, currentPlayerIndex: 0, phase: 'ROLL' as const, canRoll: true, pendingSteps: null }
+    const secrets = { [a]: secretOf('An'), [b.sync.you]: secretOf('Bình') }
+    const again = open({ rev: 1, savedAt: 0, secrets, state: onHostTurn })
+    const none = { cash: 0, tiles: [], jailCards: 0 }
+    again.host.play(again.room, { type: 'PROPOSE_TRADE', toId: bot, give: { ...none, cash: 1 }, receive: { ...none, tiles: [HOAN_KIEM] } })
+    expect(again.host.sync.state.trade).not.toBeNull()
+    vi.advanceTimersByTime(1200)
+    expect(again.host.sync.action).toMatchObject({ type: 'RESPOND_TRADE', playerId: bot, accept: false })
+  })
+
+  it('play a whole game among themselves once everybody has left', () => {
+    vi.spyOn(Math, 'random').mockImplementation(seededRng(4))
+    const { room, host, b } = (() => {
+      const lobby = open()
+      const guest = join(lobby.room, 'Bình')
+      lobby.room.addBot('AGGRESSIVE')
+      lobby.room.addBot('TRADER')
+      lobby.host.play(lobby.room, { type: 'START_GAME' })
+      return { ...lobby, b: guest }
+    })()
+    room.receive(b, { type: 'BYE' })
+    expect(host.sync.presence[b.sync.you]).toBe('STAND_IN')
+    for (let i = 0; i < 40_000 && host.sync.state.phase !== 'GAME_OVER'; i++) {
+      vi.advanceTimersByTime(1000)
+      // The host keeps playing too, in the simplest way that is always legal.
+      playSimply(room, host)
+      host.inbox.splice(0, host.inbox.length - 1)
+      b.inbox.length = 0
+    }
+    expect(host.sync.state.phase).toBe('GAME_OVER')
+    vi.advanceTimersByTime(600_000)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('someone who is gone', () => {
+  it('is replaced after a while, and takes over again on returning', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.2) // always rolls a double 2, onto the income tax
+    const { room, host, b, ids } = table((s) => skipTurn(s))
+    room.drop(b)
+    vi.advanceTimersByTime(GRACE_MS - 1)
+    expect([host.sync.state.phase, host.sync.presence[ids.b]]).toEqual(['ROLL', 'OFFLINE'])
+    vi.advanceTimersByTime(1)
+    expect(host.sync.presence[ids.b]).toBe('STAND_IN')
+    vi.advanceTimersByTime(1200)
+    expect(host.sync.action).toEqual({ type: 'ROLL_DICE', playerId: ids.b })
+    expect(player(host.sync.state, ids.b).bot).toBeNull()
+
+    const back = join(room, 'Bình', 'CUB', ids.b)
+    vi.advanceTimersByTime(60_000)
+    // The walk was still finished, as it is for everyone. The second roll waits for Bình.
+    expect(host.sync.action).toEqual({ type: 'FINISH_MOVE', playerId: ids.b })
+    expect([host.sync.state.phase, host.sync.presence[ids.b]]).toEqual(['ROLL', 'ONLINE'])
+    expect(back.play(room, { type: 'ROLL_DICE' })).toBeNull()
+  })
+
+  it('is replaced at once after saying goodbye', () => {
+    const { room, host, b, ids } = table((s) => skipTurn(s))
+    room.receive(b, { type: 'BYE' })
+    room.drop(b)
+    expect(host.sync.presence[ids.b]).toBe('STAND_IN')
+    vi.advanceTimersByTime(1200)
+    expect(host.sync.action).toEqual({ type: 'ROLL_DICE', playerId: ids.b })
+  })
+
+  it('does not hold up a debt that is theirs to pay', () => {
+    const { room, host, b, ids } = table((s, { a, b: bId }) =>
+      landOn(own(setPlayer(own(skipTurn(s), a, [LANDMARK, HOAN_KIEM]), bId, { cash: 100 }), bId, [5]), LANDMARK),
+    )
+    expect(host.sync.state.phase).toBe('DEBT_RESOLUTION')
+    room.drop(b)
+    vi.advanceTimersByTime(GRACE_MS + 1200)
+    expect(host.sync.action).toEqual({ type: 'MORTGAGE', playerId: ids.b, tile: 5 })
+    expect(host.sync.state.phase).toBe('END_TURN')
+  })
+})
+
+describe('host reload', () => {
+  it('carries on from the last snapshot with everyone in their seats', () => {
+    const before = table((s) => landOn(s, LANDMARK))
+    before.host.play(before.room, { type: 'DECLINE_BUY' })
+    before.b.play(before.room, { type: 'PLACE_BID', amount: 100 })
+    vi.advanceTimersByTime(7000)
+    before.room.stop()
+
+    const { room, host } = open(JSON.parse(JSON.stringify(before.latest())))
+    expect(host.sync.state).toEqual(before.host.sync.state)
+    expect(host.sync.rev).toBeGreaterThan(before.host.sync.rev)
+    expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
+    expect(host.sync.presence).toEqual({
+      [before.ids.a]: 'ONLINE',
+      [before.ids.b]: 'OFFLINE',
+      [before.ids.c]: 'OFFLINE',
+    })
+    const b = join(room, 'Bình', 'CUB', before.ids.b)
+    expect(b.sync.you).toBe(before.ids.b)
+    vi.advanceTimersByTime(AUCTION_MS)
+    expect(host.sync.state.properties[LANDMARK].ownerId).toBe(before.ids.b)
+    vi.advanceTimersByTime(GRACE_MS)
+    expect(host.sync.presence[before.ids.c]).toBe('STAND_IN') // never came back
+  })
+
+  it('stops completely when the page goes away', () => {
+    const [walking, bidding] = [table(), table((s) => landOn(s, LANDMARK))]
+    walking.host.play(walking.room, { type: 'ROLL_DICE' })
+    bidding.host.play(bidding.room, { type: 'DECLINE_BUY' })
+    for (const { room, b } of [walking, bidding]) room.drop(b)
+    expect(vi.getTimerCount()).toBe(4) // the walk, the auction, and Bình's time to come back in both
+    for (const { room } of [walking, bidding]) room.stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+function playSimply(room: HostRoom, phone: Phone): void {
+  const { state, you } = phone.sync
+  const tiles = Object.keys(state.properties).map(Number)
+  const moves: Move[] = [
+    { type: 'RESPOND_TRADE', tradeId: state.trade?.id ?? '', accept: false },
+    { type: 'PASS_BID' },
+    ...tiles.map((tile): Move => ({ type: 'APPLY_FESTIVAL', tile })),
+    ...tiles.map((tile): Move => ({ type: 'APPLY_BLACKOUT', tile })),
+    { type: 'DECLARE_BANKRUPTCY' },
+    ...(state.phase === 'DEBT_RESOLUTION'
+      ? tiles.flatMap((tile): Move[] => [{ type: 'MORTGAGE', tile }, { type: 'SELL_HOUSE', tile }])
+      : []),
+    { type: 'DECLINE_BUY' },
+    { type: 'ROLL_DICE' },
+    { type: 'END_TURN' },
+  ]
+  const move = moves.find((m) => !getActionError(state, { ...m, playerId: you } as GameAction))
+  if (move) phone.play(room, move)
+}

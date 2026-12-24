@@ -1,1 +1,178 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
+
+  /* Only the game's own colors exist, so that none of the default palette slips in. */
+  --color-*: initial;
+  --color-river: #eaf4f1;
+  --color-river-deep: #cfe8e5;
+  --color-oak: #8b5a2b;
+  --color-mahogany: #6e4320;
+  --color-walnut: #47290f;
+  --color-brass: #c89b54;
+  --color-paper: #fbf7ee;
+  --color-print: #d6c7ae;
+  --color-ink: #2f2018;
+  --color-ink-soft: #67503d;
+  --color-brick: #a8321f;
+  --color-brick-deep: #741e12;
+  --color-enamel: #1f4f86;
+  --color-leaf: #2f7d3b;
+
+  /* A card lying on the wood: tight, and to the lower right, away from the light. */
+  --shadow-card: 2px 3px 3px rgb(47 25 8 / 0.42);
+}
+
+@layer base {
+  body {
+    min-height: 100dvh;
+    background:
+      url(./assets/river.svg),
+      linear-gradient(var(--color-river), var(--color-river-deep));
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* Materials. The light comes from the upper left, so shade and shadow fall to the lower right,
+   and every shadow stays tight because everything lies on the table. */
+
+@utility wood-rim {
+  border-radius: 18px;
+  background: var(--color-mahogany) url(./assets/wood.svg);
+  box-shadow:
+    inset 1px 2px 0 #9a6b3f,
+    inset -2px -2px 0 var(--color-walnut),
+    0 9px 0 var(--color-walnut),
+    6px 15px 9px rgb(47 32 24 / 0.38);
+}
+
+/* Sunk into the rim, with an inlaid brass line around it. */
+@utility wood-tray {
+  border-radius: 8px;
+  background: var(--color-oak) url(./assets/wood.svg);
+  box-shadow:
+    0 0 0 2px var(--color-brass),
+    inset 4px 6px 7px rgb(47 25 8 / 0.5);
+}
+
+/* Offset-printed card with a thin frame printed on it. */
+@utility sheet {
+  border-radius: 5px;
+  outline: 1.5px solid var(--color-print);
+  outline-offset: -9px;
+  background: var(--color-paper);
+  box-shadow: var(--shadow-card);
+}
+
+/* Enamelled house number plate, as on any Vietnamese street. */
+@utility plate {
+  border-radius: 9px;
+  outline: 2.5px solid var(--color-paper);
+  outline-offset: -8px;
+  background: var(--color-enamel);
+  color: var(--color-paper);
+  box-shadow:
+    inset 1px 2px 0 #4a7ab0,
+    inset -1px -2px 0 #143a66,
+    var(--shadow-card);
+}
+
+/* A painted wooden block that goes down when pressed. */
+@utility btn {
+  --face: #fffdf8;
+  --side: #bfa983;
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9px;
+  padding: 6px 18px;
+  background: var(--face);
+  box-shadow:
+    inset 0 0 0 1.5px var(--side),
+    0 4px 0 var(--side),
+    2px 6px 3px rgb(47 25 8 / 0.35);
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: 80ms;
+
+  &:active {
+    translate: 0 3px;
+    box-shadow:
+      inset 0 0 0 1.5px var(--side),
+      0 1px 0 var(--side),
+      1px 2px 2px rgb(47 25 8 / 0.35);
+  }
+  &:disabled {
+    cursor: default;
+    translate: none;
+    opacity: 0.55;
+  }
+}
+@utility btn-brick {
+  --face: var(--color-brick);
+  --side: var(--color-brick-deep);
+  color: var(--color-paper);
+}
+
+@utility field {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  border: 1.5px solid var(--color-ink-soft);
+  border-radius: 7px;
+  padding: 6px 14px;
+  background: #fffefb;
+  /* Below 16px, phones zoom into the page when typing starts. */
+  font-size: 17px;
+
+  &::placeholder {
+    color: #7d6a58;
+    opacity: 1;
+  }
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+@utility switch {
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 30px;
+  appearance: none;
+  border-radius: 15px;
+  background: #a48d6c;
+  box-shadow: inset 1px 2px 3px rgb(47 25 8 / 0.55);
+  cursor: inherit;
+  transition: background-color 120ms;
+
+  &::before {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow:
+      inset -1px -2px 0 var(--color-print),
+      1px 2px 2px rgb(47 25 8 / 0.5);
+    content: "";
+    transition: translate 120ms;
+  }
+  &:checked {
+    background: var(--color-leaf);
+  }
+  &:checked::before {
+    translate: 24px 0;
+  }
+}

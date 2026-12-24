@@ -1,0 +1,53 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import { MultiplayerGame } from '../network/multiplayerGame'
+import { parseRoomCode } from '../network/protocol'
+
+// One per page and outside React, so that neither re-mounting nor Strict Mode can open a second
+// connection, or close the first one while it is still being set up.
+const game = new MultiplayerGame(sessionStorage, localStorage)
+
+/**
+ * Has to be called by main.tsx, before the first render: a reloading player never sees the home
+ * screen flash by. And as main.tsx cannot be swapped out on its own, Vite then answers every edit of
+ * the code behind this hook with a full reload. Hot-swapping that code would start a second game
+ * next to the first, whose connection still occupies the room's code.
+ */
+export function startGame(): void {
+  game.resume(parseRoomCode(location.search))
+  // Without this, the others would see a closed tab as online for several more seconds.
+  addEventListener('pagehide', () => game.suspend())
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) location.reload()
+  })
+}
+
+export type Multiplayer = ReturnType<typeof useMultiplayerGame>
+
+export function useMultiplayerGame() {
+  const view = useSyncExternalStore(game.subscribe, game.getView)
+  const { roomCode } = view
+
+  // The address bar always holds a link that can be shared.
+  useEffect(() => {
+    const url = new URL(location.href)
+    if (roomCode) url.searchParams.set('room', roomCode)
+    else url.searchParams.delete('room')
+    history.replaceState(null, '', url)
+  }, [roomCode])
+
+  return {
+    ...view,
+    createRoom: game.createRoom,
+    playOffline: game.playOffline,
+    joinRoom: game.joinRoom,
+    leaveRoom: game.leaveRoom,
+    updateProfile: game.updateProfile,
+    setRules: game.setRules,
+    addBot: game.addBot,
+    removeSeat: game.removeSeat,
+    play: game.play,
+    sendChat: game.sendChat,
+    sendEmote: game.sendEmote,
+    dismissNotice: game.dismissNotice,
+  }
+}

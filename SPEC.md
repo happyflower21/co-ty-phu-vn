@@ -46,6 +46,7 @@
   - Từ chối mua đất -> mở Đấu giá (đồng hồ 10s, reset 10s mỗi lần có người nâng giá).
   - Xây nhà đồng đều trong cùng bộ màu (tối đa 4 nhà -> 1 khách sạn); bán nhà nhận 50%; thế chấp nhận 50%, chuộc lại trả 55% (đất thế chấp không thu tiền thuê).
   - Giao dịch (Trade): trao đổi tiền + đất (chưa có nhà) + thẻ Miễn Tù giữa 2 người chơi, bên nhận xác nhận real-time.
+  - Đất đang thế chấp không được giao dịch, phải chuộc lại trước.
   - Phá sản: nếu nợ người chơi -> chuyển toàn bộ đất & tiền cho chủ nợ; nếu nợ ngân hàng -> giải phóng đất về trạng thái chưa sở hữu.
 - **Điểm nhấn Việt Nam (từ thẻ Cơ Hội / Khí Vận):**
   - 16 thẻ Cơ Hội + 16 thẻ Khí Vận hài hước đời thường VN, có thêm 2 hiệu ứng đặc biệt: **Lễ Hội** (chọn 1 ô đất của mình x2 tiền thuê trong 3 vòng) và **Cúp Điện** (tạm khóa thu tiền thuê 1 ô đất của đối thủ trong 1 vòng).
