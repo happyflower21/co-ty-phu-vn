@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OWNABLE_TILES } from '../../engine/boardData'
 import { getActionError } from '../../engine/reducer'
 import type { GameAction } from '../../engine/types'
-import { seededRng } from '../../engine/__tests__/helpers'
+import { NO_RULES, seededRng } from '../../engine/__tests__/helpers'
 import { MultiplayerGame } from '../multiplayerGame'
+import { DICE_MS } from '../pace'
 import { parseRoomCode, type Move } from '../protocol'
 import { FakePeer, FakeStorage, resetNetwork, server } from './fakePeer'
 
@@ -18,7 +19,8 @@ afterEach(() => vi.restoreAllMocks())
 
 const wait = (ms: number) => void vi.advanceTimersByTime(ms)
 const SOON = 200
-const AN = { name: 'An', token: 'PHO' } as const
+const AN = { name: 'An', token: 'PHO', dice: 'CREAM' } as const
+const BINH = { name: 'Bình', token: 'CUB', dice: 'WOOD' } as const
 const LOST = 'network: Lost connection to server.'
 const SILENT = 'timeout: 0.peerjs.com không trả lời sau 8 giây.'
 const storage = () => new FakeStorage() as unknown as Storage
@@ -65,14 +67,14 @@ class Tab {
 
 function hostRoom(name = 'An') {
   const host = new Tab().open()
-  host.track(() => host.game.createRoom({ name, token: 'PHO' }))
+  host.track(() => host.game.createRoom({ ...AN, name }))
   wait(SOON)
   return { host, code: host.view.roomCode! }
 }
 
 function guest(code: string, name = 'Bình') {
   const tab = new Tab()
-  tab.track(() => tab.game.joinRoom(code, { name, token: 'CUB' }))
+  tab.track(() => tab.game.joinRoom(code, { ...BINH, name }))
   wait(SOON)
   return tab
 }
@@ -86,6 +88,7 @@ function game() {
   return { host, b, code }
 }
 
+const ALL_RULES = { ...NO_RULES, speedMode: true, freeParkingJackpot: true, doubleGoBonus: true }
 const HA_GIANG = 3
 const rollOneAndTwo = () => vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.2)
 
@@ -334,7 +337,7 @@ describe('playing', () => {
   it('shows everyone exactly the same game, one state after the other', () => {
     vi.spyOn(Math, 'random').mockImplementation(seededRng(11))
     const { host, code } = hostRoom()
-    host.game.setRules({ speedMode: true, freeParkingJackpot: true, doubleGoBonus: true })
+    host.game.setRules(ALL_RULES)
     const [b, c] = [guest(code), guest(code, 'Chi')]
     host.game.addBot('AGGRESSIVE')
     host.play({ type: 'START_GAME' })
@@ -364,6 +367,7 @@ describe('playing', () => {
     expect(seen[0].length).toBeGreaterThan(1000)
     expect(seen[1]).toEqual(seen[0])
     expect(seen[2]).toEqual(seen[0])
+    expect(c.view.news.length).toBeLessThan(30) // only the latest ones
   })
 
   it('counts an auction down on every screen', () => {
@@ -382,6 +386,42 @@ describe('playing', () => {
     wait(10_000)
     expect([host.view.auctionEndsAt, b.view.auctionEndsAt]).toEqual([null, null])
     expect(host.view.state!.properties[HA_GIANG].ownerId).toBe(b.view.myId)
+  })
+
+  it('counts turns and the game down on every screen', () => {
+    const { host, b } = game()
+    const left = (tab: Tab) =>
+      [tab.view.turnEndsAt, tab.view.matchEndsAt].map((time) => time && Math.round((time - Date.now()) / 100) / 10)
+    expect(left(host)).toEqual([18, 903]) // 15 s and 15 min, after 3.2 s of opening, 0.2 s of which are over
+    expect(left(b)).toEqual(left(host))
+    rollOneAndTwo()
+    host.play({ type: 'ROLL_DICE' })
+    wait(SOON)
+    expect([left(host)[0], left(b)[0]]).toEqual([null, null])
+  })
+
+  it('tells every event once on every screen, in order, and none of them again after F5', () => {
+    const { host, b } = game()
+    rollOneAndTwo()
+    host.play({ type: 'ROLL_DICE' })
+    host.game.finishMove()
+    host.play({ type: 'BUY_PROPERTY', level: 1 })
+    host.play({ type: 'BUY_PROPERTY' }) // refused, so there is nothing to tell
+    wait(SOON)
+    const told = (tab: Tab) => tab.view.news.map(({ event }) => event.kind)
+    expect([told(host), told(b)]).toEqual([['START', 'ROLL', 'BUY'], ['START', 'ROLL', 'BUY']])
+    const ids = b.view.news.map(({ id }) => id)
+    expect(ids).toEqual([...new Set(ids)].sort((x, y) => x - y))
+    const [start, roll] = host.view.news
+    expect(roll.showAt - start.showAt).toBe(SOON + DICE_MS)
+
+    b.reload()
+    wait(SOON)
+    expect([b.view.status, told(b)]).toEqual(['ONLINE', []])
+    host.play({ type: 'END_TURN' })
+    b.play({ type: 'ROLL_DICE' })
+    wait(SOON)
+    expect(told(b)).toEqual(['ROLL'])
   })
 
   it('delivers chat and short-lived emotes', () => {
@@ -427,12 +467,12 @@ describe('coming back', () => {
   it('comes back as itself when another tab of the same browser joined under another name', () => {
     const { host, code } = hostRoom()
     const b = new Tab(host.local)
-    b.track(() => b.game.joinRoom(code, { name: 'Bình', token: 'CUB' }))
+    b.track(() => b.game.joinRoom(code, BINH))
     wait(SOON)
     host.reload()
-    expect(host.view.profile).toEqual({ name: 'An', token: 'PHO' })
+    expect(host.view.profile).toEqual(AN)
     // A tab that is new to the game starts from whatever this browser used last.
-    expect(new Tab(host.local).view.profile).toEqual({ name: 'Bình', token: 'CUB' })
+    expect(new Tab(host.local).view.profile).toEqual(BINH)
   })
 
   it('lets the host reload while the guests find their way back by themselves', () => {
@@ -602,7 +642,7 @@ describe('coming back', () => {
     const session = storage()
     session.setItem('cotyphuvn:session', host.session.getItem('cotyphuvn:session')!)
     const copy = new Tab(host.local, session).open(code)
-    wait(30_000)
+    wait(14_000) // a little later, the clock would play for the host
     expect(copy.view).toMatchObject({ status: 'RECONNECTING', roomCode: code, state: null })
     expect(saved()).toBe(before)
 
@@ -642,6 +682,68 @@ describe('coming back', () => {
   })
 })
 
+describe('the result', () => {
+  /** Bình owns what it takes to win, and lands on the last street. */
+  function decided() {
+    const { host, b, code } = game()
+    host.close()
+    b.close()
+    const key = `cotyphuvn:room:${code}`
+    const saved = JSON.parse(host.local.getItem(key)!)
+    const [, { id }] = saved.state.players
+    for (const tile of [1, 37, 39, 6, 8, 9]) saved.state.properties[tile].ownerId = id
+    Object.assign(saved.state, { currentPlayerIndex: 1 })
+    host.local.setItem(key, JSON.stringify(saved))
+    host.reload()
+    wait(SOON)
+    b.reload()
+    wait(SOON)
+    rollOneAndTwo()
+    b.play({ type: 'ROLL_DICE' })
+    wait(SOON)
+    b.game.finishMove()
+    wait(SOON)
+    b.play({ type: 'BUY_PROPERTY' })
+    wait(SOON)
+    expect(b.view.state).toMatchObject({ phase: 'GAME_OVER', winnerId: id, endReason: 'TRIPLE_MONOPOLY' })
+    return { host, b }
+  }
+
+  it('is counted once on each computer, however often it arrives', () => {
+    const { host, b } = decided()
+    expect([host.view.stats, b.view.stats]).toEqual([{ played: 1, won: 0 }, { played: 1, won: 1 }])
+    b.reload()
+    wait(SOON)
+    expect(b.view).toMatchObject({ status: 'ONLINE', stats: { played: 1, won: 1 } })
+    b.game.leaveRoom()
+    expect(b.view.stats).toEqual({ played: 1, won: 1 })
+    expect(new Tab(b.local).view.stats).toEqual({ played: 1, won: 1 })
+  })
+
+  it('stays in front of the others when the host leaves, or just vanishes', () => {
+    for (const leave of [(host: Tab) => host.game.leaveRoom(), (host: Tab) => host.close()]) {
+      const { host, b } = decided()
+      const { state } = b.view
+      leave(host)
+      wait(30_000)
+      expect(b.view).toMatchObject({ status: 'ONLINE', state, notice: null, trouble: null })
+      b.game.leaveRoom()
+      wait(2000)
+      expect(b.view).toMatchObject({ status: 'IDLE', state: null })
+      expect(vi.getTimerCount()).toBe(0)
+    }
+  })
+
+  it('survives a counter that somebody has tampered with', () => {
+    for (const junk of ['7', '{"played":-1,"won":"9"}', '{"played":2,"won":5}', 'null', '[]']) {
+      const local = storage()
+      local.setItem('cotyphuvn:stats', junk)
+      const { played, won } = new Tab(local).view.stats
+      expect([played >= won, Number.isInteger(played), won >= 0], junk).toEqual([true, true, true])
+    }
+  })
+})
+
 describe('leaving', () => {
   it('closes the room for everyone when the host leaves, for good', () => {
     const { host, b, code } = game()
@@ -673,7 +775,7 @@ describe('leaving', () => {
     host.local.setItem('cotyphuvn:room:JUNK', 'not json')
     host.local.setItem('something-else', 'x')
     const second = new Tab(host.local).open()
-    second.track(() => second.game.createRoom({ name: 'An', token: 'PHO' }))
+    second.track(() => second.game.createRoom(AN))
     wait(SOON)
     const keys = Array.from({ length: host.local.length }, (_, i) => host.local.key(i))
     expect(keys).toEqual(expect.arrayContaining([`cotyphuvn:room:${code}`, 'something-else']))
@@ -695,7 +797,7 @@ describe('offline, against bots', () => {
     const tab = offline()
     expect(tab.view).toMatchObject({ status: 'OFFLINE', isHost: true, roomCode: null, notice: null })
     expect(tab.view.state!.players.map((p) => p.name)).toEqual(['An', 'Hổ Báo', 'Cò Đất', 'Chắc Cốp'])
-    tab.game.setRules({ speedMode: true, freeParkingJackpot: true, doubleGoBonus: true })
+    tab.game.setRules(ALL_RULES)
     tab.game.removeSeat(tab.view.state!.players[3].id)
     tab.play({ type: 'START_GAME' })
     expect(tab.view.state).toMatchObject({ phase: 'ROLL', rules: { speedMode: true } })
@@ -710,7 +812,7 @@ describe('offline, against bots', () => {
     }
     expect(tab.view).toMatchObject({ status: 'OFFLINE', state: { phase: 'GAME_OVER' } })
     expect(FakePeer.all).toEqual([])
-    expect(keysOf(tab.local)).toEqual(['cotyphuvn:profile'])
+    expect(keysOf(tab.local)).toEqual(['cotyphuvn:profile', 'cotyphuvn:stats'])
   })
 
   it('goes on after F5, and on its own in a duplicated tab', () => {
@@ -734,6 +836,24 @@ describe('offline, against bots', () => {
     expect(tab.view.state).toMatchObject(landed)
     expect(tab.reload().view.state).toMatchObject(landed)
     expect(FakePeer.all).toEqual([])
+  })
+
+  it('waits while its tab is hidden, which a room full of people cannot', () => {
+    const tab = offline()
+    tab.play({ type: 'START_GAME' })
+    tab.game.setHidden(true)
+    const { state } = tab.view
+    wait(3_600_000)
+    expect(tab.view.state).toEqual(state)
+    tab.game.setHidden(false)
+    wait(30_000)
+    expect(tab.view.state).not.toEqual(state) // the clock has rolled
+
+    const { host } = game()
+    host.game.setHidden(true)
+    const { rev } = host.view
+    wait(30_000)
+    expect(host.view.rev).toBeGreaterThan(rev)
   })
 
   it('does not go on with a game that was saved under older rules', () => {
@@ -783,18 +903,28 @@ describe('offline, against bots', () => {
 })
 
 describe('storage', () => {
-  it('remembers name and token, and works when nothing can be stored', () => {
+  it('remembers name, token and dice, and works when nothing can be stored', () => {
     const { host } = hostRoom('  Nguyễn   Hoàng Đệ Nhất Phú Hộ ')
-    expect(new Tab(host.local).view.profile).toEqual({ name: 'Nguyễn Hoàng Đệ', token: 'PHO' })
+    expect(new Tab(host.local).view.profile).toEqual({ ...AN, name: 'Nguyễn Hoàng Đệ' })
 
     const blocked = storage()
     blocked.setItem = blocked.getItem = () => {
       throw new Error('blocked')
     }
     const tab = new Tab(blocked, blocked).open()
-    tab.track(() => tab.game.createRoom({ name: 'An', token: 'DRAGON' }))
+    tab.track(() => tab.game.createRoom({ ...AN, token: 'DRAGON' }))
     wait(SOON)
     expect(tab.view).toMatchObject({ status: 'ONLINE', profile: { name: 'An', token: 'DRAGON' } })
+  })
+
+  it('takes changes at home, to be seen by everybody in the next room', () => {
+    const tab = new Tab().open()
+    tab.game.updateProfile({ ...AN, dice: 'WOOD' })
+    expect(tab.view).toMatchObject({ status: 'IDLE', profile: { ...AN, dice: 'WOOD' } })
+    tab.reload()
+    tab.track(() => tab.game.createRoom(tab.view.profile))
+    wait(SOON)
+    expect(tab.view.state!.players[0]).toMatchObject({ ...AN, dice: 'WOOD' })
   })
 })
 
@@ -809,6 +939,8 @@ function legalMoves(tab: Tab): Move[] {
     { type: 'BUY_PROPERTY', level: 2 },
     { type: 'DECLINE_BUY' },
     { type: 'SKIP_UPGRADE' },
+    { type: 'BUYOUT_PROPERTY' },
+    { type: 'DECLINE_BUYOUT' },
     { type: 'PLACE_BID', amount: (state.auction?.highestBid ?? 0) + 100 },
     { type: 'PASS_BID' },
     { type: 'PAY_JAIL_FINE' },

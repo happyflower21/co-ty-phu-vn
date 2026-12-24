@@ -72,6 +72,9 @@ export interface Card {
 
 export type Token = 'ROBOT' | 'CUB' | 'PHO' | 'PHIN' | 'DRAGON' | 'CYCLO'
 
+/** Only for show, but everybody at the table sees them roll. */
+export type DiceSet = 'CREAM' | 'VERMILION' | 'CERAMIC' | 'WOOD'
+
 /** Hổ báo, Cò đất, Chắc cốp. */
 export type BotPersonality = 'AGGRESSIVE' | 'TRADER' | 'CAUTIOUS'
 
@@ -79,6 +82,7 @@ export interface Player {
   id: string
   name: string
   token: Token
+  dice: DiceSet
   /** null for a human. */
   bot: BotPersonality | null
   cash: number
@@ -92,7 +96,7 @@ export interface Player {
 }
 
 /** What the lobby knows about a player before the game starts. */
-export type Seat = Pick<Player, 'id' | 'name' | 'token' | 'bot'>
+export type Seat = Pick<Player, 'id' | 'name' | 'token' | 'dice' | 'bot'>
 
 /** Land only, small house, villa, hotel. */
 export type Level = 0 | 1 | 2 | 3
@@ -151,7 +155,29 @@ export interface HouseRules {
   freeParkingJackpot: boolean
   /** Landing exactly on GO pays double. */
   doubleGoBonus: boolean
+  startingCash: 2000 | 3000 | 5000
+  /** After this many seconds, the richest player wins. The clock itself runs outside of the engine. */
+  matchDurationSec: 900 | 1200 | 1800
 }
+
+/** Three colors in one hand, nobody else left, or the most assets when the clock ran out. */
+export type EndReason = 'TRIPLE_MONOPOLY' | 'BANKRUPTCY' | 'TIME_UP'
+
+/** Something the whole table should hear about. Amounts are positive, except where a sign is mentioned. */
+export type GameEvent = { playerId: string } & (
+  | { kind: 'START' | 'JAIL' | 'FREED' | 'BANKRUPT' }
+  | { kind: 'ROLL'; dice: [number, number] }
+  | { kind: 'GO' | 'JACKPOT'; amount: number }
+  /** `amount` is signed: what the card does to the cash of whoever drew it. */
+  | { kind: 'CARD'; cardId: string; amount: number }
+  | { kind: 'TAX' | 'MORTGAGE' | 'UNMORTGAGE'; tile: number; amount: number }
+  | { kind: 'RENT' | 'BUYOUT'; tile: number; toId: string; amount: number }
+  /** `level` is the one the tile is at from now on. */
+  | { kind: 'BUY' | 'BUILD' | 'SELL'; tile: number; level: Level; amount: number }
+  | { kind: 'UNSOLD' | 'FESTIVAL' | 'BLACKOUT'; tile: number }
+  | { kind: 'TRADE'; toId: string }
+  | { kind: 'MONOPOLY'; group: ColorGroup }
+)
 
 export interface GameState {
   phase: Phase
@@ -168,7 +194,7 @@ export interface GameState {
   /** Signed number of tiles the current player is about to move. */
   pendingSteps: number | null
   /** The decision the current player owes during ACTION. */
-  choice: 'BUY' | 'UPGRADE' | 'FESTIVAL' | 'BLACKOUT' | null
+  choice: 'BUY' | 'UPGRADE' | 'BUYOUT' | 'FESTIVAL' | 'BLACKOUT' | null
   /** Keyed by board index; ownable tiles only. */
   properties: Record<number, PropertyState>
   auction: AuctionState | null
@@ -182,6 +208,9 @@ export interface GameState {
   /** Free Parking pot; stays 0 when the house rule is off. */
   jackpot: number
   winnerId: string | null
+  endReason: EndReason | null
+  /** What the latest action led to, in order. */
+  news: GameEvent[]
 }
 
 export type GameAction = { playerId: string } & (
@@ -192,11 +221,14 @@ export type GameAction = { playerId: string } & (
         | 'FINISH_MOVE'
         | 'DECLINE_BUY'
         | 'SKIP_UPGRADE'
+        | 'BUYOUT_PROPERTY'
+        | 'DECLINE_BUYOUT'
         | 'PASS_BID'
         | 'PAY_JAIL_FINE'
         | 'USE_JAIL_CARD'
         | 'DECLARE_BANKRUPTCY'
         | 'END_TURN'
+        | 'END_BY_TIMEOUT'
     }
   | {
       type:

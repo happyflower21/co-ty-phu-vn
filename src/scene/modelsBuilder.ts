@@ -16,10 +16,11 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Token } from '../engine/types'
+import type { DiceSet, Token } from '../engine/types'
 import { cutSheet, gableRoof, Kit, sweptRoof, type Vec } from './kit'
 import { TILE_DEPTH } from './layout'
 import type { Paints } from './paints'
+import { DICE_LOOKS } from './print'
 import { diceFaces, randomFrom, signboard } from './textures'
 
 // Everything that comes, goes or moves during a game. All models stand on zero and look towards +z.
@@ -689,10 +690,12 @@ export function buildSelection(isCorner: boolean): Mesh {
 
 export const DIE_SIZE = 0.58
 
-/** The cream die and the vermilion one. They share one sheet of faces. */
-export function buildDice(): Mesh[] {
+export type DieModel = Mesh<BufferGeometry, MeshStandardMaterial>
+
+/** Both share one material, and with it one sheet of faces. */
+export function buildDice(): DieModel[] {
   const material = new MeshStandardMaterial({ ...diceFaces(), bumpScale: 3 })
-  return [0, 1].map((row) => {
+  return [0, 1].map(() => {
     const shape = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * 0.17)
     const { uv } = shape.attributes
     // Sides in three's order: right, left, top, bottom, front, back.
@@ -701,12 +704,19 @@ export function buildDice(): Mesh[] {
       const value = values[Math.floor((i / uv.count) * 6)]
       // Kept clear of the neighbouring faces on the sheet, which would show as hairlines along the edges.
       const [x, y] = [0.03 + uv.getX(i) * 0.94, 0.03 + uv.getY(i) * 0.94]
-      uv.setXY(i, (value - 1 + x) / 6, (1 - row + y) / 2)
+      uv.setXY(i, (value - 1 + x) / 6, y)
     }
     const die = new Mesh(shape, material)
     die.castShadow = die.receiveShadow = true
     return die
   })
+}
+
+export function dressDice([{ material }]: DieModel[], set: DiceSet): void {
+  const sets = Object.keys(DICE_LOOKS)
+  material.map!.offset.y = 1 - (sets.indexOf(set) + 1) / sets.length
+  // Glazed and lacquered ones shine, wooden ones hardly do.
+  material.roughness = { CREAM: 1, VERMILION: 0.8, CERAMIC: 0.55, WOOD: 1.35 }[set]
 }
 
 /** Little clouds in a circle, thrown up by a house that has just been set down. */

@@ -2,12 +2,15 @@ import { ChevronDown, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { BOARD } from '../engine/boardData'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import { TURN_SEC } from '../network/pace'
 import { inkOf, money } from '../scene/print'
+import Countdown from './Countdown'
 import { LEVEL_NAMES, type Decision } from './tableTalk'
 
 const TITLES: Record<Decision['kind'], (place: string) => string> = {
   BUY: (place) => `Mua ${place}?`,
   UPGRADE: (place) => `Nâng cấp ${place}?`,
+  BUYOUT: (place) => `Mua lại ${place}?`,
 }
 
 interface Props {
@@ -19,19 +22,18 @@ interface Props {
 }
 
 /**
- * Buying or building on the tile that this player has landed on. Everything around it stays within
- * reach, because short of money one may want to pawn something first.
+ * Buying or building on the tile that this player has landed on, which stays in sight next to it.
+ * Everything around it stays within reach, because short of money one may want to pawn something first.
  */
 export default function PropertyActionModal({ game, decision, pictureOf, onFold }: Props) {
-  const { kind, tile, cash, options, skip } = decision
+  const { kind, tile, cash, owner, options, skip } = decision
   const [picked, setPicked] = useState(0)
   const { level, price, rent, move, isAffordable } = options[picked]
   const dialog = useRef<HTMLElement>(null)
   useEffect(() => dialog.current?.focus({ preventScroll: true }), [])
   const picture = pictureOf(level)
-  const isWaiting = game.isBusy || (!game.isHost && game.status !== 'ONLINE')
-  const [action, verb] =
-    kind === 'BUY' ? ['Mua ngay', 'mua'] : [level === 3 ? 'Xây Khách sạn Cấp 3' : `Nâng lên Cấp ${level}`, 'xây']
+  const action =
+    kind === 'BUY' ? 'Mua ngay' : kind === 'BUYOUT' ? 'Mua lại' : `${level === 3 ? 'Xây Khách sạn' : 'Nâng lên'} Cấp\u00a0${level}`
 
   return (
     <section
@@ -39,13 +41,19 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
       role="dialog"
       aria-labelledby="decision"
       tabIndex={-1}
-      className="sheet grid gap-3 px-5 pt-4 pb-6 sm:px-6 landscape:absolute landscape:top-1/2 landscape:left-1/2 landscape:max-h-[calc(100dvh-1rem)] landscape:w-[27rem] landscape:-translate-1/2 landscape:overflow-y-auto landscape:max-lg:w-[40rem] landscape:max-lg:grid-cols-[13rem_1fr] landscape:max-lg:gap-x-5 landscape:max-lg:gap-y-2 landscape:max-lg:pt-3 landscape:max-lg:pb-4"
+      className="sheet absolute z-20 grid gap-3 px-5 pt-4 pb-6 motion-safe:animate-lay-down sm:px-6 landscape:top-1/2 landscape:max-h-[calc(100dvh-1rem)] landscape:-translate-y-1/2 landscape:overflow-y-auto landscape:lg:left-[calc(50%+4.5rem)] landscape:lg:w-[27rem] landscape:max-lg:left-1/2 landscape:max-lg:w-[40rem] landscape:max-lg:-translate-x-1/2 portrait:inset-x-2 portrait:bottom-2 portrait:mx-auto portrait:max-w-xl landscape:max-lg:grid-cols-[13rem_1fr] landscape:max-lg:gap-x-5 landscape:max-lg:gap-y-2 landscape:max-lg:py-3"
     >
       <header className="flex items-center gap-2.5 landscape:max-lg:col-span-2">
         <span aria-hidden className="size-5 flex-none rounded-full border-2 border-ink" style={{ background: inkOf(tile) }} />
         <h2 id="decision" className="min-w-0 flex-1 text-xl leading-tight font-extrabold">
           {TITLES[kind](BOARD[tile].name)}
         </h2>
+        <Countdown
+          endsAt={game.turnEndsAt}
+          max={TURN_SEC.ACTION}
+          after="s"
+          className="rounded-full border-2 border-brick px-3 py-0.5 text-lg font-extrabold text-brick"
+        />
         <button
           type="button"
           title="Thu gọn để xem bàn cờ"
@@ -57,9 +65,9 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
         </button>
       </header>
 
-      <div className="grid h-36 place-items-center overflow-hidden rounded-md bg-river-deep sm:h-42 landscape:max-lg:row-span-3 landscape:max-lg:h-full">
+      <div className="grid h-26 place-items-center overflow-hidden rounded-md bg-river-deep sm:h-42 landscape:max-lg:row-span-3 landscape:max-lg:h-full">
         {picture && (
-          <img src={picture} alt="" className={options.length > 1 || kind === 'UPGRADE' ? 'size-full object-cover' : 'h-28'} />
+          <img src={picture} alt="" className={BOARD[tile].kind === 'STREET' ? 'size-full object-cover' : 'h-4/5 sm:h-28'} />
         )}
       </div>
 
@@ -86,7 +94,7 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
               </span>
               <span className="pt-1 text-lg font-extrabold tabular-nums">{money(option.price)}</span>
               <span className="text-sm font-medium text-brick">
-                {option.surcharge > 0 && `Phí xây sớm +${money(option.surcharge)}`}
+                {option.surcharge > 0 && `Phụ phí +${money(option.surcharge)}`}
               </span>
               <span className="pt-0.5 text-sm">Thuê {option.rent}</span>
               {i > 0 && !option.isAffordable && <Lock aria-label="Không đủ tiền" size={18} className="absolute top-1.5 right-1.5" />}
@@ -96,6 +104,7 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
       )}
 
       <p className="leading-snug">
+        {owner && `Ô này đang của ${owner}${level > 0 ? `, mua lại được cả ${LEVEL_NAMES[level].toLowerCase()}` : ''}. `}
         {isAffordable
           ? `Người khác dừng ở đây phải trả bạn ${rent}.`
           : 'Bạn thế chấp bớt đất để có tiền mua, hoặc đem ô này ra đấu giá.'}
@@ -103,7 +112,7 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
 
       <dl className="grid grid-cols-2 gap-x-4 text-[15px]">
         <dt>Đang có</dt>
-        <dt>Còn lại sau khi {verb}</dt>
+        <dt>Còn lại sau khi {kind === 'UPGRADE' ? 'xây' : 'mua'}</dt>
         <dd className="text-xl leading-tight font-extrabold tabular-nums">{money(cash)}</dd>
         <dd className={`text-xl leading-tight font-extrabold tabular-nums ${isAffordable ? '' : 'text-brick'}`}>
           {isAffordable ? money(cash - price) : `Thiếu ${money(price - cash)}`}
@@ -111,13 +120,13 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
       </dl>
 
       <div className="flex gap-3 landscape:max-lg:col-start-2">
-        <button type="button" className="btn flex-none" disabled={isWaiting} onClick={() => game.play(skip.move)}>
+        <button type="button" className="btn flex-none rounded-full px-6" disabled={game.isBlocked} onClick={() => game.play(skip.move)}>
           {skip.label}
         </button>
         <button
           type="button"
-          className="btn btn-brick flex-1"
-          disabled={isWaiting || !isAffordable}
+          className="btn btn-brick flex-1 rounded-full text-lg"
+          disabled={game.isBlocked || !isAffordable}
           onClick={() => game.play(move)}
         >
           {action} (-{money(price)})

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { GameState } from '../engine/types'
 import { walkKey, walkOf } from './layout'
+import type { Arena } from './print'
 import { Stage, type Light, type View } from './stage'
 import { loadFonts } from './textures'
 
@@ -10,6 +11,10 @@ interface Props {
   seat: number
   /** Every new object moves the camera there, even back to the view it was already told to show. */
   view: { name: View }
+  /** Whether the camera follows the figures by itself while the whole board is shown. */
+  hasAutoCamera: boolean
+  /** The table to play on. Stays the same for as long as the board is on the screen. */
+  arena: Arena
   light: Light
   hasScenery: boolean
   selectedTile: number | null
@@ -21,20 +26,25 @@ interface Props {
   onMoveShown: () => void
   /** Pictures of the buildings, by `lookOf`, as soon as there are any. */
   onPortraits: (pictures: string[]) => void
+  /** Once, when there is something to see: the board, or why there is none. */
+  onReady: () => void
 }
 
 /** The three-dimensional table. Fills its nearest positioned ancestor. */
 export default function Board3DCanvas(props: Props) {
-  const { state, view, light, hasScenery, selectedTile, clearing } = props
+  const { state, view, hasAutoCamera, arena, light, hasScenery, selectedTile, clearing } = props
   const hostRef = useRef<HTMLDivElement>(null)
   const clearingRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
   const [isBroken, setIsBroken] = useState(false)
 
-  const latestState = useEffectEvent(() => state)
-  const handOver = useEffectEvent((made: Stage) => props.onPortraits(made.takePortraits(props.seat)))
   const selectTile = useEffectEvent(props.onSelectTile)
+  const setTable = useEffectEvent(
+    () => new Stage(hostRef.current!, clearingRef.current!, state, arena, (tile) => selectTile(tile)),
+  )
+  const handOver = useEffectEvent((made: Stage) => props.onPortraits(made.takePortraits(props.seat)))
   const reportWalk = useEffectEvent(props.onMoveShown)
+  const reportReady = useEffectEvent(props.onReady)
 
   useEffect(() => {
     let isGone = false
@@ -42,7 +52,7 @@ export default function Board3DCanvas(props: Props) {
     const setUp = async () => {
       if (isGone) return
       try {
-        made = new Stage(hostRef.current!, clearingRef.current!, latestState(), (tile) => selectTile(tile))
+        made = setTable()
         await made.ready
         if (isGone) return
         handOver(made)
@@ -63,6 +73,7 @@ export default function Board3DCanvas(props: Props) {
 
   useEffect(() => stage?.setScenery(hasScenery), [stage, hasScenery])
   useEffect(() => stage?.setLight(light), [stage, light])
+  useEffect(() => stage?.setAutoCamera(hasAutoCamera), [stage, hasAutoCamera])
   useEffect(() => stage?.sync(state), [stage, state])
   useEffect(() => stage?.look(view.name), [stage, view])
   useEffect(() => stage?.select(selectedTile), [stage, selectedTile])
@@ -73,6 +84,9 @@ export default function Board3DCanvas(props: Props) {
   const walkMs = walkOf(state)?.totalMs
   const isShown = stage !== null || isBroken
   useEffect(() => {
+    if (isShown) reportReady()
+  }, [isShown])
+  useEffect(() => {
     if (!isShown || walk === null) return
     const timer = setTimeout(() => reportWalk(), walkMs)
     return () => clearTimeout(timer)
@@ -82,13 +96,11 @@ export default function Board3DCanvas(props: Props) {
     <>
       <div ref={hostRef} role="img" aria-label="Bàn cờ" className="absolute inset-0" />
       <div ref={clearingRef} className={`pointer-events-none absolute grid place-items-center text-center ${clearing}`}>
-        {isBroken ? (
+        {isBroken && (
           <p className="sheet max-w-md px-7 py-6 text-lg">
             Trình duyệt này không vẽ được bàn cờ 3D. Bạn bật tăng tốc phần cứng trong phần cài đặt, hoặc mở bằng trình duyệt
             khác nhé.
           </p>
-        ) : (
-          stage === null && <p className="text-lg font-bold">Đang bày bàn cờ…</p>
         )}
       </div>
     </>

@@ -1,22 +1,27 @@
 import { X } from 'lucide-react'
-import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import Curtain from './components/Curtain'
+import HomeScreen from './components/HomeScreen'
 import LobbyScreen from './components/LobbyScreen'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
 
-// The three-dimensional board is many times the size of the lobby, so it follows while people gather.
+// Whatever is three-dimensional is many times the size of all the rest, so it follows while people gather.
 const loadGameScreen = () => import('./components/GameScreen')
 const GameScreen = lazy(loadGameScreen)
+const WardrobeScreen = lazy(() => import('./components/WardrobeScreen'))
 
 export default function App() {
   const game = useMultiplayerGame()
   const { status, isHost, state, notice } = game
   const isPlaying = state !== null && state.phase !== 'LOBBY'
+  const isAtHome = state === null && status !== 'RECONNECTING'
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false)
   useEffect(() => void loadGameScreen().catch(() => {}), [])
   return (
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center px-3 py-5 sm:px-6">
       <div
         aria-live="polite"
-        className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'top-24 portrait:top-44' : 'top-3'}`}
+        className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'top-17 portrait:top-54' : 'top-3'}`}
       >
         {status === 'RECONNECTING' && state && (
           <p className="rounded-md bg-walnut px-5 py-3 font-bold text-paper shadow-card">
@@ -43,18 +48,26 @@ export default function App() {
       </div>
       {isPlaying ? (
         <SafetyNet>
-          <Suspense fallback={<p className="text-center text-lg font-bold">Đang lấy bàn cờ ra…</p>}>
+          <Suspense fallback={<Curtain />}>
             <GameScreen game={game} state={state} />
           </Suspense>
         </SafetyNet>
-      ) : (
+      ) : !isAtHome ? (
         <LobbyScreen game={game} />
+      ) : isWardrobeOpen ? (
+        <SafetyNet>
+          <Suspense fallback={<p className="text-center text-lg font-bold">Đang mở tủ đồ…</p>}>
+            <WardrobeScreen game={game} onClose={() => setIsWardrobeOpen(false)} />
+          </Suspense>
+        </SafetyNet>
+      ) : (
+        <HomeScreen game={game} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
       )}
     </main>
   )
 }
 
-/** For a board that cannot be downloaded or drawn. Reloading is safe: every tab finds back to its seat. */
+/** For a screen that cannot be downloaded or drawn. Reloading is safe: every tab finds back to its seat. */
 class SafetyNet extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
   state = { hasFailed: false }
   static getDerivedStateFromError() {
@@ -64,7 +77,7 @@ class SafetyNet extends Component<{ children: ReactNode }, { hasFailed: boolean 
     if (!this.state.hasFailed) return this.props.children
     return (
       <div className="sheet mx-auto grid max-w-md justify-items-center gap-4 px-8 py-7 text-center">
-        <p className="text-lg font-bold">Bàn cờ chưa mở lên được. Bạn kiểm tra mạng rồi tải lại trang, ván đang chơi vẫn còn.</p>
+        <p className="text-lg font-bold">Màn này chưa mở lên được. Bạn kiểm tra mạng rồi tải lại trang, ván đang chơi vẫn còn.</p>
         <button type="button" className="btn btn-brick" onClick={() => location.reload()}>
           Tải lại trang
         </button>

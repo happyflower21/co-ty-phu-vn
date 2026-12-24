@@ -1,6 +1,7 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three'
 import { BOARD, JAIL_TILE } from '../engine/boardData'
 import type { GameState, Player } from '../engine/types'
+import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 
 // Where things are and how they move, as plain numbers: nothing here needs a browser, so all of it is
 // covered by tests. One unit is the width of a side tile.
@@ -111,14 +112,14 @@ export function standingSpot(players: readonly Seated[], seat: number): Point {
 
 // ---------- Moving ----------
 
-export const DICE_MS = 1350
 const HOP_MS = 290
 /** A card can send a figure almost once around the board, which must not take forever. */
 const LONGEST_WALK_MS = 4200
 
 export interface Walk {
-  /** Only a roll throws the dice; the walk that a card asks for starts at once. */
+  /** Only a roll throws the dice. The walk that a card asks for follows once everybody has read the card. */
   hasDice: boolean
+  startMs: number
   /** The tiles stepped on, in order. */
   tiles: number[]
   hopMs: number
@@ -138,7 +139,8 @@ export function walkOf(state: GameState): Walk | null {
   const hopMs = Math.min(HOP_MS, LONGEST_WALK_MS / Math.max(count, 1))
   // The engine clears the last card on every roll, so a card on the table means that it moves us.
   const hasDice = lastCard === null
-  return { hasDice, tiles, hopMs, totalMs: (hasDice ? DICE_MS : 0) + count * hopMs }
+  const startMs = hasDice ? DICE_MS : SPOTLIGHT_MS
+  return { hasDice, startMs, tiles, hopMs, totalMs: startMs + count * hopMs }
 }
 
 /** The same for as long as one walk lasts, also after the host has reloaded, and different for the next one. */

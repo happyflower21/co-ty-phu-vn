@@ -14,6 +14,10 @@ const game = new MultiplayerGame(sessionStorage, localStorage)
  */
 export function startGame(): void {
   game.resume(parseRoomCode(location.search))
+  // The clocks of an offline game stand still for as long as nobody can see them.
+  const pause = () => game.setHidden(document.hidden)
+  document.addEventListener('visibilitychange', pause)
+  pause()
   // Without this, the others would see a closed tab as online for several more seconds.
   addEventListener('pagehide', () => game.suspend())
   addEventListener('pageshow', (event) => {
@@ -37,6 +41,8 @@ export function useMultiplayerGame() {
 
   return {
     ...view,
+    /** Nothing can be sent while the last move is on its way, or without the host. */
+    isBlocked: view.isBusy || (!view.isHost && view.status !== 'ONLINE'),
     createRoom: game.createRoom,
     playOffline: game.playOffline,
     joinRoom: game.joinRoom,

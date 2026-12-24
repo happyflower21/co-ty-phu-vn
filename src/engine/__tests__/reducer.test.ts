@@ -3,15 +3,19 @@ import { BOARD, deedAt, OWNABLE_TILES, setOf } from '../boardData'
 import { CARDS } from '../cardsData'
 import {
   applyAction,
+  buyoutPrice,
+  completeColors,
   createLobby,
   getActionError,
   getRent,
   isMonopoly,
   mortgageValue,
+  netWorth,
   purchasePrice,
+  ranking,
   unmortgageCost,
 } from '../reducer'
-import type { DeckKind, GameAction, GameState, Phase, TradeSide } from '../types'
+import type { DeckKind, GameAction, GameEvent, GameState, Level, Phase, TradeSide } from '../types'
 import {
   act,
   brokenInvariants,
@@ -46,6 +50,8 @@ const oneOfEach = (playerId: string): GameAction[] => [
   { type: 'BUY_PROPERTY', playerId },
   { type: 'DECLINE_BUY', playerId },
   { type: 'SKIP_UPGRADE', playerId },
+  { type: 'BUYOUT_PROPERTY', playerId },
+  { type: 'DECLINE_BUYOUT', playerId },
   { type: 'PLACE_BID', playerId, amount: 500 },
   { type: 'PASS_BID', playerId },
   { type: 'RESOLVE_AUCTION', playerId, bidCount: 0 },
@@ -61,6 +67,7 @@ const oneOfEach = (playerId: string): GameAction[] => [
   { type: 'APPLY_BLACKOUT', playerId, tile: LANDMARK },
   { type: 'DECLARE_BANKRUPTCY', playerId },
   { type: 'END_TURN', playerId },
+  { type: 'END_BY_TIMEOUT', playerId },
 ]
 
 describe('board and card data', () => {
@@ -144,12 +151,16 @@ describe('starting the game', () => {
     expect([s.phase, current(s)]).toEqual(['ROLL', 'a'])
   })
 
-  it('is up to the host, with 2 to 6 players', () => {
+  it.each([3000, 5000] as const)('gives everyone %i when the room is set to that', (startingCash) => {
+    expect(newGame(2, { startingCash }).players.map((p) => p.cash)).toEqual([startingCash, startingCash])
+  })
+
+  it('is up to the host, with 2 to 4 players', () => {
     const lobby = (count: number) => createLobby('a', seats(count), NO_RULES)
     expectRefused(lobby(3), { type: 'START_GAME', playerId: 'b' })
     expectRefused(lobby(1), { type: 'START_GAME', playerId: 'a' })
-    expectRefused(lobby(7), { type: 'START_GAME', playerId: 'a' })
-    expect(act(lobby(6), { type: 'START_GAME', playerId: 'a' }).phase).toBe('ROLL')
+    expectRefused(lobby(5), { type: 'START_GAME', playerId: 'a' })
+    expect(act(lobby(4), { type: 'START_GAME', playerId: 'a' }).phase).toBe('ROLL')
     expectRefused(newGame(), { type: 'START_GAME', playerId: 'a' })
   })
 })
@@ -191,10 +202,13 @@ describe('who may act', () => {
     BUY_PROPERTY: ['active', ['ACTION']],
     DECLINE_BUY: ['active', ['ACTION']],
     SKIP_UPGRADE: ['active', ['ACTION']],
+    BUYOUT_PROPERTY: ['active', ['ACTION']],
+    DECLINE_BUYOUT: ['active', ['ACTION']],
     APPLY_FESTIVAL: ['active', ['ACTION']],
     APPLY_BLACKOUT: ['active', ['ACTION']],
     DECLARE_BANKRUPTCY: ['active', ['DEBT_RESOLUTION']],
     END_TURN: ['active', ['END_TURN']],
+    END_BY_TIMEOUT: ['host', ['ROLL', 'ACTION', 'AUCTION', 'DEBT_RESOLUTION', 'END_TURN']],
   }
   const WRONG_PHASE = 'Chưa làm được việc này lúc này.'
   const NOT_HOST = 'Chỉ chủ phòng mới làm được việc này.'
@@ -523,7 +537,7 @@ describe('rent', () => {
   const paidOn = (tile: number, s: GameState) => {
     const after = landOn(setPlayer(s, 'a', { cash: 5000 }), tile)
     expect(cash(after, 'a') + cash(after, 'b')).toBe(7000)
-    expect(after.phase).toBe('END_TURN')
+    expect(after.debts).toEqual([])
     return cash(after, 'b') - 2000
   }
 
@@ -695,6 +709,267 @@ describe('houses', () => {
   })
 })
 
+describe('buyout', () => {
+  const accept: GameAction = { type: 'BUYOUT_PROPERTY', playerId: 'a' }
+  const decline: GameAction = { type: 'DECLINE_BUYOUT', playerId: 'a' }
+  const theirs = (tile: number, level: Level = 0) => own(newGame(), 'b', [tile], { level })
+
+  it.each<[tile: number, level: Level, price: number]>([
+    [13, 0, 210], // 140
+    [13, 1, 330], // 140 + 80
+    [13, 2, 510], // 140 + 80 + 120
+    [1, 0, 90],
+    [LANDMARK, 0, 830], // 825, rounded
+    [LANDMARK, 2, 1880], // 1875, rounded
+  ])('costs 1.5 times the land and the base price of what stands on it (tile %i, level %i)', (tile, level, price) => {
+    expect(buyoutPrice(theirs(tile, level), tile)).toBe(price)
+  })
+
+  it('is offered once the rent is paid, to who still has enough cash', () => {
+    const land = (money: number) => landOn(setPlayer(theirs(LANDMARK), 'a', { cash: money }), LANDMARK)
+    const s = land(150 + 830)
+    expect([s.phase, s.choice, cash(s, 'a'), cash(s, 'b')]).toEqual(['ACTION', 'BUYOUT', 830, 2150])
+    const short = land(150 + 829)
+    expect([short.phase, short.choice, cash(short, 'a')]).toEqual(['END_TURN', null, 829])
+  })
+
+  it('pays the owner and takes the street over as it stands', () => {
+    const s = act(landOn(own(theirs(13, 2), 'b', [13], { festivalUntil: 9 }), 13), accept)
+    expect(s.properties[13]).toMatchObject({ ownerId: 'a', level: 2, festivalUntil: 9 })
+    const rent = 250 * 2 // festival
+    expect([cash(s, 'a'), cash(s, 'b')]).toEqual([2000 - rent - 510, 2000 + rent + 510])
+    expect([s.phase, s.choice]).toEqual(['END_TURN', null])
+  })
+
+  it('can be declined, and gives back the roll of a double either way', () => {
+    const landed = roll(setPlayer(theirs(13), 'a', { position: 9 }), 2, 2)
+    const s = act(landed, decline)
+    expect([s.phase, s.choice, s.properties[13].ownerId, cash(s, 'a')]).toEqual(['ROLL', null, 'b', 1965])
+    expect(act(landed, accept).phase).toBe('ROLL')
+    expectRefused(s, accept)
+    expectRefused(s, decline)
+  })
+
+  it.each([
+    ['a hotel', own(newGame(), 'b', [37, LANDMARK], { level: 3 }), LANDMARK],
+    ['a mortgaged street', own(newGame(), 'b', [LANDMARK], { mortgaged: true }), LANDMARK],
+    ['a station', own(newGame(), 'b', [5]), 5],
+    ['a company', own(newGame(), 'b', [12]), 12],
+  ])('is not possible for %s', (_, s, tile) => {
+    const landed = landOn(setPlayer(s, 'a', { cash: 9000 }), tile)
+    expect([landed.phase, landed.choice]).toEqual(['END_TURN', null])
+  })
+
+  it('is possible without any rent during a blackout', () => {
+    const s = landOn(own(setPlayer(newGame(), 'a', { cash: 830 }), 'b', [LANDMARK], { blackoutUntil: 9 }), LANDMARK)
+    expect([s.choice, cash(s, 'a')]).toEqual(['BUYOUT', 830])
+  })
+
+  it('is not offered to who had to raise cash for the rent', () => {
+    let s = own(setPlayer(theirs(6), 'a', { cash: 10 }), 'a', [37], { level: 2 })
+    s = act(landOn(s, 6), { type: 'SELL_HOUSE', playerId: 'a', tile: 37 }) // 25k rent, 150k to take it over
+    expect([s.phase, cash(s, 'a')]).toEqual(['END_TURN', 10 + 210 - 25])
+  })
+
+  it('breaks a monopoly up, while the hotel next door stays where it is', () => {
+    let s = own(own(setPlayer(newGame(), 'a', { cash: 9000 }), 'b', [37], { level: 3 }), 'b', [LANDMARK], { level: 1 })
+    expect(getRent(s, 37)).toBe(3200)
+    s = act(landOn(s, LANDMARK), accept)
+    expect([s.properties[37].level, getRent(s, 37), getRent(s, LANDMARK)]).toEqual([3, 1600, 470])
+    expect(brokenInvariants(s)).toEqual([])
+    const theirTurn = skipTurn(s)
+    const sold = act(theirTurn, { type: 'SELL_HOUSE', playerId: 'b', tile: 37 })
+    expectRefused(sold, { type: 'BUILD_HOUSE', playerId: 'b', tile: 37 }, 'Phải có đủ bộ màu mới xây được khách sạn.')
+  })
+
+  it('is the only thing to decide there', () => {
+    const s = landOn(own(theirs(LANDMARK), 'a', [5]), LANDMARK)
+    for (const type of ['BUY_PROPERTY', 'DECLINE_BUY', 'SKIP_UPGRADE', 'END_TURN', 'ROLL_DICE'] as const) {
+      expectRefused(s, { type, playerId: 'a' })
+    }
+    expectRefused(s, { type: 'BUILD_HOUSE', playerId: 'a', tile: LANDMARK }, 'Ô này không phải của bạn.')
+    expectRefused(s, { type: 'MORTGAGE', playerId: 'a', tile: 5 }, 'Hãy hoàn tất lựa chọn đang chờ trước đã.')
+  })
+})
+
+describe('winning with three colors', () => {
+  const BROWN = [1, 3]
+  const BLUE = [37, LANDMARK]
+  const won = (s: GameState) => [s.phase, s.winnerId, s.endReason]
+  const byColors = (id: string) => ['GAME_OVER', id, 'TRIPLE_MONOPOLY']
+  /** Two colors in hand, and one street short of the third. */
+  const almost = own(newGame(), 'a', [...BROWN, ...BLUE, 6, 8])
+
+  it('takes effect the moment the last street is bought', () => {
+    const s = act(landOn(almost, 9), { type: 'BUY_PROPERTY', playerId: 'a' })
+    expect(won(s)).toEqual(byColors('a'))
+    expect(completeColors(s, 'a')).toEqual(['BROWN', 'LIGHT_BLUE', 'DARK_BLUE'])
+    for (const action of oneOfEach('a')) expectRefused(s, action)
+  })
+
+  it('works for a street from an auction, a buyout, a trade or a bankrupt player, too', () => {
+    const auction = act(landOn(almost, 9), { type: 'DECLINE_BUY', playerId: 'a' })
+    const bid = act(auction, { type: 'PLACE_BID', playerId: 'a', amount: 20 })
+    expect(won(act(bid, { type: 'RESOLVE_AUCTION', playerId: 'a', bidCount: 1 }))).toEqual(byColors('a'))
+
+    const lastOne = own(almost, 'b', [9])
+    expect(won(act(landOn(lastOne, 9), { type: 'BUYOUT_PROPERTY', playerId: 'a' }))).toEqual(byColors('a'))
+
+    const offer = act(lastOne, {
+      type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b', give: { ...EMPTY, cash: 500 }, receive: { ...EMPTY, tiles: [9] },
+    })
+    expect(won(act(offer, { type: 'RESPOND_TRADE', playerId: 'b', tradeId: '1-1', accept: true }))).toEqual(byColors('a'))
+
+    const broke = landOn(skipTurn(setPlayer(lastOne, 'b', { cash: 0 })), 34)
+    const owing = edit(broke, (d) => void Object.assign(d, { phase: 'DEBT_RESOLUTION', choice: null, debts: [{ debtorId: 'b', creditorId: 'a', amount: 9000 }] }))
+    expect(won(act(owing, { type: 'DECLARE_BANKRUPTCY', playerId: 'b' }))).toEqual(byColors('a'))
+  })
+
+  it('is not the reason when the winner is simply the last one left', () => {
+    const duel = own(own(newGame(2), 'a', [...BROWN, ...BLUE, 6, 8]), 'b', [9])
+    const broke = landOn(skipTurn(setPlayer(own(duel, 'a', [LANDMARK], { level: 3 }), 'b', { cash: 0 })), LANDMARK)
+    const s = act(broke, { type: 'DECLARE_BANKRUPTCY', playerId: 'b' })
+    expect([completeColors(s, 'a').length, ...won(s)]).toEqual([3, 'GAME_OVER', 'a', 'BANKRUPTCY'])
+  })
+
+  it('needs every street of the three colors free of mortgages', () => {
+    const pawned = own(almost, 'a', [1], { mortgaged: true })
+    const s = act(landOn(pawned, 9), { type: 'BUY_PROPERTY', playerId: 'a' })
+    expect([s.phase, completeColors(s, 'a')]).toEqual(['END_TURN', ['LIGHT_BLUE', 'DARK_BLUE']])
+    expect(won(act(s, { type: 'UNMORTGAGE', playerId: 'a', tile: 1 }))).toEqual(byColors('a'))
+  })
+
+  it('does not count stations and companies', () => {
+    const s = act(landOn(own(newGame(), 'a', [...BROWN, ...BLUE, 5, 15, 25, 12, 28]), 35), { type: 'BUY_PROPERTY', playerId: 'a' })
+    expect(s.phase).toBe('END_TURN')
+  })
+
+  it('goes to the player on turn when one trade completes it for both sides', () => {
+    let s = own(newGame(), 'a', [...BROWN, ...BLUE, 6, 8, 19])
+    s = own(s, 'b', [11, 13, 14, 26, 27, 29, 16, 18, 9])
+    const swap = (from: 'a' | 'b', to: 'a' | 'b', give: number, receive: number) => {
+      const proposed = act(from === 'a' ? s : skipTurn(s), {
+        type: 'PROPOSE_TRADE', playerId: from, toId: to, give: { ...EMPTY, tiles: [give] }, receive: { ...EMPTY, tiles: [receive] },
+      })
+      return act(proposed, { type: 'RESPOND_TRADE', playerId: to, tradeId: proposed.trade!.id, accept: true })
+    }
+    expect(won(swap('a', 'b', 19, 9))).toEqual(byColors('a'))
+    expect(won(swap('b', 'a', 9, 19))).toEqual(byColors('b'))
+  })
+})
+
+describe('running out of time', () => {
+  const timeout: GameAction = { type: 'END_BY_TIMEOUT', playerId: 'a' }
+
+  it('counts cash, deeds, half of a mortgaged deed, and buildings at base price', () => {
+    const s = own(own(newGame(), 'a', [5]), 'a', [LANDMARK], { level: 2 })
+    expect(netWorth(s, 'a')).toBe(2000 + 200 + 550 + 280 + 420)
+    expect(netWorth(own(s, 'a', [5], { mortgaged: true }), 'a')).toBe(2000 + 100 + 550 + 280 + 420)
+    expect(netWorth(s, 'b')).toBe(2000)
+  })
+
+  it('makes the richest player win, whoever is on turn', () => {
+    const s = act(own(setPlayer(newGame(), 'b', { cash: 1900 }), 'c', [1]), timeout)
+    expect([s.phase, s.winnerId, s.endReason]).toEqual(['GAME_OVER', 'c', 'TIME_UP'])
+    expect(ranking(s).map((p) => p.id)).toEqual(['c', 'a', 'd', 'b'])
+  })
+
+  it('prefers cash between equals, and never picks somebody who is bankrupt', () => {
+    let s = own(setPlayer(newGame(3), 'a', { cash: 1800 }), 'a', [5])
+    expect(act(s, timeout).winnerId).toBe('b')
+    s = setPlayer(setPlayer(s, 'b', { cash: 0, bankrupt: true }), 'c', { cash: 10 })
+    expect(ranking(s).map((p) => p.id)).toEqual(['a', 'c', 'b'])
+  })
+
+  it('settles open debts on paper, so nobody is saved by the bell', () => {
+    const rich = own(own(setPlayer(newGame(2), 'a', { cash: 1000 }), 'a', [31, 32, 34]), 'b', [37, LANDMARK], { level: 3 })
+    const s = landOn(rich, LANDMARK)
+    expect([s.phase, s.debts[0].amount]).toEqual(['DEBT_RESOLUTION', 3580])
+    expect(netWorth(s, 'a')).toBe(1000 + 340 + 340 + 380 - 3580)
+    expect(netWorth(s, 'b') - netWorth(rich, 'b')).toBe(3580)
+    expect(act(s, timeout).winnerId).toBe('b')
+    const withLoser = edit(s, (d) => void d.players.push({ ...player(d, 'b'), id: 'c', cash: 0, bankrupt: true }))
+    expect(ranking(withLoser).map((p) => p.id)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('stops an auction without selling, and waits for the end of a walk', () => {
+    const s = act(act(landOn(newGame(), LANDMARK), { type: 'DECLINE_BUY', playerId: 'a' }), { type: 'PLACE_BID', playerId: 'b', amount: 50 })
+    const over = act(s, timeout)
+    expect([over.phase, over.auction, over.properties[LANDMARK].ownerId, cash(over, 'b')]).toEqual(['GAME_OVER', null, null, 2000])
+    expectRefused(act(newGame(), { type: 'ROLL_DICE', playerId: 'a' }), timeout)
+    expectRefused(over, timeout)
+  })
+})
+
+describe('news', () => {
+  const has = (s: GameState, ...news: GameEvent[]) => expect(s.news).toEqual(news)
+  const about = { playerId: 'a' }
+
+  it('starts with the game and is replaced by every action', () => {
+    has(newGame(), { ...about, kind: 'START' })
+    const s = act(newGame(), { type: 'ROLL_DICE', playerId: 'a' })
+    has(s, { ...about, kind: 'ROLL', dice: [1, 1] })
+    has(act(s, { type: 'FINISH_MOVE', playerId: 'a' }), expect.objectContaining({ kind: 'CARD' }))
+  })
+
+  it('tells what a player has run into, in order', () => {
+    has(landOn(setPlayer(newGame(), 'a', { position: 38 }), 4), { ...about, kind: 'TAX', tile: 4, amount: 200 })
+    const s = landOn(own(newGame(), 'b', [1]), 1) // past GO
+    has(s, { ...about, kind: 'GO', amount: 300 }, { ...about, kind: 'RENT', tile: 1, toId: 'b', amount: 15 })
+    has(roll(setPlayer(newGame(), 'a', { position: 27 }), 1, 2), { ...about, kind: 'JAIL' })
+    has(landOn(edit(newGame(), (d) => void (d.jackpot = 70)), 20), { ...about, kind: 'JACKPOT', amount: 70 })
+    has(landOn(newGame(), 20))
+    has(landOn(own(newGame(), 'b', [1], { mortgaged: true }), 1), { ...about, kind: 'GO', amount: 300 })
+  })
+
+  it.each([
+    ['CHANCE', 'CHANCE-12', 200],
+    ['CHANCE', 'CHANCE-14', -50],
+    ['CHANCE', 'CHANCE-15', -150], // three others
+    ['FORTUNE', 'FORTUNE-6', 150],
+    ['CHANCE', 'CHANCE-16', -130], // one house, one hotel
+    ['CHANCE', 'CHANCE-9', 0],
+  ] as const)('says what a card of %s does to the cash of whoever drew it (%s)', (deck, card, amount) => {
+    const s = own(own(newGame(), 'a', [1], { level: 1 }), 'a', [3], { level: 3 })
+    has(landOn(edit(s, (d) => void (d.decks[deck] = [card])), deck === 'CHANCE' ? 22 : 17), { ...about, kind: 'CARD', cardId: card, amount })
+  })
+
+  it('names tile, level and price of every deal', () => {
+    let s = act(landOn(own(newGame(), 'a', [8, 9]), 6), { type: 'BUY_PROPERTY', playerId: 'a', level: 1 })
+    has(s, { ...about, kind: 'BUY', tile: 6, level: 1, amount: 170 }, { ...about, kind: 'MONOPOLY', group: 'LIGHT_BLUE' })
+    s = act(s, { type: 'BUILD_HOUSE', playerId: 'a', tile: 6 })
+    has(s, { ...about, kind: 'BUILD', tile: 6, level: 2, amount: 90 })
+    s = act(s, { type: 'SELL_HOUSE', playerId: 'a', tile: 6 })
+    has(s, { ...about, kind: 'SELL', tile: 6, level: 1, amount: 50 })
+    s = act(s, { type: 'MORTGAGE', playerId: 'a', tile: 8 })
+    has(s, { ...about, kind: 'MORTGAGE', tile: 8, amount: 50 })
+    has(act(s, { type: 'UNMORTGAGE', playerId: 'a', tile: 8 }), { ...about, kind: 'UNMORTGAGE', tile: 8, amount: 60 })
+    has(act(landOn(own(newGame(), 'b', [13]), 13), { type: 'BUYOUT_PROPERTY', playerId: 'a' }), { ...about, kind: 'BUYOUT', tile: 13, toId: 'b', amount: 210 })
+  })
+
+  it('reports who got a tile in an auction, or that nobody did', () => {
+    const auction = act(landOn(newGame(2), 13), { type: 'DECLINE_BUY', playerId: 'a' })
+    const sold = act(act(auction, { type: 'PASS_BID', playerId: 'a' }), { type: 'PLACE_BID', playerId: 'b', amount: 40 })
+    has(sold, { playerId: 'b', kind: 'BUY', tile: 13, level: 0, amount: 40 })
+    has(act(auction, { type: 'RESOLVE_AUCTION', playerId: 'a', bidCount: 0 }), { ...about, kind: 'UNSOLD', tile: 13 })
+  })
+
+  it('covers festivals, trades, leaving jail and going bankrupt', () => {
+    const festival = draw(own(newGame(), 'a', [1]), 'CHANCE', (e) => e.kind === 'FESTIVAL')
+    has(act(festival, { type: 'APPLY_FESTIVAL', playerId: 'a', tile: 1 }), { ...about, kind: 'FESTIVAL', tile: 1 })
+
+    const offer = act(newGame(), { type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b', give: { ...EMPTY, cash: 50 }, receive: EMPTY })
+    has(act(offer, { type: 'RESPOND_TRADE', playerId: 'b', tradeId: '1-1', accept: true }), { ...about, kind: 'TRADE', toId: 'b' })
+    has(act(offer, { type: 'RESPOND_TRADE', playerId: 'b', tradeId: '1-1', accept: false }))
+
+    const jailed = setPlayer(newGame(), 'a', { position: 10, inJail: true })
+    has(act(jailed, { type: 'PAY_JAIL_FINE', playerId: 'a' }), { ...about, kind: 'FREED' })
+
+    const broke = landOn(own(setPlayer(newGame(3), 'a', { cash: 0 }), 'b', [37, LANDMARK]), LANDMARK)
+    has(act(broke, { type: 'DECLARE_BANKRUPTCY', playerId: 'a' }), { ...about, kind: 'BANKRUPT' })
+  })
+})
+
 describe('debt and bankruptcy', () => {
   /** "a" owes "b" 3.58M of hotel rent. */
   const ruined = (s = newGame()) => landOn(own(s, 'b', [37, LANDMARK], { level: 3 }), LANDMARK)
@@ -720,7 +995,7 @@ describe('debt and bankruptcy', () => {
     const s = edit(taxed, (d) => void (d.debts[0].amount = mortgageValue(LANDMARK))) // to the last đồng
     expect(s.phase).toBe('DEBT_RESOLUTION')
     for (const action of oneOfEach('a')) {
-      if (action.type !== 'MORTGAGE') expectRefused(s, action)
+      if (action.type !== 'MORTGAGE' && action.type !== 'END_BY_TIMEOUT') expectRefused(s, action)
     }
     expectRefused(s, {
       type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b',
@@ -755,14 +1030,16 @@ describe('debt and bankruptcy', () => {
 
   it('skips bankrupt players from then on and shuts them out', () => {
     let s = act(ruined(newGame(3)), { type: 'DECLARE_BANKRUPTCY', playerId: 'a' })
-    for (const action of oneOfEach('a')) expectRefused(s, action)
+    for (const action of oneOfEach('a')) {
+      if (action.type !== 'END_BY_TIMEOUT') expectRefused(s, action) // a host who is out still runs the clock
+    }
     s = skipTurn(skipTurn(s)) // b, c
     expect(current(s)).toBe('b')
   })
 
   it('ends the game when one player is left', () => {
     const s = act(ruined(newGame(2)), { type: 'DECLARE_BANKRUPTCY', playerId: 'a' })
-    expect([s.phase, s.winnerId]).toEqual(['GAME_OVER', 'b'])
+    expect([s.phase, s.winnerId, s.endReason]).toEqual(['GAME_OVER', 'b', 'BANKRUPTCY'])
     for (const id of ['a', 'b']) for (const action of oneOfEach(id)) expectRefused(s, action)
   })
 
@@ -954,7 +1231,7 @@ describe('festival and blackout cards', () => {
     expect([s.phase, s.choice]).toEqual(['ACTION', 'BLACKOUT'])
     s = act(s, { type: 'APPLY_BLACKOUT', playerId: 'a', tile: LANDMARK })
     s = landOn(skipTurn(skipTurn(s)), LANDMARK)
-    expect([cash(s, 'a'), s.phase]).toEqual([2000, 'END_TURN'])
+    expect(cash(s, 'a')).toBe(2000)
     s = landOn(skipTurn(skipTurn(s)), LANDMARK)
     expect(cash(s, 'a')).toBe(1850)
   })
@@ -1046,6 +1323,12 @@ describe('other cards', () => {
     s = own(own(s, 'a', [8], { level: 1 }), 'a', [11], { level: 2 })
     s = draw(own(s, 'b', [13], { level: 2 }), 'CHANCE', (e) => e.kind === 'REPAIR')
     expect(cash(s, 'a')).toBe(2000 - 100 - 30 - 30)
+    expect(s.news).toEqual([expect.objectContaining({ kind: 'CARD', amount: -160 })])
+  })
+
+  it('leaves no trace that gets lost on the way to other screens', () => {
+    const s = draw(newGame(), 'CHANCE', (e) => e.kind === 'REPAIR')
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s)
   })
 
   it('moves the player in a second walk, collecting on the way past GO', () => {
@@ -1090,10 +1373,10 @@ describe('other cards', () => {
 
 describe('house rules', () => {
   it('speedMode deals 2 different streets to everyone, for free', () => {
-    const lobby = createLobby('a', seats(6), { ...NO_RULES, speedMode: true })
+    const lobby = createLobby('a', seats(4), { ...NO_RULES, speedMode: true })
     const s = act(lobby, { type: 'START_GAME', playerId: 'a' }, seededRng(3))
     const dealt = OWNABLE_TILES.filter((i) => s.properties[i].ownerId)
-    expect(dealt).toHaveLength(12)
+    expect(dealt).toHaveLength(8)
     expect(dealt.every((i) => deedAt(i).kind === 'STREET')).toBe(true)
     for (const p of s.players) {
       expect(dealt.filter((i) => s.properties[i].ownerId === p.id)).toHaveLength(2)
@@ -1134,7 +1417,7 @@ describe('random play', () => {
     const rng = seededRng(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)]
     const rules = { speedMode: seed % 2 === 0, freeParkingJackpot: seed % 3 === 0, doubleGoBonus: seed % 4 === 0 }
-    let s = act(createLobby('a', seats(2 + (seed % 5)), { ...NO_RULES, ...rules }), {
+    let s = act(createLobby('a', seats(2 + (seed % 3)), { ...NO_RULES, ...rules }), {
       type: 'START_GAME', playerId: 'a',
     }, rng)
 
@@ -1168,7 +1451,7 @@ describe('random play', () => {
 
     const played = new Set<string>()
     for (let step = 0; step < 2500 && s.phase !== 'GAME_OVER'; step++) {
-      const types = oneOfEach('a').sort(() => rng() - 0.5)
+      const types = oneOfEach('a').filter(({ type }) => type !== 'END_BY_TIMEOUT').sort(() => rng() - 0.5)
       let legal: GameAction[] = []
       for (const template of types) {
         legal = variants(template).filter((action) => !getActionError(s, action))

@@ -1,0 +1,152 @@
+import { ArrowLeft } from 'lucide-react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import { useRemembered } from '../hooks/useRemembered'
+import { DICE_SETS, TOKENS } from '../network/protocol'
+import { ARENA_NAMES, ARENAS, DICE_LOOKS, TOKEN_NAMES } from '../scene/print'
+import type { Exhibit } from '../scene/showcase'
+import ShowcaseCanvas from '../scene/ShowcaseCanvas'
+import ArenaFigure from './ArenaFigure'
+import Box from './Box'
+import DiceFigure from './DiceFigure'
+import TokenFigure from './TokenFigure'
+
+interface Tab {
+  title: string
+  note: string
+  /** What is on show, which is also what has been chosen. */
+  exhibit: Exhibit
+  picture: ReactNode
+  options: { id: string; name: string; picture: ReactNode; onPick: () => void }[]
+}
+
+const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
+  <span className="flex justify-center gap-1.5">
+    {[5, 1].map((value) => (
+      <DiceFigure key={value} dice={dice} value={value} className={className} />
+    ))}
+  </span>
+)
+
+/** What a player can choose for themselves. Every choice counts at once, so there is nothing to save. */
+export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; onClose: () => void }) {
+  const { profile } = game
+  const [arena, setArena] = useRemembered('arena', ARENAS)
+  const [open, setOpen] = useState(0)
+  const tabList = useRef<HTMLDivElement>(null)
+
+  const tabs: Tab[] = [
+    {
+      title: 'Linh vật',
+      note: 'Trong một phòng, linh vật nào có người chọn trước thì thuộc về người đó.',
+      exhibit: { kind: 'TOKEN', choice: profile.token },
+      picture: <TokenFigure token={profile.token} className="h-4/5" />,
+      options: TOKENS.map((token) => ({
+        id: token,
+        name: TOKEN_NAMES[token],
+        picture: <TokenFigure token={token} className="mx-auto w-full max-w-24" />,
+        onPick: () => game.updateProfile({ ...profile, token }),
+      })),
+    },
+    {
+      title: 'Xúc xắc',
+      note: 'Cả bàn đều thấy bộ xúc xắc này mỗi khi bạn đổ.',
+      exhibit: { kind: 'DICE', choice: profile.dice },
+      picture: pair(profile.dice, 'w-28'),
+      options: DICE_SETS.map((dice) => ({
+        id: dice,
+        name: DICE_LOOKS[dice].name,
+        picture: pair(dice, 'w-11 sm:w-12'),
+        onPick: () => game.updateProfile({ ...profile, dice }),
+      })),
+    },
+    {
+      title: 'Sân đấu',
+      note: 'Chỉ hiện trên máy của bạn, người khác vẫn thấy sân họ chọn.',
+      exhibit: { kind: 'ARENA', choice: arena },
+      picture: <ArenaFigure arena={arena} hasBoard className="w-4/5" />,
+      options: ARENAS.map((choice) => ({
+        id: choice,
+        name: ARENA_NAMES[choice],
+        picture: <ArenaFigure arena={choice} className="w-full" />,
+        onPick: () => setArena(choice),
+      })),
+    },
+  ]
+  const { title, note, exhibit, picture, options } = tabs[open]
+
+  const move = (event: KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    if (!step) return
+    const next = (open + step + tabs.length) % tabs.length
+    setOpen(next)
+    tabList.current!.querySelectorAll<HTMLElement>('[role=tab]')[next].focus()
+  }
+
+  return (
+    <Box
+      top={
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-3xl leading-tight font-extrabold text-brick">Tủ đồ</h1>
+            <button type="button" className="btn" onClick={onClose}>
+              <ArrowLeft aria-hidden size={20} />
+              Về sảnh
+            </button>
+          </div>
+          <div ref={tabList} role="tablist" aria-label="Tủ đồ" className="mt-5 grid grid-cols-3 gap-2" onKeyDown={move}>
+            {tabs.map((tab, i) => (
+              <button
+                key={tab.title}
+                type="button"
+                role="tab"
+                id={`tab-${i}`}
+                aria-selected={i === open}
+                aria-controls="drawer"
+                tabIndex={i === open ? 0 : -1}
+                className="btn px-2 whitespace-nowrap aria-selected:btn-brick"
+                onClick={() => setOpen(i)}
+              >
+                {tab.title}
+              </button>
+            ))}
+          </div>
+        </>
+      }
+      tray={
+        // As high as the tallest drawer, so that nothing jumps from tab to tab.
+        <div className="grid items-center wide:max-lg:sticky wide:max-lg:top-2 lg:min-h-[38.75rem]">
+          <div className="relative h-[min(20rem,42dvh)] wide:max-lg:h-[min(20rem,85dvh)] lg:h-[34rem]">
+            <ShowcaseCanvas exhibit={exhibit}>{picture}</ShowcaseCanvas>
+          </div>
+        </div>
+      }
+      bottom={
+        <div role="tabpanel" id="drawer" aria-labelledby={`tab-${open}`}>
+          <fieldset className="min-w-0">
+            <legend className="sr-only">{title}</legend>
+            <div className={`grid gap-2.5 ${options.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {options.map(({ id, name, picture: small, onPick }) => (
+                <label
+                  key={id}
+                  className="grid cursor-pointer content-between gap-1.5 rounded-lg border-2 border-print bg-[#fffdf8] px-2 pt-3 pb-2.5 text-center has-checked:border-brick has-checked:bg-[#fbeee0] has-checked:text-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2"
+                >
+                  <input
+                    type="radio"
+                    name={title}
+                    className="sr-only"
+                    checked={id === exhibit.choice}
+                    onChange={onPick}
+                  />
+                  {small}
+                  <span className="text-[15px] leading-tight font-bold text-balance">{name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="mt-4 text-[15px] leading-snug">{note}</p>
+        </div>
+      }
+    />
+  )
+}

@@ -2,10 +2,10 @@ import { Group, MathUtils, Quaternion, Vector3, type Material, type Mesh, type O
 import { BOARD, OWNABLE_TILES } from '../engine/boardData'
 import { isMonopoly } from '../engine/reducer'
 import type { GameState } from '../engine/types'
+import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 import { SEA_Y } from './boardBuilder'
 import {
   BOARD_YAW,
-  DICE_MS,
   DIE_TURNS,
   lookOf,
   rollKey,
@@ -32,7 +32,9 @@ import {
   buildSelection,
   buildVilla,
   DIE_SIZE,
+  dressDice,
   onBase,
+  type DieModel,
 } from './modelsBuilder'
 import type { Paints } from './paints'
 import { SEAT_INK } from './print'
@@ -60,7 +62,7 @@ interface Figure {
 }
 
 interface Die {
-  mesh: Mesh
+  mesh: DieModel
   shadow: Mesh
   from: Point
   rest: Point
@@ -131,6 +133,13 @@ export class Pieces {
     return this.figures[seat].root.getWorldPosition(new Vector3())
   }
 
+  /** When the figure of `players[seat]` sets off, or did. Infinity when it has nowhere to go. */
+  departureOf(seat: number): number {
+    const leg = this.figures[seat].legs.at(0)
+    // Making room for somebody else is no journey.
+    return leg && leg.height > 0.2 ? leg.startsAt : Infinity
+  }
+
   sync(state: GameState): void {
     const now = performance.now()
     const walk = walkOf(state)
@@ -141,7 +150,9 @@ export class Pieces {
     if (this.isFirst || isNewRoll) this.placeDice(state, isThrown ? now : -Infinity)
     this.roll = roll
 
-    this.moveFigures(state, isThrown ? now + DICE_MS : now)
+    // Everybody reads the card first, and then sees what it does.
+    const hasCard = state.news.some(({ kind }) => kind === 'CARD')
+    this.moveFigures(state, now + (isThrown ? DICE_MS : hasCard ? SPOTLIGHT_MS : 0))
     for (const index of OWNABLE_TILES) this.dress(index, state, now)
     this.isFirst = false
   }
@@ -216,6 +227,8 @@ export class Pieces {
     // Before the first roll, they lie there as somebody left them.
     const values = state.dice ?? [5, 3]
     const random = randomFrom(state.turn * 61 + state.doublesCount * 7 + values[0] * 13 + values[1])
+    // Everybody throws dice of their own.
+    dressDice(this.dice.map(({ mesh }) => mesh), state.players[state.currentPlayerIndex].dice)
     for (const [i, die] of this.dice.entries()) {
       const near = () => (random() - 0.5) * 0.16
       die.rest = { x: DICE_REST[i].x + near(), z: DICE_REST[i].z + near() }
@@ -382,15 +395,15 @@ function stepFigure({ root, body, shadow, legs }: Figure, now: number, seconds: 
   return leg !== undefined || Math.abs(body.scale.y - 1) > 0.002
 }
 
-/** End and height of every bounce. The first one starts at its top, in the hand. */
-const BOUNCES = [[0.34, 2.3], [0.6, 0.72], [0.78, 0.26], [0.9, 0.07]] as const
+const BOUNCE_HEIGHTS = [2.3, 0.72, 0.26, 0.07]
 
+/** How high a die is above the board. The first bounce starts at its top, in the hand. */
 function bounce(t: number): number {
-  let from = -BOUNCES[0][0]
-  for (const [to, height] of BOUNCES) {
+  let from = -DICE_BOUNCES[0]
+  for (const [i, to] of DICE_BOUNCES.entries()) {
     if (t < to) {
       const u = (t - from) / (to - from)
-      return 4 * height * u * (1 - u)
+      return 4 * BOUNCE_HEIGHTS[i] * u * (1 - u)
     }
     from = to
   }

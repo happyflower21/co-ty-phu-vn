@@ -1,4 +1,4 @@
-import type { GameAction, GameState, Token } from '../engine/types'
+import type { DiceSet, GameAction, GameState, Token } from '../engine/types'
 
 export const MAX_PLAYERS = 4
 export const MAX_NAME_LENGTH = 16
@@ -8,12 +8,14 @@ const MAX_MESSAGE_LENGTH = 1000
 const SECRET_LENGTH = 32
 
 export const TOKENS: readonly Token[] = ['ROBOT', 'CUB', 'PHO', 'PHIN', 'DRAGON', 'CYCLO']
+export const DICE_SETS: readonly DiceSet[] = ['CREAM', 'VERMILION', 'CERAMIC', 'WOOD']
 export const EMOTES = ['😂', '😭', '😡', '🤑', '👏', '🙏'] as const
 export type Emote = (typeof EMOTES)[number]
 
 export interface Profile {
   name: string
   token: Token
+  dice: DiceSet
 }
 
 type WithoutPlayer<T> = T extends unknown ? Omit<T, 'playerId'> : never
@@ -32,7 +34,7 @@ export interface JoinRequest extends Profile {
 }
 
 export type GuestMessage =
-  /** Sent again from inside the lobby to change name or token. */
+  /** Sent again from inside the lobby to change name, token or dice. */
   | JoinRequest
   /** `id` goes up with every move, so one that arrives twice is played once. */
   | { type: 'PLAYER_ACTION'; id: number; move: Move }
@@ -52,8 +54,12 @@ export interface StateSync {
   action: GameAction | null
   /** Humans only. */
   presence: Record<string, Presence>
-  /** Relative, because the clocks of two computers never agree. */
+  // All of these are relative, because the clocks of two computers never agree. Null while not running.
   auctionMsLeft: number | null
+  /** Until the host decides for whoever has to. More than the time to decide while the last move is still being shown. */
+  turnRemainingSec: number | null
+  /** Until the richest player wins. */
+  matchRemainingSec: number | null
   /** The host's reply to the receiver's latest move. */
   answer: { id: number; error: string | null } | null
 }
@@ -98,10 +104,11 @@ function cleanText(raw: unknown, maxLength: number): string {
 }
 
 export function cleanProfile(raw: unknown): Profile {
-  const { name, token } = isRecord(raw) ? raw : {}
+  const { name, token, dice } = isRecord(raw) ? raw : {}
   return {
     name: cleanText(name, MAX_NAME_LENGTH),
     token: TOKENS.find((known) => known === token) ?? TOKENS[0],
+    dice: DICE_SETS.find((known) => known === dice) ?? DICE_SETS[0],
   }
 }
 

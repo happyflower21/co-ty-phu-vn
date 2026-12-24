@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { act, draw, edit, newGame, roll, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
 import { BOARD, JAIL_TILE } from '../../engine/boardData'
 import type { GameState } from '../../engine/types'
+import { DICE_MS } from '../../network/pace'
 import {
   BOARD_HALF,
   BOARD_YAW,
-  DICE_MS,
   DIE_FACES,
   DIE_TURNS,
   frameBoard,
@@ -146,7 +146,7 @@ describe('walks', () => {
 
   it('never take more than a few seconds, however far a card sends the figure', () => {
     const far = edit(rolled(0, [1, 2]), (s) => void (s.pendingSteps = 39))
-    expect(walkOf(far)!.totalMs).toBeLessThan(6000)
+    expect(walkOf(far)!.totalMs).toBeLessThan(7000)
   })
 
   it('exist only while the engine waits for one', () => {

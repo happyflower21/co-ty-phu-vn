@@ -1,6 +1,7 @@
 import { activePlayerId } from '../engine/reducer'
-import type { BotPersonality, GameAction, GameState, HouseRules } from '../engine/types'
+import type { BotPersonality, GameEvent, GameState, HouseRules } from '../engine/types'
 import { HostRoom, newRoom, SNAPSHOT_VERSION, type RoomSnapshot } from './hostRoom'
+import { isSpotlight, paceOf } from './pace'
 import { dialRoom, openRoom, type Failure, type HangUp } from './peerManager'
 import {
   cleanProfile,
@@ -19,6 +20,7 @@ const SESSION_KEY = 'cotyphuvn:session'
 const PROFILE_KEY = 'cotyphuvn:profile'
 const ROOM_KEY = 'cotyphuvn:room:'
 const OFFLINE_KEY = 'cotyphuvn:offline'
+const STATS_KEY = 'cotyphuvn:stats'
 const DAY_MS = 86_400_000
 /** Time for a host who is only reloading the page. */
 const REDIAL_MS = 2_000
@@ -28,7 +30,7 @@ const DIAL_EVERY_MS = 10_000
 const GOODBYE_MS = 1_000
 const EMOTE_MS = 3_000
 const CHAT_LINES = 50
-const LOG_LINES = 20
+const NEWS_LINES = 20
 
 const FAILURES: Record<Failure, (roomCode: string) => string> = {
   NO_SERVER: () =>
@@ -52,6 +54,22 @@ interface Session {
   secret: string
 }
 
+/** Finished games on this computer. */
+export interface Stats {
+  played: number
+  won: number
+}
+
+export interface NewsItem {
+  /** Goes up by one from item to item. */
+  id: number
+  event: GameEvent
+  /** On this computer's clock. */
+  showAt: number
+  /** Whether it gets a card in the middle of the screen. */
+  isSpotlight: boolean
+}
+
 export interface MultiplayerView {
   /**
    * RECONNECTING, for a guest: the host is out of reach and nothing can be done meanwhile.
@@ -68,8 +86,12 @@ export interface MultiplayerView {
   state: GameState | null
   rev: number
   presence: Record<string, Presence>
-  /** On this computer's clock. */
+  // All on this computer's clock.
   auctionEndsAt: number | null
+  /** When the host decides for whoever has to. */
+  turnEndsAt: number | null
+  /** When the richest player wins. */
+  matchEndsAt: number | null
   /** The host has not answered the last move yet, and no other can be sent until it does. */
   isBusy: boolean
   /** Why something did not work, worded for the player. */
@@ -78,11 +100,12 @@ export interface MultiplayerView {
   pingMs: number | null
   chat: { id: number; playerId: string; name: string; text: string }[]
   emotes: { id: number; playerId: string; emote: Emote }[]
-  /** Latest actions, each with the state it led to. */
-  log: { rev: number; action: GameAction; state: GameState }[]
+  /** The latest events since this page was opened. */
+  news: NewsItem[]
+  stats: Stats
 }
 
-const HOME: Omit<MultiplayerView, 'profile'> = {
+const HOME: Omit<MultiplayerView, 'profile' | 'stats'> = {
   status: 'IDLE',
   trouble: null,
   isHost: false,
@@ -92,12 +115,14 @@ const HOME: Omit<MultiplayerView, 'profile'> = {
   rev: 0,
   presence: {},
   auctionEndsAt: null,
+  turnEndsAt: null,
+  matchEndsAt: null,
   isBusy: false,
   notice: null,
   pingMs: null,
   chat: [],
   emotes: [],
-  log: [],
+  news: [],
 }
 
 // Storage can be full or edited by hand. The game then simply goes on without it.
@@ -141,7 +166,11 @@ export class MultiplayerGame {
     this.tabStorage = tabStorage
     this.browserStorage = browserStorage
     // This tab's own comes first: a second tab may be playing under another name.
-    this.view = { ...HOME, profile: cleanProfile(read(tabStorage, PROFILE_KEY) ?? read(browserStorage, PROFILE_KEY)) }
+    this.view = {
+      ...HOME,
+      profile: cleanProfile(read(tabStorage, PROFILE_KEY) ?? read(browserStorage, PROFILE_KEY)),
+      stats: this.readStats(),
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -199,6 +228,11 @@ export class MultiplayerGame {
       this.link?.close({ type: 'BYE' })
     }
     this.goHome(null)
+  }
+
+  /** An offline game waits for its only player to look at it again. The others go on, somebody is waiting there. */
+  setHidden(isHidden: boolean): void {
+    if (this.view.status === 'OFFLINE') this.room?.setPaused(isHidden)
   }
 
   /** The page is going away. Hanging up right now is what shows the others at once that we are gone. */
@@ -259,6 +293,7 @@ export class MultiplayerGame {
       onMessage: (raw) => this.receive(raw as HostMessage),
       onPing: (pingMs) => this.set({ pingMs }),
       onEnd: (failure, cause) => {
+        if (this.isOver()) return
         const redialMs = this.link ? REDIAL_MS : startedAt + DIAL_EVERY_MS - Date.now()
         this.link = null
         this.pendingMoveId = null
@@ -284,6 +319,9 @@ export class MultiplayerGame {
     const { playerId, secret } = this.session!
     this.link?.send({ type: 'JOIN_REQUEST', playerId, secret, ...this.view.profile })
   }
+
+  /** The result is in, so it stays on the screen whoever else is still there. */
+  private isOver = (): boolean => this.view.state?.phase === 'GAME_OVER'
 
   private goHome(notice: string | null): void {
     this.room?.stop()
@@ -322,10 +360,10 @@ export class MultiplayerGame {
 
   sendEmote = (emote: Emote): void => this.link?.send({ type: 'EMOTE', emote })
 
-  /** Changes this player's name or token, which only has an effect before the game starts. */
+  /** Changes this player's name, token or dice, which only has an effect before the game starts. */
   updateProfile = (profile: Profile): void => {
     this.saveProfile(profile)
-    this.introduceMyself()
+    if (this.session) this.introduceMyself()
   }
 
   // Host only. Guests have no room, so nothing happens for them.
@@ -356,11 +394,13 @@ export class MultiplayerGame {
         return
       }
       case 'BYE':
-        return this.goHome(message.reason)
+        if (!this.isOver()) this.goHome(message.reason)
+        return
     }
   }
 
-  private takeState({ you, rev, state, action, presence, auctionMsLeft, answer }: StateSync): void {
+  private takeState(sync: StateSync): void {
+    const { you, rev, state, action, presence, answer } = sync
     const session = this.session!
     if (session.playerId !== you) {
       session.playerId = you
@@ -368,18 +408,47 @@ export class MultiplayerGame {
     }
     const isAnswered = answer !== null && answer.id === this.pendingMoveId
     if (isAnswered) this.pendingMoveId = null
-    const { status, isHost, notice, log } = this.view
+    const { status, isHost, notice, news } = this.view
+    const now = Date.now()
+    const { startMs } = paceOf(state.news)
+    // Without an action, this is the same state once more, and its news are old.
+    const latest = action
+      ? state.news.map((event, i) => ({
+          id: ++this.lastLineId,
+          event,
+          showAt: now + startMs[i],
+          isSpotlight: isSpotlight(state.news, i),
+        }))
+      : []
+    if (state.phase === 'GAME_OVER') this.countGame(state, you)
     this.set({
       status: isHost ? status : 'ONLINE',
       myId: you,
       rev,
       state,
       presence,
-      auctionEndsAt: auctionMsLeft === null ? null : Date.now() + auctionMsLeft,
+      auctionEndsAt: sync.auctionMsLeft === null ? null : now + sync.auctionMsLeft,
+      turnEndsAt: sync.turnRemainingSec === null ? null : now + sync.turnRemainingSec * 1000,
+      matchEndsAt: sync.matchRemainingSec === null ? null : now + sync.matchRemainingSec * 1000,
       isBusy: this.pendingMoveId !== null,
       notice: isAnswered ? answer.error : notice,
-      log: action ? [...log, { rev, action, state }].slice(-LOG_LINES) : log,
+      news: [...news, ...latest].slice(-NEWS_LINES),
     })
+  }
+
+  /** Once per game, however often its result arrives. The host's id is new for every room. */
+  private countGame({ hostId, winnerId }: GameState, myId: string): void {
+    if (read<{ lastGame: string }>(this.browserStorage, STATS_KEY)?.lastGame === hostId) return
+    const { played, won } = this.readStats()
+    const stats = { played: played + 1, won: won + (winnerId === myId ? 1 : 0) }
+    write(this.browserStorage, STATS_KEY, { ...stats, lastGame: hostId })
+    this.set({ stats })
+  }
+
+  private readStats(): Stats {
+    const { played, won } = read<Partial<Stats>>(this.browserStorage, STATS_KEY) ?? {}
+    const count = (value: unknown) => (Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0)
+    return { played: count(played), won: Math.min(count(won), count(played)) }
   }
 
   // ---------- Bookkeeping ----------

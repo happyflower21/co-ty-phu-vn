@@ -1,23 +1,16 @@
 import { Check, Copy, Plus, X } from 'lucide-react'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
 import type { BotPersonality, GameState, HouseRules, Player, Token } from '../engine/types'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { BOT_NAMES } from '../network/hostRoom'
-import { MAX_NAME_LENGTH, MAX_PLAYERS, parseRoomCode, TOKENS, type Profile } from '../network/protocol'
+import { MAX_NAME_LENGTH, MAX_PLAYERS, TOKENS } from '../network/protocol'
+import { money, TOKEN_NAMES } from '../scene/print'
+import Box from './Box'
 import LeaveButton from './LeaveButton'
 import PresenceDot from './PresenceDot'
 import TokenFigure from './TokenFigure'
 
-const TOKEN_NAMES: Record<Token, string> = {
-  ROBOT: 'Robot Nón Lá',
-  CUB: 'Xe Cub Đỏ',
-  PHO: 'Bát Phở',
-  PHIN: 'Phin Cà Phê',
-  DRAGON: 'Rồng Con Đồng',
-  CYCLO: 'Xích Lô',
-}
-
-const RULES: { key: keyof HouseRules; name: string; effect: string }[] = [
+const RULES: { key: 'speedMode' | 'freeParkingJackpot' | 'doubleGoBonus'; name: string; effect: string }[] = [
   { key: 'speedMode', name: 'Chia sẵn đất', effect: 'Mỗi người nhận ngẫu nhiên 2 ô đất lúc bắt đầu.' },
   {
     key: 'freeParkingJackpot',
@@ -27,125 +20,18 @@ const RULES: { key: keyof HouseRules; name: string; effect: string }[] = [
   { key: 'doubleGoBonus', name: 'Thưởng đôi', effect: 'Dừng đúng ô Xuất Phát nhận 600k thay vì 300k.' },
 ]
 
+const STARTING_CASH: HouseRules['startingCash'][] = [2000, 3000, 5000]
+const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800]
+
 const BOTS: { bot: BotPersonality; habit: string }[] = [
   { bot: 'AGGRESSIVE', habit: 'Thấy đất là mua' },
   { bot: 'TRADER', habit: 'Hay gạ đổi đất' },
   { bot: 'CAUTIOUS', habit: 'Giữ tiền, ít liều' },
 ]
 
+/** The room before the game: who is there, and by which rules they are going to play. */
 export default function LobbyScreen({ game }: { game: Multiplayer }) {
-  if (game.state) return <Room game={game} state={game.state} />
-  if (game.status === 'RECONNECTING') return <WayBack game={game} />
-  return <Home game={game} />
-}
-
-/** The wooden box around every lobby screen: a printed sheet in it, and a tray with the figures. */
-function Box({ top, tray, bottom }: Record<'top' | 'tray' | 'bottom', ReactNode>) {
-  return (
-    <div className="wood-rim p-3 sm:p-4">
-      <div className="wood-tray grid gap-4 p-3 sm:p-6 lg:grid-cols-[25rem_1fr] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:gap-y-0">
-        {/* One sheet beside the tray; on small screens two, with the tray between them. */}
-        <div aria-hidden className="sheet col-start-1 row-span-2 row-start-1 max-lg:hidden" />
-        <div className="px-6 pt-8 pb-7 max-lg:sheet sm:px-8 lg:col-start-1 lg:row-start-1 lg:pb-3">{top}</div>
-        <div className="self-center lg:col-start-2 lg:row-span-2 lg:row-start-1">{tray}</div>
-        <div className="px-6 pt-7 pb-9 max-lg:sheet sm:px-8 lg:col-start-1 lg:row-start-2 lg:pt-4">{bottom}</div>
-      </div>
-    </div>
-  )
-}
-
-function Home({ game }: { game: Multiplayer }) {
-  const [profile, setProfile] = useState<Profile>(game.profile)
-  // Filled in for whoever follows an invite link, in case they have to try again.
-  const [code, setCode] = useState(game.roomCode ?? '')
-  const roomCode = parseRoomCode(code)
-  const isConnecting = game.status === 'CONNECTING'
-
-  const join = (event: FormEvent) => {
-    event.preventDefault()
-    if (roomCode) game.joinRoom(roomCode, profile)
-  }
-
-  return (
-    <Box
-      top={
-        <>
-          <h1 className="text-[2.6rem] leading-[1.18] font-extrabold text-brick sm:text-5xl sm:leading-[1.18]">
-            Cờ Tỷ Phú
-            <br />
-            Việt Nam
-          </h1>
-          <p className="mt-3 text-[17px]">
-            Mua đất từ Lào Cai tới Landmark 81, chơi online cùng bạn bè hoặc với máy.
-          </p>
-          <label className="mt-6 block">
-            <span className="mb-1.5 block font-bold">Tên của bạn</span>
-            <input
-              className="field"
-              value={profile.name}
-              placeholder="Khách"
-              maxLength={MAX_NAME_LENGTH}
-              autoComplete="nickname"
-              disabled={isConnecting}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-            />
-          </label>
-        </>
-      }
-      tray={
-        <TokenPicker
-          title="Chọn linh vật"
-          value={profile.token}
-          isDisabled={isConnecting}
-          onPick={(token) => setProfile({ ...profile, token })}
-        />
-      }
-      bottom={
-        isConnecting ? (
-          <div className="grid gap-4">
-            <p aria-live="polite" className="text-lg font-bold">
-              {game.roomCode ? `Đang vào phòng ${game.roomCode}…` : 'Đang mở phòng…'}
-            </p>
-            <p>Nếu đợi lâu, bạn {game.roomCode ? 'xem lại mã phòng đã đúng chưa' : 'kiểm tra lại mạng'} nhé.</p>
-            <button type="button" className="btn" onClick={game.leaveRoom}>
-              Thôi, quay lại
-            </button>
-          </div>
-        ) : (
-          <>
-            <button type="button" className="btn btn-brick w-full text-lg" onClick={() => game.createRoom(profile)}>
-              Tạo phòng
-            </button>
-            <button type="button" className="btn mt-4 w-full" onClick={() => game.playOffline(profile)}>
-              Chơi Offline với máy
-            </button>
-            <form onSubmit={join} className="mt-7">
-              <label htmlFor="code" className="mb-1.5 block font-bold">
-                Có mã phòng rồi?
-              </label>
-              <div className="flex gap-3">
-                <input
-                  id="code"
-                  className="field font-extrabold tracking-[0.2em] placeholder:font-medium placeholder:tracking-normal"
-                  value={code}
-                  placeholder="4 chữ cái"
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  onChange={({ target: { value } }) =>
-                    setCode(parseRoomCode(value) ?? value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4))
-                  }
-                />
-                <button type="submit" className="btn flex-none" disabled={!roomCode}>
-                  Vào phòng
-                </button>
-              </div>
-            </form>
-          </>
-        )
-      }
-    />
-  )
+  return game.state ? <Room game={game} state={game.state} /> : <WayBack game={game} />
 }
 
 function WayBack({ game }: { game: Multiplayer }) {
@@ -204,7 +90,7 @@ function Room({ game, state }: { game: Multiplayer; state: GameState }) {
       }
       tray={
         <>
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4" aria-label="Người chơi">
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 md:portrait:grid-cols-4 lg:grid-cols-4" aria-label="Người chơi">
             {players.map((player) => (
               <Seat key={player.id} game={game} state={state} player={player} />
             ))}
@@ -348,7 +234,7 @@ function MyProfile({ game, me, taken }: { game: Multiplayer; me: Player; taken: 
   // Null except while typing: the name that counts is the one the host settled on.
   const [draft, setDraft] = useState<string | null>(null)
   const saveName = () => {
-    if (draft?.trim()) game.updateProfile({ name: draft, token: me.token })
+    if (draft?.trim()) game.updateProfile({ ...game.profile, name: draft, token: me.token })
     setDraft(null)
   }
   return (
@@ -371,9 +257,8 @@ function MyProfile({ game, me, taken }: { game: Multiplayer; me: Player; taken: 
         value={me.token}
         taken={taken}
         // Not me.name: a name typed just before this click may still be on its way to the host.
-        onPick={(token) => game.updateProfile({ name: game.profile.name, token })}
+        onPick={(token) => game.updateProfile({ ...game.profile, token })}
         isDisabled={isCutOff}
-        isSmall
       />
     </section>
   )
@@ -382,17 +267,16 @@ function MyProfile({ game, me, taken }: { game: Multiplayer; me: Player; taken: 
 interface TokenPickerProps {
   title: string
   value: Token
-  taken?: Token[]
+  taken: Token[]
   isDisabled?: boolean
-  isSmall?: boolean
   onPick: (token: Token) => void
 }
 
-function TokenPicker({ title, value, taken = [], isDisabled, isSmall, onPick }: TokenPickerProps) {
+function TokenPicker({ title, value, taken, isDisabled, onPick }: TokenPickerProps) {
   return (
     <fieldset className="min-w-0" disabled={isDisabled}>
-      <legend className={`font-bold text-paper ${isSmall ? '' : 'text-xl'}`}>{title}</legend>
-      <div className={`mt-2 grid gap-1 ${isSmall ? 'grid-cols-6' : 'grid-cols-3 sm:gap-4'}`}>
+      <legend className="font-bold text-paper">{title}</legend>
+      <div className="mt-2 grid grid-cols-6 gap-1">
         {TOKENS.map((token) => {
           const isTaken = taken.includes(token)
           return (
@@ -408,8 +292,8 @@ function TokenPicker({ title, value, taken = [], isDisabled, isSmall, onPick }: 
                 disabled={isTaken}
                 onChange={() => onPick(token)}
               />
-              <TokenFigure token={token} className={`w-full ${isSmall ? 'max-w-20' : 'max-w-44'} ${isTaken ? 'opacity-35' : ''}`} />
-              <span className={`mt-1 text-sm leading-tight font-bold text-balance ${isSmall ? 'max-sm:sr-only' : 'sm:text-base'}`}>
+              <TokenFigure token={token} className={`w-full max-w-20 ${isTaken ? 'opacity-35' : ''}`} />
+              <span className="mt-1 text-sm leading-tight font-bold text-balance max-sm:sr-only">
                 {isTaken ? 'Đã có chủ' : TOKEN_NAMES[token]}
               </span>
             </label>
@@ -424,6 +308,21 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
   return (
     <fieldset disabled={!onChange}>
       <legend className="text-lg font-bold">Luật riêng của ván</legend>
+      <p className="mt-1 text-[15px] leading-snug">
+        Gom trọn 3 nhóm màu hoặc còn lại một mình là thắng ngay. Hết giờ thì ai nhiều tài sản nhất thắng.
+      </p>
+      <Choice
+        title="Tiền khởi điểm"
+        options={STARTING_CASH.map((amount) => [amount, money(amount)])}
+        value={rules.startingCash}
+        onPick={(startingCash) => onChange?.({ ...rules, startingCash })}
+      />
+      <Choice
+        title="Thời gian trận"
+        options={MATCH_DURATIONS.map((sec) => [sec, `${sec / 60}'`])}
+        value={rules.matchDurationSec}
+        onPick={(matchDurationSec) => onChange?.({ ...rules, matchDurationSec })}
+      />
       {RULES.map(({ key, name, effect }) => (
         <label key={key} className={`mt-3 flex items-center justify-between gap-4 ${onChange ? 'cursor-pointer' : ''}`}>
           <span>
@@ -440,5 +339,31 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
         </label>
       ))}
     </fieldset>
+  )
+}
+
+interface ChoiceProps<T extends number> {
+  title: string
+  options: [value: T, label: string][]
+  value: T
+  onPick: (value: T) => void
+}
+
+function Choice<T extends number>({ title, options, value, onPick }: ChoiceProps<T>) {
+  return (
+    <div role="radiogroup" aria-label={title} className="mt-3 flex items-center justify-between gap-3">
+      <span className="font-bold">{title}</span>
+      <span className="flex gap-1.5">
+        {options.map(([option, label]) => (
+          <label
+            key={option}
+            className="btn min-h-11 px-3 whitespace-nowrap has-checked:btn-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-disabled:cursor-default"
+          >
+            <input type="radio" name={title} className="sr-only" checked={option === value} onChange={() => onPick(option)} />
+            {label}
+          </label>
+        ))}
+      </span>
+    </div>
   )
 }

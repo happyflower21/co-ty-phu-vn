@@ -1,0 +1,183 @@
+import { DICE_BOUNCES, DICE_MS } from '../network/pace'
+
+// Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
+// brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
+
+export type Sound = 'DICE' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
+
+let context: AudioContext | null = null
+let output: GainNode
+let noise: AudioBuffer
+let isOn = true
+
+function open(): void {
+  context = new AudioContext()
+  output = context.createGain()
+  output.gain.value = isOn ? 0.55 : 0
+  output.connect(context.destination)
+  noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
+  noise.getChannelData(0).forEach((_, i, samples) => (samples[i] = Math.random() * 2 - 1))
+}
+
+/** To be called once: browsers keep a page quiet until somebody has touched it. */
+export function prepareSound(): void {
+  const wake = () => {
+    try {
+      if (!context) open()
+      if (context!.state !== 'running') context!.resume().catch(() => {})
+      // The list of voices is only put together once somebody has asked for it.
+      speechSynthesis.getVoices()
+    } catch {
+      // No sound, then.
+    }
+  }
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, wake, { passive: true })
+}
+
+export function setSoundOn(isWanted: boolean): void {
+  isOn = isWanted
+  if (context) output.gain.value = isOn ? 0.55 : 0
+  if (!isOn && 'speechSynthesis' in globalThis) speechSynthesis.cancel()
+}
+
+// ---------- Instruments ----------
+
+/** Times in seconds, on the context's own clock. */
+function envelope(at: number, seconds: number, volume: number): GainNode {
+  const gain = context!.createGain()
+  gain.gain.setValueAtTime(0.0001, at)
+  gain.gain.exponentialRampToValueAtTime(volume, at + 0.004)
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds)
+  gain.connect(output)
+  return gain
+}
+
+/** A body that has been struck: its tone sinks from one pitch to another while it dies away. */
+function tone(at: number, [from, to]: readonly [number, number], seconds: number, volume: number, type: OscillatorType = 'sine'): void {
+  const body = context!.createOscillator()
+  body.type = type
+  body.frequency.setValueAtTime(from, at)
+  body.frequency.exponentialRampToValueAtTime(to, at + seconds)
+  body.connect(envelope(at, seconds, volume))
+  body.start(at)
+  body.stop(at + seconds)
+}
+
+/** A touch, a swish, a breath: noise around one pitch. */
+function hiss(at: number, [from, to]: readonly [number, number], seconds: number, volume: number, focus = 1.5): void {
+  const air = context!.createBufferSource()
+  const filter = context!.createBiquadFilter()
+  air.buffer = noise
+  filter.type = 'bandpass'
+  filter.Q.value = focus
+  filter.frequency.setValueAtTime(from, at)
+  filter.frequency.exponentialRampToValueAtTime(to, at + seconds)
+  air.connect(filter).connect(envelope(at, seconds, volume))
+  air.start(at, Math.random() * 0.5)
+  air.stop(at + seconds)
+}
+
+function pluck(at: number, pitch: number, volume = 0.26): void {
+  tone(at, [pitch * 1.006, pitch], 0.7, volume, 'triangle')
+  tone(at, [pitch * 2.01, pitch * 2], 0.32, volume * 0.35)
+  hiss(at, [pitch * 3, pitch * 3], 0.02, volume * 0.5)
+}
+
+/** The scale of the đàn tranh. */
+const STRINGS = [587, 659, 784, 880, 988, 1175, 1319, 1568]
+
+const RECIPES: Record<Sound, (at: number) => void> = {
+  DICE(at) {
+    for (const [i, share] of DICE_BOUNCES.entries()) {
+      for (const lead of [0.09, 0]) {
+        const [hit, volume] = [at + (share * DICE_MS) / 1000 - lead, 0.7 / 1.9 ** i]
+        hiss(hit, [2700 - lead * 4000, 1900], 0.045, volume, 2.5)
+        tone(hit, [520 - lead * 900, 310], 0.06, volume * 0.6, 'triangle')
+      }
+    }
+  },
+  COIN(at) {
+    for (const [i, pitch] of [2093, 2637, 2349].entries()) {
+      for (const [partial, volume] of [[1, 0.16], [1.52, 0.08], [2.41, 0.05]]) {
+        tone(at + i * 0.075, [pitch * partial, pitch * partial], 0.3, volume)
+      }
+    }
+  },
+  PAY(at) {
+    hiss(at, [3600, 1300], 0.17, 0.3, 0.8)
+    tone(at + 0.09, [1568, 1540], 0.16, 0.12)
+    tone(at + 0.17, [1245, 1220], 0.2, 0.12)
+  },
+  PAPER(at) {
+    hiss(at, [1100, 4300], 0.13, 0.35, 1)
+    hiss(at + 0.16, [2400, 900], 0.07, 0.3, 1)
+  },
+  /** "Cộp": the house has come down on the card. */
+  BUILD(at) {
+    tone(at, [200, 84], 0.15, 0.9)
+    tone(at, [780, 430], 0.05, 0.4, 'triangle')
+    hiss(at, [950, 600], 0.05, 0.5)
+  },
+  /** Two blows of a policeman's whistle, with the pea rattling in it. */
+  WHISTLE(at) {
+    for (const [start, seconds] of [[0, 0.17], [0.25, 0.5]]) {
+      for (let t = 0; t < seconds; t += 0.028) {
+        tone(at + start + t, [2380, 2260], 0.034, 0.16)
+        tone(at + start + t, [2510, 2400], 0.034, 0.1)
+      }
+      hiss(at + start, [2400, 2300], seconds, 0.12, 4)
+    }
+  },
+  CHIME(at) {
+    for (const [i, pitch] of STRINGS.slice(0, 6).entries()) pluck(at + i * 0.07, pitch)
+  },
+  FANFARE(at) {
+    for (const [i, pitch] of [...STRINGS, 1319, 1568].entries()) pluck(at + i * 0.09, pitch)
+    // The gong at the end of the feast.
+    for (const [pitch, volume] of [[98, 0.5], [147, 0.3], [235, 0.2], [312, 0.12]]) tone(at + 0.95, [pitch * 1.01, pitch], 2.4, volume)
+  },
+}
+
+function schedule(delayMs: number, work: (at: number) => void): void {
+  // What cannot be heard now would otherwise all come at once as soon as the page is touched.
+  if (!isOn || context?.state !== 'running') return
+  try {
+    work(context.currentTime + Math.max(delayMs, 0) / 1000)
+  } catch {
+    // Not worth stopping the game for.
+  }
+}
+
+export const playSound = (sound: Sound, delayMs = 0): void => schedule(delayMs, RECIPES[sound])
+
+/** A wooden figure hops along: every step is one knock, and each a little brighter than the one before. */
+export function playHops(count: number, hopMs: number, delayMs: number): void {
+  schedule(delayMs, (at) => {
+    for (let i = 0; i < count; i++) {
+      // A hop ends with a moment on the ground.
+      const [hit, pitch] = [at + ((i + 0.88) * hopMs) / 1000, 560 * 1.025 ** Math.min(i, 12)]
+      tone(hit, [pitch, pitch * 0.68], 0.06, 0.5, 'triangle')
+      hiss(hit, [1900, 1400], 0.025, 0.3)
+    }
+  })
+}
+
+const NUMBERS = ['Hai', 'Ba', 'Bốn', 'Năm', 'Sáu', 'Bảy', 'Tám', 'Chín', 'Mười', 'Mười một', 'Mười hai']
+
+/** Calls out a roll, on devices that have a Vietnamese voice: any other one would make a mess of it. */
+export function callOut([a, b]: readonly [number, number], delayMs = 0): void {
+  setTimeout(() => {
+    if (!isOn) return
+    try {
+      const voice = speechSynthesis.getVoices().find(({ lang }) => /^vi([-_]|$)/i.test(lang))
+      if (!voice) return
+      const words = new SpeechSynthesisUtterance(`${NUMBERS[a + b - 2]}!${a === b ? ' Đổ đôi!' : ''}`)
+      Object.assign(words, { voice, lang: 'vi-VN', rate: 1.1, volume: 0.8 })
+      // Rather nothing about the roll before than something late.
+      speechSynthesis.cancel()
+      speechSynthesis.speak(words)
+    } catch {
+      // The dice can be read as well.
+    }
+  }, delayMs)
+}

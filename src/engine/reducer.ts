@@ -1,10 +1,14 @@
 import { BOARD, deedAt, JAIL_TILE, OWNABLE_TILES, setOf, STATION_RENTS, UTILITY_RENTS } from './boardData'
 import { cardById, CARDS } from './cardsData'
 import type {
+  ColorGroup,
   DeckKind,
+  EndReason,
   GameAction,
+  GameEvent,
   GameState,
   HouseRules,
+  Level,
   Phase,
   Player,
   PropertyState,
@@ -14,12 +18,15 @@ import type {
   TradeSide,
 } from './types'
 
-const START_CASH = 2000
 const GO_BONUS = 300
 export const JAIL_FINE = 100
 export const MIN_RAISE = 20
 /** What building levels 1 and 2 costs, relative to the base price, for whoever cannot wait after buying the land. */
 const EARLY_BUILD = [1.2, 1.35]
+/** What a street costs its new owner, relative to everything the old one would have paid at base prices. */
+const BUYOUT = 1.5
+/** This many colors in one hand, complete and free of mortgages, win the game on the spot. */
+export const WINNING_COLORS = 3
 const MAX_JAIL_TURNS = 3
 const FESTIVAL_ROUNDS = 3
 const BLACKOUT_ROUNDS = 1
@@ -38,12 +45,20 @@ const buildCosts = (index: number): readonly number[] => {
   return deed.kind === 'STREET' ? deed.buildCosts : []
 }
 
+/** Base price of everything that stands on a tile. */
+export const builtCost = (index: number, level: number): number =>
+  buildCosts(index).slice(0, level).reduce((sum, cost) => sum + cost, 0)
+
 /** Base price of the next level, for a street that is no hotel yet. */
 export const nextLevelCost = (s: GameState, index: number): number => buildCosts(index)[s.properties[index].level]
 
 /** Price of a tile without an owner when its first `level` levels are built right away. */
 export const purchasePrice = (index: number, level: number): number =>
   EARLY_BUILD.slice(0, level).reduce((sum, factor, i) => sum + round10(buildCosts(index)[i] * factor), deedAt(index).price)
+
+/** What an opponent who stands on a street pays its owner to take it over, building included. */
+export const buyoutPrice = (s: GameState, index: number): number =>
+  round10((deedAt(index).price + builtCost(index, s.properties[index].level)) * BUYOUT)
 
 /** What tearing down the top level brings in. */
 export const houseRefund = (index: number, level: number): number => round10(buildCosts(index)[level - 1] / 2)
@@ -64,6 +79,36 @@ export function isMonopoly(s: GameState, index: number): boolean {
   const { ownerId } = s.properties[index]
   return ownerId !== null && deedAt(index).kind === 'STREET' && setOf(index).every((i) => s.properties[i].ownerId === ownerId)
 }
+
+/** The colors that bring this player closer to winning: complete, and none of it mortgaged. */
+export function completeColors(s: GameState, playerId: string): ColorGroup[] {
+  return OWNABLE_TILES.flatMap((index) => {
+    const deed = deedAt(index)
+    const set = setOf(index)
+    if (deed.kind !== 'STREET' || set[0] !== index) return []
+    const isComplete = set.every((i) => s.properties[i].ownerId === playerId && !s.properties[i].mortgaged)
+    return isComplete ? [deed.group] : []
+  })
+}
+
+/** Cash, deeds at their price (half of it while mortgaged) and buildings at base price. Open debts count as paid. */
+export function netWorth(s: GameState, playerId: string): number {
+  const assets = OWNABLE_TILES.reduce((sum, i) => {
+    const { ownerId, level, mortgaged } = s.properties[i]
+    if (ownerId !== playerId) return sum
+    return sum + (mortgaged ? mortgageValue(i) : deedAt(i).price) + builtCost(i, level)
+  }, playerById(s, playerId).cash)
+  return s.debts.reduce((sum, { debtorId, creditorId, amount }) => {
+    if (debtorId === playerId) return sum - amount
+    return creditorId === playerId ? sum + amount : sum
+  }, assets)
+}
+
+/** Richest first, more cash ahead between equals, and whoever is bankrupt last. */
+export const ranking = (s: GameState): Player[] =>
+  s.players.toSorted(
+    (a, b) => Number(a.bankrupt) - Number(b.bankrupt) || netWorth(s, b.id) - netWorth(s, a.id) || b.cash - a.cash,
+  )
 
 /** Rent an opponent would pay on this tile right now. */
 export function getRent(s: GameState, index: number): number {
@@ -116,6 +161,8 @@ const PERMISSIONS: Record<
   BUY_PROPERTY: { who: 'ACTIVE', phases: ['ACTION'] },
   DECLINE_BUY: { who: 'ACTIVE', phases: ['ACTION'] },
   SKIP_UPGRADE: { who: 'ACTIVE', phases: ['ACTION'] },
+  BUYOUT_PROPERTY: { who: 'ACTIVE', phases: ['ACTION'] },
+  DECLINE_BUYOUT: { who: 'ACTIVE', phases: ['ACTION'] },
   APPLY_FESTIVAL: { who: 'ACTIVE', phases: ['ACTION'] },
   APPLY_BLACKOUT: { who: 'ACTIVE', phases: ['ACTION'] },
   BUILD_HOUSE: { who: 'ACTIVE', phases: ['ROLL', 'ACTION', 'END_TURN'] },
@@ -124,6 +171,8 @@ const PERMISSIONS: Record<
   MORTGAGE: { who: 'ACTIVE', phases: RAISE_CASH },
   DECLARE_BANKRUPTCY: { who: 'ACTIVE', phases: ['DEBT_RESOLUTION'] },
   END_TURN: { who: 'ACTIVE', phases: ['END_TURN'] },
+  // A walk is over within seconds, and every screen is in the middle of showing it.
+  END_BY_TIMEOUT: { who: 'HOST', phases: ['ROLL', 'ACTION', 'AUCTION', 'DEBT_RESOLUTION', 'END_TURN'] },
 }
 
 const NO_CASH = 'Bạn không đủ tiền mặt.'
@@ -144,7 +193,7 @@ export function getActionError(s: GameState, a: GameAction): string | null {
 
   switch (a.type) {
     case 'START_GAME':
-      return s.players.length >= 2 && s.players.length <= 6 ? null : 'Cần từ 2 đến 6 người chơi.'
+      return s.players.length >= 2 && s.players.length <= 4 ? null : 'Cần từ 2 đến 4 người chơi.'
 
     case 'PAY_JAIL_FINE':
       if (!player.inJail) return 'Bạn đâu có ở trong tù.'
@@ -165,6 +214,11 @@ export function getActionError(s: GameState, a: GameAction): string | null {
       return s.choice === 'BUY' ? null : 'Không có ô đất nào đang chờ mua.'
     case 'SKIP_UPGRADE':
       return s.choice === 'UPGRADE' ? null : 'Không có ô đất nào đang chờ nâng cấp.'
+    case 'BUYOUT_PROPERTY':
+      if (s.choice !== 'BUYOUT') return 'Không có ô đất nào đang chờ mua lại.'
+      return player.cash >= buyoutPrice(s, player.position) ? null : NO_CASH
+    case 'DECLINE_BUYOUT':
+      return s.choice === 'BUYOUT' ? null : 'Không có ô đất nào đang chờ mua lại.'
 
     case 'PLACE_BID': {
       const error = bidderError(s, player)
@@ -181,8 +235,8 @@ export function getActionError(s: GameState, a: GameAction): string | null {
 
     case 'SELL_HOUSE':
     case 'MORTGAGE':
-      // Only a purchase may need more cash: an upgrade is only offered to who can pay for it, and
-      // pawning the only possible target of a festival or blackout would leave that card unplayable.
+      // Only a purchase may need more cash: upgrades and buyouts are only offered to who can pay for
+      // them, and pawning the only possible target of a festival would leave that card unplayable.
       if (s.phase === 'ACTION' && s.choice !== 'BUY') return 'Hãy hoàn tất lựa chọn đang chờ trước đã.'
       return deedError(s, player, a.type, a.tile)
     case 'BUILD_HOUSE':
@@ -219,6 +273,7 @@ export function getActionError(s: GameState, a: GameAction): string | null {
     case 'ROLL_DICE':
     case 'FINISH_MOVE':
     case 'END_TURN':
+    case 'END_BY_TIMEOUT':
       return null
   }
 }
@@ -256,6 +311,10 @@ function deedError(
   }
   return player.cash >= nextLevelCost(s, index) ? null : NO_CASH
 }
+
+/** A hotel protects its street from being taken over. */
+const canBuyOut = (s: GameState, index: number): boolean =>
+  deedAt(index).kind === 'STREET' && !s.properties[index].mortgaged && s.properties[index].level < 3
 
 /** Why no building on this tile can grow, wherever its owner stands and however rich they are. */
 function upgradeError(s: GameState, index: number): string | null {
@@ -298,7 +357,7 @@ function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | 
       return `${owner.name} không sở hữu ô đất này.`
     }
     if (s.properties[index].mortgaged) return 'Phải chuộc đất đang thế chấp trước khi giao dịch.'
-    // Of the whole color, so that no hotel is left behind without its monopoly.
+    // Of the whole color, so that nobody trades a hotel's monopoly away.
     if (setOf(index).some((i) => s.properties[i].ownerId === owner.id && s.properties[i].level > 0)) {
       return 'Phải bán hết nhà trong bộ màu trước khi giao dịch.'
     }
@@ -332,7 +391,7 @@ export function createLobby(hostId: string, seats: Seat[], rules: HouseRules): G
     rules,
     players: seats.map((seat) => ({
       ...seat,
-      cash: START_CASH,
+      cash: rules.startingCash,
       position: 0,
       inJail: false,
       jailTurns: 0,
@@ -355,6 +414,8 @@ export function createLobby(hostId: string, seats: Seat[], rules: HouseRules): G
     lastCard: null,
     jackpot: 0,
     winnerId: null,
+    endReason: null,
+    news: [],
   }
 }
 
@@ -363,12 +424,14 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
   if (getActionError(state, action)) return state
   const s = structuredClone(state)
   const player = playerById(s, action.playerId)
+  s.news = []
   // Any other move by its proposer changes what an open offer is worth, so only answering keeps it.
   if (action.type !== 'RESPOND_TRADE') s.trade = null
 
   switch (action.type) {
     case 'START_GAME':
       if (s.rules.speedMode) dealStreets(s, rng)
+      tell(s, player, { kind: 'START' })
       break
     case 'ROLL_DICE':
       rollDice(s, player, rng)
@@ -379,9 +442,11 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
 
     case 'BUY_PROPERTY': {
       const { level = 0 } = action
-      player.cash -= purchasePrice(player.position, level)
-      Object.assign(s.properties[player.position], { ownerId: player.id, level })
+      const [tile, amount] = [player.position, purchasePrice(player.position, level)]
+      player.cash -= amount
+      Object.assign(s.properties[tile], { ownerId: player.id, level })
       s.choice = null
+      tell(s, player, { kind: 'BUY', tile, level, amount })
       break
     }
     case 'DECLINE_BUY':
@@ -413,29 +478,52 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       break
 
     case 'BUILD_HOUSE': {
-      player.cash -= nextLevelCost(s, action.tile)
-      s.properties[action.tile].level++
+      const amount = nextLevelCost(s, action.tile)
+      player.cash -= amount
+      const level = ++s.properties[action.tile].level as Level
+      tell(s, player, { kind: 'BUILD', tile: action.tile, level, amount })
       // Whoever landed here may go on for as long as there is something to build and cash to pay for it.
       if (s.choice && !canUpgrade(s, player, action.tile)) s.choice = null
       break
     }
     case 'SKIP_UPGRADE':
+    case 'DECLINE_BUYOUT':
       s.choice = null
       break
-    case 'SELL_HOUSE': {
-      const prop = s.properties[action.tile]
-      player.cash += houseRefund(action.tile, prop.level)
-      prop.level--
+    case 'BUYOUT_PROPERTY': {
+      const [tile, amount] = [player.position, buyoutPrice(s, player.position)]
+      const owner = playerById(s, s.properties[tile].ownerId!)
+      player.cash -= amount
+      owner.cash += amount
+      s.properties[tile].ownerId = player.id
+      s.choice = null
+      tell(s, player, { kind: 'BUYOUT', tile, toId: owner.id, amount })
       break
     }
-    case 'MORTGAGE':
-      player.cash += mortgageValue(action.tile)
-      s.properties[action.tile].mortgaged = true
+    case 'SELL_HOUSE': {
+      const prop = s.properties[action.tile]
+      const amount = houseRefund(action.tile, prop.level)
+      player.cash += amount
+      const level = --prop.level as Level
+      tell(s, player, { kind: 'SELL', tile: action.tile, level, amount })
       break
-    case 'UNMORTGAGE':
-      player.cash -= unmortgageCost(action.tile)
-      s.properties[action.tile].mortgaged = false
+    }
+    case 'MORTGAGE': {
+      const { tile } = action
+      const amount = mortgageValue(tile)
+      player.cash += amount
+      s.properties[tile].mortgaged = true
+      tell(s, player, { kind: 'MORTGAGE', tile, amount })
       break
+    }
+    case 'UNMORTGAGE': {
+      const { tile } = action
+      const amount = unmortgageCost(tile)
+      player.cash -= amount
+      s.properties[tile].mortgaged = false
+      tell(s, player, { kind: 'UNMORTGAGE', tile, amount })
+      break
+    }
 
     case 'PROPOSE_TRADE': {
       const { toId, give, receive } = action
@@ -448,6 +536,7 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       if (action.accept) {
         handOver(s, playerById(s, fromId), playerById(s, toId), give)
         handOver(s, playerById(s, toId), playerById(s, fromId), receive)
+        tell(s, playerById(s, fromId), { kind: 'TRADE', toId })
       }
       s.trade = null
       break
@@ -455,21 +544,23 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
 
     case 'PAY_JAIL_FINE':
       owe(s, player.id, null, JAIL_FINE)
-      releaseFromJail(player)
+      releaseFromJail(s, player)
       break
     case 'USE_JAIL_CARD':
       player.jailCards.pop()
-      releaseFromJail(player)
+      releaseFromJail(s, player)
       break
 
     // Both last through that many full turns of everyone, the current player included.
     case 'APPLY_FESTIVAL':
       s.properties[action.tile].festivalUntil = s.turn + FESTIVAL_ROUNDS * playersInGame(s).length
       s.choice = null
+      tell(s, player, { kind: 'FESTIVAL', tile: action.tile })
       break
     case 'APPLY_BLACKOUT':
       s.properties[action.tile].blackoutUntil = s.turn + BLACKOUT_ROUNDS * playersInGame(s).length
       s.choice = null
+      tell(s, player, { kind: 'BLACKOUT', tile: action.tile })
       break
 
     case 'DECLARE_BANKRUPTCY':
@@ -478,13 +569,46 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
     case 'END_TURN':
       nextTurn(s)
       break
+    case 'END_BY_TIMEOUT':
+      endGame(s, ranking(s)[0], 'TIME_UP')
+      break
   }
+  announceMonopolies(state, s)
   settle(s)
   return s
 }
 
-/** Pays every debt that can be paid, then derives the phase from what the game is waiting for. */
+type Unsigned<T> = T extends unknown ? Omit<T, 'playerId'> : never
+
+function tell(s: GameState, { id }: Player, event: Unsigned<GameEvent>): void {
+  s.news.push({ playerId: id, ...event } as GameEvent)
+}
+
+/** Colors that have come into one hand, whether bought, traded or taken over. */
+function announceMonopolies(before: GameState, s: GameState): void {
+  for (const i of OWNABLE_TILES) {
+    const deed = deedAt(i)
+    const { ownerId } = s.properties[i]
+    if (deed.kind !== 'STREET' || setOf(i)[0] !== i || !isMonopoly(s, i)) continue
+    if (isMonopoly(before, i) && before.properties[i].ownerId === ownerId) continue
+    tell(s, playerById(s, ownerId!), { kind: 'MONOPOLY', group: deed.group })
+  }
+}
+
+function endGame(s: GameState, { id }: Player, endReason: EndReason): void {
+  Object.assign(s, { winnerId: id, endReason, pendingSteps: null, auction: null, choice: null, trade: null })
+}
+
+/** Looks for a winner, pays every debt that can be paid, then derives the phase from what the game is waiting for. */
 function settle(s: GameState): void {
+  // From the player on turn onwards, because a trade can give both sides their last color at once.
+  const order = [...s.players.slice(s.currentPlayerIndex), ...s.players.slice(0, s.currentPlayerIndex)]
+  const collector = order.find(({ id }) => completeColors(s, id).length >= WINNING_COLORS)
+  if (collector && !s.winnerId) endGame(s, collector, 'TRIPLE_MONOPOLY')
+  if (s.winnerId) {
+    s.phase = 'GAME_OVER'
+    return
+  }
   while (s.debts.length > 0) {
     const { debtorId, creditorId, amount } = s.debts[0]
     const debtor = playerById(s, debtorId)
@@ -497,8 +621,7 @@ function settle(s: GameState): void {
     else payBank(s, amount)
     s.debts.shift()
   }
-  if (s.winnerId) s.phase = 'GAME_OVER'
-  else if (s.pendingSteps !== null) s.phase = 'MOVING'
+  if (s.pendingSteps !== null) s.phase = 'MOVING'
   else if (s.auction) s.phase = 'AUCTION'
   else if (s.choice) s.phase = 'ACTION'
   else s.phase = s.canRoll ? 'ROLL' : 'END_TURN'
@@ -531,6 +654,7 @@ function rollDice(s: GameState, player: Player, rng: Rng): void {
   s.dice = dice
   s.lastCard = null
   s.canRoll = false
+  tell(s, player, { kind: 'ROLL', dice })
 
   if (player.inJail) {
     // A double opens the cell but, unlike a normal one, does not earn another roll.
@@ -539,7 +663,7 @@ function rollDice(s: GameState, player: Player, rng: Rng): void {
       if (player.jailTurns < MAX_JAIL_TURNS) return
       owe(s, player.id, null, JAIL_FINE)
     }
-    releaseFromJail(player)
+    releaseFromJail(s, player)
   } else if (isDouble) {
     s.doublesCount++
     if (s.doublesCount === 3) return sendToJail(s, player)
@@ -553,7 +677,9 @@ function finishMove(s: GameState, player: Player, rng: Rng): void {
   s.pendingSteps = null
   player.position = (target + BOARD.length) % BOARD.length
   if (target >= BOARD.length) {
-    player.cash += player.position === 0 && s.rules.doubleGoBonus ? GO_BONUS * 2 : GO_BONUS
+    const amount = player.position === 0 && s.rules.doubleGoBonus ? GO_BONUS * 2 : GO_BONUS
+    player.cash += amount
+    tell(s, player, { kind: 'GO', amount })
   }
 
   const tile = BOARD[player.position]
@@ -561,20 +687,29 @@ function finishMove(s: GameState, player: Player, rng: Rng): void {
     case 'STREET':
     case 'STATION':
     case 'UTILITY': {
-      const { ownerId } = s.properties[player.position]
+      const index = player.position
+      const { ownerId } = s.properties[index]
       if (!ownerId) s.choice = 'BUY'
-      else if (ownerId !== player.id) owe(s, player.id, ownerId, getRent(s, player.position))
-      else if (canUpgrade(s, player, player.position)) s.choice = 'UPGRADE'
+      else if (ownerId === player.id) s.choice = canUpgrade(s, player, index) ? 'UPGRADE' : null
+      else {
+        const rent = getRent(s, index)
+        owe(s, player.id, ownerId, rent)
+        if (rent > 0) tell(s, player, { kind: 'RENT', tile: index, toId: ownerId, amount: rent })
+        // Only for who can pay the rent at once and still has enough left.
+        if (canBuyOut(s, index) && player.cash - rent >= buyoutPrice(s, index)) s.choice = 'BUYOUT'
+      }
       break
     }
     case 'TAX':
       owe(s, player.id, null, tile.amount)
+      tell(s, player, { kind: 'TAX', tile: player.position, amount: tile.amount })
       break
     case 'CHANCE':
     case 'FORTUNE':
       drawCard(s, player, tile.kind, rng)
       break
     case 'FREE_PARKING':
+      if (s.jackpot > 0) tell(s, player, { kind: 'JACKPOT', amount: s.jackpot })
       player.cash += s.jackpot
       s.jackpot = 0
       break
@@ -591,16 +726,20 @@ function drawCard(s: GameState, player: Player, deck: DeckKind, rng: Rng): void 
   }
   const cardId = takeRandom(s.decks[deck], rng)
   s.lastCard = { playerId: player.id, cardId }
+  const news = { kind: 'CARD', playerId: player.id, cardId, amount: 0 } satisfies GameEvent
+  s.news.push(news)
 
   const { effect } = cardById(cardId)
   switch (effect.kind) {
     case 'MONEY':
+      news.amount = effect.amount
       if (effect.amount > 0) player.cash += effect.amount
       else owe(s, player.id, null, -effect.amount)
       break
     case 'MONEY_EACH':
       for (const { id } of playersInGame(s)) {
         if (id === player.id) continue
+        news.amount += effect.amount
         if (effect.amount > 0) owe(s, id, player.id, effect.amount)
         else owe(s, player.id, id, -effect.amount)
       }
@@ -611,6 +750,7 @@ function drawCard(s: GameState, player: Player, deck: DeckKind, rng: Rng): void 
         const { ownerId, level } = s.properties[i]
         if (ownerId === player.id && level > 0) cost += level === 3 ? effect.perHotel : effect.perHouse
       }
+      news.amount -= cost // not -0 where there is nothing to repair, which JSON turns into 0
       owe(s, player.id, null, cost)
       break
     }
@@ -645,11 +785,12 @@ function sendToJail(s: GameState, player: Player): void {
   player.position = JAIL_TILE
   player.inJail = true
   s.canRoll = false
+  tell(s, player, { kind: 'JAIL' })
 }
 
-function releaseFromJail(player: Player): void {
-  player.inJail = false
-  player.jailTurns = 0
+function releaseFromJail(s: GameState, player: Player): void {
+  Object.assign(player, { inJail: false, jailTurns: 0 })
+  tell(s, player, { kind: 'FREED' })
 }
 
 function closeAuctionIfDecided(s: GameState): void {
@@ -660,8 +801,12 @@ function closeAuctionIfDecided(s: GameState): void {
 function closeAuction(s: GameState): void {
   const { tile, highestBid, highestBidderId } = s.auction!
   if (highestBidderId) {
-    playerById(s, highestBidderId).cash -= highestBid
+    const buyer = playerById(s, highestBidderId)
+    buyer.cash -= highestBid
     s.properties[tile].ownerId = highestBidderId
+    tell(s, buyer, { kind: 'BUY', tile, level: 0, amount: highestBid })
+  } else {
+    tell(s, s.players[s.currentPlayerIndex], { kind: 'UNSOLD', tile })
   }
   s.auction = null
 }
@@ -690,12 +835,12 @@ function goBankrupt(s: GameState, player: Player): void {
   } else {
     payBank(s, cash)
   }
-  Object.assign(player, { cash: 0, jailCards: [], bankrupt: true })
-  releaseFromJail(player)
+  Object.assign(player, { cash: 0, jailCards: [], bankrupt: true, inJail: false, jailTurns: 0 })
+  tell(s, player, { kind: 'BANKRUPT' })
 
   s.debts = s.debts.filter((d) => d.debtorId !== player.id && d.creditorId !== player.id)
   const survivors = playersInGame(s)
-  if (survivors.length === 1) s.winnerId = survivors[0].id
+  if (survivors.length === 1) endGame(s, survivors[0], 'BANKRUPTCY')
   // The debtor may be someone else (a birthday card), in which case the current turn simply goes on.
   else if (s.players[s.currentPlayerIndex] === player) nextTurn(s)
 }

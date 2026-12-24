@@ -1,6 +1,7 @@
 import { applyAction, createLobby, getActionError } from '../engine/reducer'
-import type { BotPersonality, GameAction, GameState, HouseRules, Seat, Token } from '../engine/types'
-import { nextAutoMove } from './autopilot'
+import type { BotPersonality, DiceSet, GameAction, GameState, HouseRules, Seat, Token } from '../engine/types'
+import { nextAutoMove, timeoutMove } from './autopilot'
+import { INTRO_MS, paceOf, TURN_SEC } from './pace'
 import {
   MAX_PLAYERS,
   parseGuestMessage,
@@ -29,8 +30,12 @@ export const BOT_NAMES: Record<BotPersonality, string> = {
   TRADER: 'Cò Đất',
   CAUTIOUS: 'Chắc Cốp',
 }
+const BOT_DICE: Record<BotPersonality, DiceSet> = { AGGRESSIVE: 'VERMILION', TRADER: 'CERAMIC', CAUTIOUS: 'WOOD' }
 
 type Timer = ReturnType<typeof setTimeout>
+
+const msUntil = (time: number | null): number | null => (time === null ? null : Math.max(0, time - Date.now()))
+const toSec = (ms: number | null): number | null => (ms === null ? null : ms / 1000)
 
 interface Human {
   /** Shared with this player's browser only: proves that whoever returns is the same person. */
@@ -43,7 +48,7 @@ interface Human {
 }
 
 /** To be raised whenever the rules or the shape of the state change: a game from before cannot go on. */
-export const SNAPSHOT_VERSION = 2
+export const SNAPSHOT_VERSION = 3
 
 /** Everything the host needs to carry on after a reload. Holds secrets, so it never leaves the host. */
 export interface RoomSnapshot {
@@ -51,23 +56,32 @@ export interface RoomSnapshot {
   rev: number
   state: GameState
   secrets: Record<string, string>
+  /** What the clock of the game showed. Null in the lobby. */
+  matchMsLeft: number | null
   savedAt: number
 }
 
 export function newRoom(host: Profile): RoomSnapshot {
   const id = randomId()
-  const rules = { speedMode: false, freeParkingJackpot: false, doubleGoBonus: false }
+  const rules: HouseRules = {
+    speedMode: false,
+    freeParkingJackpot: false,
+    doubleGoBonus: false,
+    startingCash: 2000,
+    matchDurationSec: 900,
+  }
   const state = createLobby(id, [{ id, bot: null, ...distinct(host, []) }], rules)
-  return { version: SNAPSHOT_VERSION, rev: 0, state, secrets: { [id]: randomId() }, savedAt: Date.now() }
+  const secrets = { [id]: randomId() }
+  return { version: SNAPSHOT_VERSION, rev: 0, state, secrets, matchMsLeft: null, savedAt: Date.now() }
 }
 
-/** Nobody shares a name or a token: a number is added, or another token is handed out. */
+/** Nobody shares a name or a token: a number is added, or another token is handed out. Dice may be the same. */
 function distinct(wanted: Profile, others: Profile[], currentToken = wanted.token): Profile {
   const base = wanted.name || 'Khách'
   let name = base
   for (let n = 2; others.some((o) => o.name === name); n++) name = `${base} ${n}`
   const isFree = (token: Token) => others.every((o) => o.token !== token)
-  return { name, token: [wanted.token, currentToken, ...TOKENS].find(isFree)! }
+  return { name, token: [wanted.token, currentToken, ...TOKENS].find(isFree)!, dice: wanted.dice }
 }
 
 /**
@@ -86,18 +100,27 @@ export class HostRoom {
   private auctionEndsAt = 0
   private auctionTimer?: Timer
 
+  /** When the host decides for whoever has to. */
+  private turnEndsAt: number | null = null
+  private turnTimer?: Timer
+  /** When the richest player wins. */
+  private matchEndsAt: number | null
+  private matchTimer?: Timer
+  private pausedAt: number | null = null
+
   /** What the automatic move that is on its way will respond to. */
   private autoKey: string | null = null
   private autoTimer?: Timer
 
   constructor(
-    { rev, state, secrets }: RoomSnapshot,
+    { rev, state, secrets, matchMsLeft }: RoomSnapshot,
     hostLink: Link<HostMessage>,
     save: (snapshot: RoomSnapshot) => void,
   ) {
     this.save = save
     this.state = state
     this.rev = rev
+    this.matchEndsAt = matchMsLeft === null ? null : Date.now() + matchMsLeft
     for (const [id, secret] of Object.entries(secrets)) {
       const isHost = id === this.state.hostId
       this.humans.set(id, { secret, link: isHost ? hostLink : null, answer: null, hasStandIn: false })
@@ -146,9 +169,23 @@ export class HostRoom {
 
   /** Silences every timer, so that nothing happens in this room any more. */
   stop(): void {
-    clearTimeout(this.auctionTimer)
-    clearTimeout(this.autoTimer)
+    for (const timer of [this.auctionTimer, this.turnTimer, this.matchTimer, this.autoTimer]) clearTimeout(timer)
     for (const { graceTimer } of this.humans.values()) clearTimeout(graceTimer)
+  }
+
+  /** Stops every clock, and lets them go on from there. Only for a game in which nobody else is waiting. */
+  setPaused(isPaused: boolean): void {
+    if (isPaused === (this.pausedAt !== null)) return
+    if (isPaused) {
+      this.stop()
+      this.pausedAt = Date.now()
+      return
+    }
+    if (this.matchEndsAt !== null) this.matchEndsAt += Date.now() - this.pausedAt!
+    this.pausedAt = null
+    this.timedBid = null
+    this.autoKey = null
+    this.commit(this.state)
   }
 
   private playerOn(link: Link<HostMessage>): string | undefined {
@@ -203,7 +240,7 @@ export class HostRoom {
   addBot(bot: BotPersonality): void {
     const { players, phase } = this.state
     if (phase !== 'LOBBY' || players.length >= MAX_PLAYERS) return
-    const wanted = { name: BOT_NAMES[bot], token: TOKENS[0] }
+    const wanted = { name: BOT_NAMES[bot], token: TOKENS[0], dice: BOT_DICE[bot] }
     this.editLobby([...players, { id: randomId(), bot, ...distinct(wanted, players) }])
   }
 
@@ -256,12 +293,18 @@ export class HostRoom {
   private commit(next: GameState, action: GameAction | null = null): void {
     this.state = next
     this.rev++
-    this.timeAuction()
+    // A walk can still end while paused, because the screen tells so. Nothing else happens then.
+    if (this.pausedAt === null) {
+      this.timeAuction()
+      this.timeTurn()
+      this.timeMatch()
+    }
     this.save({
       version: SNAPSHOT_VERSION,
       rev: this.rev,
       state: next,
       secrets: Object.fromEntries([...this.humans].map(([id, human]) => [id, human.secret])),
+      matchMsLeft: msUntil(this.matchEndsAt),
       savedAt: Date.now(),
     })
     this.syncAll(action)
@@ -288,8 +331,35 @@ export class HostRoom {
     )
   }
 
+  /** Whoever has to decide next gets the full time, from when all screens have shown what led to it. */
+  private timeTurn(): void {
+    clearTimeout(this.turnTimer)
+    const sec = TURN_SEC[this.state.phase]
+    this.turnEndsAt = null
+    if (sec === undefined) return
+    const ms = paceOf(this.state.news).endMs + sec * 1000
+    this.turnEndsAt = Date.now() + ms
+    this.turnTimer = setTimeout(() => this.apply(timeoutMove(this.state)), ms)
+  }
+
+  /** Time that runs out during a walk ends the game right after it, with the next change. */
+  private timeMatch(): void {
+    clearTimeout(this.matchTimer)
+    const { phase, rules, hostId } = this.state
+    if (phase === 'LOBBY' || phase === 'GAME_OVER') {
+      this.matchEndsAt = null
+      return
+    }
+    this.matchEndsAt ??= Date.now() + INTRO_MS + rules.matchDurationSec * 1000
+    this.matchTimer = setTimeout(
+      () => this.apply({ type: 'END_BY_TIMEOUT', playerId: hostId }),
+      msUntil(this.matchEndsAt)!,
+    )
+  }
+
   /** Keeps one automatic move on its way for as long as the game is waiting for one. */
   private wakeBots(): void {
+    if (this.pausedAt !== null) return
     const move = nextAutoMove(this.state, this.standIns())
     // Every new situation gets its own full delay. Bids are the exception: a bot that is already
     // thinking goes on, or a fast bidder could keep it quiet forever.
@@ -306,7 +376,11 @@ export class HostRoom {
         const due = nextAutoMove(this.state, this.standIns())
         if (due) this.apply(due.action)
       },
-      move.isWithdrawal ? OFFER_MS : move.action.type === 'FINISH_MOVE' ? WALK_MS : botDelay(),
+      move.isWithdrawal
+        ? OFFER_MS
+        : move.action.type === 'FINISH_MOVE'
+          ? WALK_MS
+          : paceOf(this.state.news).endMs + botDelay(),
     )
   }
 
@@ -333,7 +407,9 @@ export class HostRoom {
       state: this.state,
       action,
       presence: this.presence(),
-      auctionMsLeft: this.timedBid === null ? null : Math.max(0, this.auctionEndsAt - Date.now()),
+      auctionMsLeft: this.timedBid === null ? null : msUntil(this.auctionEndsAt),
+      turnRemainingSec: toSec(msUntil(this.turnEndsAt)),
+      matchRemainingSec: toSec(msUntil(this.matchEndsAt)),
       answer,
     })
   }

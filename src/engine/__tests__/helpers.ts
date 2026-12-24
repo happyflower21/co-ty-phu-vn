@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 import { deedAt, OWNABLE_TILES } from '../boardData'
 import { CARDS } from '../cardsData'
-import { applyAction, createLobby, getActionError, isMonopoly } from '../reducer'
+import { applyAction, completeColors, createLobby, getActionError, WINNING_COLORS } from '../reducer'
 import type {
   BotPersonality,
   CardEffect,
@@ -15,12 +15,18 @@ import type {
   Seat,
 } from '../types'
 
-export const NO_RULES: HouseRules = { speedMode: false, freeParkingJackpot: false, doubleGoBonus: false }
+export const NO_RULES: HouseRules = {
+  speedMode: false,
+  freeParkingJackpot: false,
+  doubleGoBonus: false,
+  startingCash: 2000,
+  matchDurationSec: 900,
+}
 
 export const seats = (count: number, bots: BotPersonality[] = []): Seat[] =>
-  ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  ['a', 'b', 'c', 'd', 'e']
     .slice(0, count)
-    .map((id, i) => ({ id, name: id.toUpperCase(), token: 'PHO', bot: bots[i] ?? null }))
+    .map((id, i) => ({ id, name: id.toUpperCase(), token: 'PHO', dice: 'CREAM', bot: bots[i] ?? null }))
 
 /** A started game: player "a" is the host and rolls first. */
 export function newGame(count = 4, rules: Partial<HouseRules> = {}, bots: BotPersonality[] = []): GameState {
@@ -97,7 +103,7 @@ export function draw(
 /** Ends the current turn without rolling. */
 export const skipTurn = (s: GameState): GameState =>
   act(
-    edit(s, (d) => void Object.assign(d, { phase: 'END_TURN', canRoll: false })),
+    edit(s, (d) => void Object.assign(d, { phase: 'END_TURN', canRoll: false, choice: null })),
     { type: 'END_TURN', playerId: current(s) },
   )
 
@@ -130,7 +136,6 @@ export function brokenInvariants(s: GameState): string[] {
     if (level !== 0) {
       check([1, 2, 3].includes(level), `tile ${i} is at level ${level}`)
       check(deedAt(i).kind === 'STREET' && !mortgaged, `tile ${i} may not have a building`)
-      check(level < 3 || isMonopoly(s, i), `a hotel without a monopoly on tile ${i}`)
     }
   }
 
@@ -138,10 +143,10 @@ export function brokenInvariants(s: GameState): string[] {
   const undrawn = [...s.decks.CHANCE, ...s.decks.FORTUNE]
   check(new Set([...held, ...undrawn]).size === held.length + undrawn.length, 'a card is in two places')
 
-  const expectedPhase = s.debts.length
-    ? 'DEBT_RESOLUTION'
-    : s.winnerId
-      ? 'GAME_OVER'
+  const expectedPhase = s.winnerId
+    ? 'GAME_OVER'
+    : s.debts.length
+      ? 'DEBT_RESOLUTION'
       : s.pendingSteps !== null
         ? 'MOVING'
         : s.auction
@@ -153,7 +158,12 @@ export function brokenInvariants(s: GameState): string[] {
               : 'END_TURN'
   check(s.phase === expectedPhase, `phase is ${s.phase}, expected ${expectedPhase}`)
   check([s.pendingSteps !== null, s.auction, s.choice].filter(Boolean).length <= 1, 'two things pending at once')
-  if (!s.winnerId) check(!s.players[s.currentPlayerIndex].bankrupt, 'a bankrupt player is on turn')
+  check((s.winnerId === null) === (s.endReason === null), 'a winner without a reason, or the other way round')
+  if (s.winnerId) check(!player(s, s.winnerId).bankrupt, 'a bankrupt player has won')
+  else {
+    check(!s.players[s.currentPlayerIndex].bankrupt, 'a bankrupt player is on turn')
+    check(s.players.every(({ id }) => completeColors(s, id).length < WINNING_COLORS), 'nobody noticed three colors')
+  }
   if (s.auction?.highestBidderId) {
     check(s.auction.highestBid <= player(s, s.auction.highestBidderId).cash, 'the leader cannot pay their bid')
   }

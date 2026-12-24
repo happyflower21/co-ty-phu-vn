@@ -2,16 +2,19 @@ import { deedAt, OWNABLE_TILES, setOf } from './boardData'
 import {
   activePlayerId,
   applyAction,
+  builtCost,
+  buyoutPrice,
   canTarget,
+  completeColors,
   getActionError,
   getRent,
-  isMonopoly,
   JAIL_FINE,
   MIN_RAISE,
   mortgageValue,
   nextLevelCost,
   purchasePrice,
   unmortgageCost,
+  WINNING_COLORS,
 } from './reducer'
 import type { BotPersonality, GameAction, GameState, Player, StreetTile, TradeSide } from './types'
 
@@ -36,9 +39,6 @@ const STYLES: Record<BotPersonality, Style> = {
 
 /** With this many deeds still for sale, walking the board beats sitting safely in jail. */
 const LAND_RUSH = 6
-
-/** Once even the poorest player has this much cash, rents no longer decide the game. */
-const STALEMATE_CASH = 6000
 
 type DeedAction = 'BUILD_HOUSE' | 'SELL_HOUSE' | 'MORTGAGE' | 'UNMORTGAGE'
 
@@ -96,6 +96,16 @@ export function deedWorth(s: GameState, playerId: string, index: number): number
   return price * (1 + 0.3 * mine)
 }
 
+/** Whether the player would win on the spot by getting hold of this deed. */
+function winsWith(s: GameState, playerId: string, index: number): boolean {
+  const deed = { ...s.properties[index], ownerId: playerId, mortgaged: false }
+  return completeColors({ ...s, properties: { ...s.properties, [index]: deed } }, playerId).length >= WINNING_COLORS
+}
+
+/** Whether somebody would win with this deed: the bot takes it at any price, or else keeps it from them. */
+const isDecisive = (s: GameState, index: number): boolean =>
+  s.players.some(({ id, bankrupt }) => !bankrupt && winsWith(s, id, index))
+
 /** The most the bot pays for a deed. Finishing or blocking a set is worth dipping into the reserve. */
 function priceLimit(s: GameState, bot: Player, style: Style, index: number): number {
   const worth = deedWorth(s, bot.id, index)
@@ -120,6 +130,7 @@ function likesTrade(s: GameState, playerId: string): boolean {
   const { reserve, minTradeGain } = STYLES[s.players.find((p) => p.id === playerId)!.bot ?? 'TRADER']
   const accept: GameAction = { type: 'RESPOND_TRADE', playerId: toId, tradeId: id, accept: true }
   const after = applyAction(s, accept, () => 0) // unchanged, so no gain, if it can no longer go through
+  if (after.winnerId) return after.winnerId === playerId
   return wealth(after, playerId, reserve) - wealth(s, playerId, reserve) > minTradeGain
 }
 
@@ -138,18 +149,16 @@ function houseYield(index: number, level: number): number {
   return (rents[level + 1] - rents[level]) / buildCosts[level]
 }
 
-/** Buildings lock their deeds out of trades, and in a stalemate only a trade can still complete a color. */
-const isInTheWay = (s: GameState, index: number): boolean =>
-  s.players.every((p) => p.bankrupt || p.cash > STALEMATE_CASH) && !isMonopoly(s, index)
-
-/** Whether the bot wants the next level of a street and still has its reserve after paying for it. */
-const wantsLevel = (s: GameState, bot: Player, style: Style, index: number): boolean =>
-  bot.cash - nextLevelCost(s, index) >= style.reserve && !isInTheWay(s, index)
+/** Whether the bot still has its reserve after paying for the next level of a street. */
+const canAffordLevel = (s: GameState, bot: Player, style: Style, index: number): boolean =>
+  bot.cash - nextLevelCost(s, index) >= style.reserve
 
 function decideBid(s: GameState, bot: Player, style: Style): GameAction | null {
   const { tile, bidderIds, highestBid, highestBidderId } = s.auction!
   if (!bidderIds.includes(bot.id) || highestBidderId === bot.id) return null
-  const limit = priceLimit(s, bot, style, tile)
+  // Somebody else keeping the deed from a rival who would win with it is just as good as doing so oneself.
+  const isLastChance = winsWith(s, bot.id, tile) || (highestBidderId !== null && winsWith(s, highestBidderId, tile))
+  const limit = isLastChance ? bot.cash : priceLimit(s, bot, style, tile)
   // Opening at the pawn value is risk-free; after that, climb in steps a person can follow.
   const step = Math.max(MIN_RAISE, Math.round(deedAt(tile).price / 100) * 10)
   const amount = highestBid === 0 ? Math.min(mortgageValue(tile), limit) : highestBid + step
@@ -162,12 +171,16 @@ function decideChoice(s: GameState, bot: Player, style: Style): GameAction {
   const playerId = bot.id
   const choice = s.choice!
   if (choice === 'BUY') {
-    const isWorthIt = priceLimit(s, bot, style, bot.position) >= deedAt(bot.position).price
+    const limit = isDecisive(s, bot.position) ? bot.cash : priceLimit(s, bot, style, bot.position)
+    const isWorthIt = limit >= deedAt(bot.position).price
     return isWorthIt ? { type: 'BUY_PROPERTY', playerId, level: earlyLevel(s, bot, style) } : { type: 'DECLINE_BUY', playerId }
+  }
+  if (choice === 'BUYOUT') {
+    return wantsBuyout(s, bot, style) ? { type: 'BUYOUT_PROPERTY', playerId } : { type: 'DECLINE_BUYOUT', playerId }
   }
   if (choice === 'UPGRADE') {
     const tile = bot.position
-    return wantsLevel(s, bot, style, tile) ? { type: 'BUILD_HOUSE', playerId, tile } : { type: 'SKIP_UPGRADE', playerId }
+    return canAffordLevel(s, bot, style, tile) ? { type: 'BUILD_HOUSE', playerId, tile } : { type: 'SKIP_UPGRADE', playerId }
   }
   // The highest rent gains the most from a festival and loses the most to a blackout.
   const targets = OWNABLE_TILES.filter((i) => canTarget(s, playerId, choice, i))
@@ -180,6 +193,21 @@ function earlyLevel(s: GameState, bot: Player, style: Style): 0 | 1 | 2 {
   const tile = bot.position
   if (deedAt(tile).kind !== 'STREET' || holdsRestOfSet(s, bot.id, tile)) return 0
   return ([2, 1] as const).find((level) => bot.cash - purchasePrice(tile, level) >= style.earlyReserve) ?? 0
+}
+
+/** Whether to take over the street that the bot has landed on, at a price that would buy more elsewhere. */
+function wantsBuyout(s: GameState, bot: Player, style: Style): boolean {
+  const tile = bot.position
+  if (winsWith(s, bot.id, tile)) return true
+  const { ownerId, level } = s.properties[tile]
+  const price = buyoutPrice(s, tile)
+  const missing = setOf(tile).filter((i) => s.properties[i].ownerId !== ownerId).length
+  // One color short of winning: this is the moment to break into what the owner has, or is about to have.
+  if (missing <= 1 && completeColors(s, ownerId!).length === WINNING_COLORS - 1) {
+    return bot.cash - price >= style.reserve / 3
+  }
+  const worth = deedWorth(s, bot.id, tile) + builtCost(tile, level)
+  return price <= worth * style.appetite && bot.cash - price >= style.reserve
 }
 
 /** Pawning costs little to undo while a sold house loses half its price, so houses go last. */
@@ -202,21 +230,21 @@ function raiseCash(s: GameState, bot: Player): GameAction {
 function manage(s: GameState, bot: Player, style: Style): GameAction {
   const playerId = bot.id
   const canSpend = (cost: number) => bot.cash - cost >= style.reserve
-
-  const blocker = legalTiles(s, playerId, 'SELL_HOUSE').find((i) => isInTheWay(s, i))
-  if (blocker !== undefined) return { type: 'SELL_HOUSE', playerId, tile: blocker }
+  const pawned = legalTiles(s, playerId, 'UNMORTGAGE')
+  const winner = pawned.find((i) => winsWith(s, playerId, i))
+  if (winner !== undefined) return { type: 'UNMORTGAGE', playerId, tile: winner }
 
   const site = bestTile(
-    legalTiles(s, playerId, 'BUILD_HOUSE').filter((i) => wantsLevel(s, bot, style, i)),
+    legalTiles(s, playerId, 'BUILD_HOUSE').filter((i) => canAffordLevel(s, bot, style, i)),
     (i) => houseYield(i, s.properties[i].level),
   )
   if (site !== undefined) return { type: 'BUILD_HOUSE', playerId, tile: site }
 
-  const pawned = bestTile(
-    legalTiles(s, playerId, 'UNMORTGAGE').filter((i) => canSpend(unmortgageCost(i))),
+  const redeemed = bestTile(
+    pawned.filter((i) => canSpend(unmortgageCost(i))),
     (i) => deedWorth(s, playerId, i),
   )
-  if (pawned !== undefined) return { type: 'UNMORTGAGE', playerId, tile: pawned }
+  if (redeemed !== undefined) return { type: 'UNMORTGAGE', playerId, tile: redeemed }
 
   const isTalkative = s.tradesThisTurn === 0 && s.dice![0] + s.dice![1] >= style.offersFrom
   return (isTalkative && findOffer(s, playerId)) || { type: 'END_TURN', playerId }

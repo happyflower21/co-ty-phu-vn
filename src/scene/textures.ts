@@ -2,7 +2,7 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'thr
 import { BOARD } from '../engine/boardData'
 import type { Tile } from '../engine/types'
 import { BOARD_YAW, spotOf, TILE_DEPTH } from './layout'
-import { GROUP_INK, money } from './print'
+import { DECK_INK, DICE_LOOKS, GROUP_INK, money, type Arena } from './print'
 import { HOANG_SA, MAINLAND, onMap, TRUONG_SA, type LonLat } from './vietnam'
 
 // Every picture in the scene is painted here, on canvases, when the table is set up.
@@ -81,10 +81,18 @@ function hills(seed: number, columns: number, rows: number): (u: number, v: numb
 }
 
 /** Spread into a material. The last two share one texture. */
-export interface Surface {
-  map: Texture
-  bumpMap: Texture
-  roughnessMap: Texture
+export type Surface = Record<'map' | 'bumpMap' | 'roughnessMap', Texture>
+
+/** A seamless material, painted twice: in colors, and as numbers for `relief`. */
+function painted(width: number, height: number, paint: (g: Painter, isRelief: boolean) => void): Surface {
+  const both = repeating(relief(canvas(width, height, (g) => paint(g, true))))
+  return { map: repeating(picture(canvas(width, height, (g) => paint(g, false)))), bumpMap: both, roughnessMap: both }
+}
+
+/** For shapes whose texture coordinates are units: one picture covers this many of them. */
+function spanning(surface: Surface, width: number, height: number): Surface {
+  for (const texture of Object.values(surface)) texture.repeat.set(1 / width, 1 / height)
+  return surface
 }
 
 interface Dot {
@@ -161,7 +169,7 @@ export function water(): Surface {
 export function roofTiles(): Surface {
   const [size, count] = [512, 8]
   const step = size / count
-  const paint = (g: Painter, isRelief: boolean) => {
+  return painted(size, size, (g, isRelief) => {
     g.fillStyle = isRelief ? 'rgb(20 220 0)' : '#6d2b1b'
     g.fillRect(0, 0, size, size)
     for (let row = count; row >= -1; row--) {
@@ -195,9 +203,7 @@ export function roofTiles(): Surface {
         g.stroke(scale)
       }
     }
-  }
-  const both = repeating(relief(canvas(size, size, (g) => paint(g, true))))
-  return { map: repeating(picture(canvas(size, size, (g) => paint(g, false)))), bumpMap: both, roughnessMap: both }
+  })
 }
 
 /** Fibres of uncoated card. Lies on the tiles on a second set of coordinates, next to their print. */
@@ -629,14 +635,13 @@ export function namePlate(): Surface {
 /** Backs of the two decks, cut like a woodblock print. */
 export function cardBack(deck: 'CHANCE' | 'FORTUNE'): Texture {
   const [width, height] = [600, 400]
-  const [title, ground, icon] =
-    deck === 'CHANCE' ? (['CƠ HỘI', '#c9532d', ICONS.question] as const) : (['KHÍ VẬN', '#2c7a68', ICONS.coin] as const)
+  const [title, icon] = deck === 'CHANCE' ? (['CƠ HỘI', ICONS.question] as const) : (['KHÍ VẬN', ICONS.coin] as const)
   return picture(
     canvas(width, height, (g) => {
       g.fillStyle = PAPER
       g.fillRect(0, 0, width, height)
       roundRect(g, 20, 20, width - 40, height - 40, 22)
-      g.fillStyle = ground
+      g.fillStyle = DECK_INK[deck]
       g.fill()
       g.strokeStyle = PAPER
       g.lineWidth = 5
@@ -694,9 +699,10 @@ export function mortgageStamp(): Texture {
   )
 }
 
-/** Six faces in a row, 1 to 6: the cream die above, the vermilion one below. */
+/** Six faces in a row, 1 to 6, one row per set. The relief is the same for all of them, so it has a single row. */
 export function diceFaces(): Surface {
   const cell = 160
+  const sets = Object.values(DICE_LOOKS)
   const PIPS: readonly (readonly (readonly [number, number])[])[] = [
     [[0, 0]],
     [[-1, -1], [1, 1]],
@@ -705,27 +711,308 @@ export function diceFaces(): Surface {
     [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
     [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]],
   ]
-  const paint = (g: Painter, color: (die: number, pips: number) => readonly [face: string, pip: string]) => {
-    for (let die = 0; die < 2; die++) {
-      for (const [i, pips] of PIPS.entries()) {
-        const [face, pip] = color(die, i + 1)
-        g.fillStyle = face
-        g.fillRect(i * cell, die * cell, cell, cell)
-        g.fillStyle = pip
-        for (const [x, y] of pips) {
-          g.beginPath()
-          g.arc((i + 0.5 + x * 0.235) * cell, (die + 0.5 + y * 0.235) * cell, cell * (i === 0 ? 0.17 : 0.098), 0, 7)
-          g.fill()
-        }
+  const paint = (g: Painter, row: number, face: string, pip: string, one: string, grain = false) => {
+    const random = randomFrom(97)
+    for (const [i, pips] of PIPS.entries()) {
+      g.fillStyle = face
+      g.fillRect(i * cell, row * cell, cell, cell)
+      for (let line = 0; grain && line < 13; line++) {
+        g.strokeStyle = `rgb(${line % 3 ? '30 14 6' : '172 116 72'} / ${0.2 + random() * 0.3})`
+        g.lineWidth = 1.5 + random() * 4
+        const y = (row + line / 13) * cell + random() * 9
+        g.stroke(new Path2D(`M${i * cell} ${y}q${cell / 4} ${random() * 14 - 7} ${cell / 2} 0t${cell / 2} 0`))
+      }
+      g.fillStyle = i === 0 ? one : pip
+      for (const [x, y] of pips) {
+        g.beginPath()
+        g.arc((i + 0.5 + x * 0.235) * cell, (row + 0.5 + y * 0.235) * cell, cell * (i === 0 ? 0.17 : 0.098), 0, 7)
+        g.fill()
       }
     }
   }
-  const [width, height] = [6 * cell, 2 * cell]
-  const both = relief(canvas(width, height, (g) => paint(g, () => ['rgb(210 80 0)', 'rgb(30 130 0)'])))
-  const map = canvas(width, height, (g) =>
-    paint(g, (die, pips) => (die === 0 ? ['#fbf1d9', pips === 1 ? '#c1301f' : '#231812'] : ['#bf2f1e', '#fdf3dc'])),
+  const both = relief(canvas(6 * cell, cell, (g) => paint(g, 0, 'rgb(210 80 0)', 'rgb(30 130 0)', 'rgb(30 130 0)')))
+  const map = picture(
+    canvas(6 * cell, sets.length * cell, (g) => {
+      for (const [row, set] of sets.entries()) paint(g, row, set.face, set.pip, set.one, set === DICE_LOOKS.WOOD)
+    }),
   )
-  return { map: picture(map), bumpMap: both, roughnessMap: both }
+  map.repeat.y = 1 / sets.length
+  return { map, bumpMap: both, roughnessMap: both }
+}
+
+// ---------- Arenas ----------
+
+// The top of the tray is painted as each side of the table sees it, in units: along the frame, and from
+// the rim up to it. The band of the frame is a square that repeats along each rail.
+
+/** Cement tiles, as they cover the floors of old houses in Saigon. */
+function cementFloor(): Surface {
+  const [teal, brick, ochre, cream, ink] = ['#3f7d77', '#a7432e', '#d69f49', '#ecdfc4', '#2f4247']
+  const [count, size] = [4, 256]
+  const petal = new Path2D('M0 0C-10-13-10-29 0-43C10-29 10-13 0 0z')
+  const vein = new Path2D('M0-9C-3.6-17-3.6-27 0-35C3.6-27 3.6-17 0-9z')
+  const surface = painted(count * size, count * size, (g, isRelief) => {
+    const disc = (x: number, y: number, radius: number, color: string) => {
+      g.fillStyle = color
+      g.beginPath()
+      g.arc(x, y, radius, 0, 7)
+      g.fill()
+    }
+    const random = randomFrom(83)
+    for (let i = 0; i < count ** 2; i++) {
+      g.save()
+      g.scale(size / 100, size / 100)
+      g.translate((i % count) * 100, Math.floor(i / count) * 100)
+      g.beginPath()
+      g.rect(0, 0, 100, 100)
+      g.clip()
+      g.fillStyle = isRelief ? `rgb(200 ${105 + random() * 50} 0)` : cream
+      g.fillRect(0, 0, 100, 100)
+      if (!isRelief) {
+        // Four tiles together make the rosette around each joint.
+        for (const [x, y] of [[0, 0], [100, 0], [0, 100], [100, 100]]) {
+          for (const [radius, color] of [[36, teal], [30, cream], [26, brick], [15, cream], [10, ochre]] as const) disc(x, y, radius, color)
+        }
+        g.save()
+        g.translate(50, 50)
+        for (let k = 0; k < 4; k++) {
+          g.rotate(Math.PI / 2)
+          fill(g, 'M-11-50L0-41L11-50z', ink)
+          for (const [turn, reach, outer, inner] of [[Math.PI / 4, 0.62, ochre, cream], [0, 0.92, teal, cream]] as const) {
+            g.save()
+            g.rotate(turn)
+            g.scale(reach, reach)
+            g.fillStyle = outer
+            g.fill(petal)
+            g.fillStyle = inner
+            g.fill(vein)
+            g.restore()
+          }
+        }
+        disc(0, 0, 8.5, brick)
+        disc(0, 0, 3.6, cream)
+        g.restore()
+        // No two tiles leave the press with the same strength of color.
+        g.fillStyle = `rgb(${random() < 0.5 ? '70 48 30' : '255 246 224'} / ${random() * 0.13})`
+        g.fillRect(0, 0, 100, 100)
+      }
+      g.strokeStyle = isRelief ? 'rgb(40 235 0)' : '#a8977b'
+      g.lineWidth = 1.6
+      g.strokeRect(0, 0, 100, 100)
+      g.restore()
+    }
+  })
+  return spanning(surface, 4.4, 4.4)
+}
+
+const cementBorder = (): Surface =>
+  painted(256, 256, (g, isRelief) => {
+    g.scale(2.56, 2.56)
+    g.fillStyle = isRelief ? 'rgb(190 120 0)' : '#3f7d77'
+    g.fillRect(0, 0, 100, 100)
+    if (!isRelief) {
+      for (const [y, h, color] of [[0, 9, '#2f4247'], [9, 5, '#ecdfc4'], [86, 5, '#ecdfc4'], [91, 9, '#2f4247']] as const) {
+        g.fillStyle = color
+        g.fillRect(0, y, 100, h)
+      }
+      fill(g, 'M50 17L83 50L50 83L17 50z', '#ecdfc4')
+      fill(g, 'M50 26L74 50L50 74L26 50z', '#a7432e')
+      fill(g, 'M50 39L61 50L50 61L39 50z', '#d69f49')
+      for (const x of [0, 100]) fill(g, `M${x} 34L${x + 14} 50L${x} 66L${x - 14} 50z`, '#ecdfc4')
+    }
+    g.strokeStyle = isRelief ? 'rgb(40 230 0)' : '#a8977b'
+    g.lineWidth = 1.6
+    g.strokeRect(0, -10, 100, 120)
+  })
+
+const GLAZE = '#eff2ed'
+const COBALT = '#1d4790'
+
+/** One stroke of a brush full of cobalt: the pigment runs into the glaze around it. */
+function brush(g: Painter, path: Path2D, width: number): void {
+  g.lineCap = g.lineJoin = 'round'
+  for (const [size, color] of [[2.3, 'rgb(74 118 184 / 0.3)'], [1, COBALT]] as const) {
+    g.lineWidth = width * size
+    g.strokeStyle = color
+    g.stroke(path)
+  }
+}
+
+/** The fine net of cracks in the glaze that Bát Tràng is known for. */
+function crackle(g: Painter, width: number, height: number, isRelief: boolean): void {
+  const random = randomFrom(101)
+  g.lineWidth = 1
+  g.strokeStyle = isRelief ? 'rgb(120 60 0)' : 'rgb(96 104 96 / 0.2)'
+  for (let i = 0; i < 150; i++) {
+    let [x, y, turn] = [random() * width, random() * height, random() * 7]
+    g.beginPath()
+    g.moveTo(x, y)
+    for (let k = 0; k < 7; k++) {
+      turn += (random() - 0.5) * 1.5
+      g.lineTo((x += Math.cos(turn) * 26), (y += Math.sin(turn) * 26))
+    }
+    g.stroke()
+  }
+}
+
+/** Blue on white: waves along the frame, and a lotus vine around the whole table. */
+function porcelain(): Surface {
+  const [width, height] = [1024, 768]
+  const lotus = (g: Painter) => {
+    for (const turn of [-1.25, 1.25, -0.82, 0.82, -0.4, 0.4, 0]) {
+      g.save()
+      g.rotate(turn)
+      const petal = new Path2D('M0 8C-34-22-30-74 0-104C30-74 34-22 0 8z')
+      const tint = g.createLinearGradient(0, 0, 0, -104)
+      tint.addColorStop(0, GLAZE)
+      tint.addColorStop(0.55, '#c3d3e8')
+      tint.addColorStop(1, '#3f6cb0')
+      g.fillStyle = tint
+      g.fill(petal)
+      brush(g, petal, 4)
+      g.restore()
+    }
+  }
+  const surface = painted(width, height, (g, isRelief) => {
+    g.fillStyle = isRelief ? 'rgb(150 56 0)' : GLAZE
+    g.fillRect(0, 0, width, height)
+    if (!isRelief) {
+      // Up is towards the frame, whose edge comes at 40.
+      for (const [y, size] of [[52, 9], [70, 3], [196, 3], [212, 7], [640, 7], [656, 3]]) {
+        brush(g, new Path2D(`M-20 ${y}h${width + 40}`), size)
+      }
+      const step = width / 12
+      for (let row = 0; row < 3; row++) {
+        for (let i = -1; i < 13; i++) {
+          const [x, y] = [(i + (row % 2) / 2) * step, 182 - row * 38]
+          g.save()
+          g.beginPath()
+          g.rect(-20, 74, width + 40, 120)
+          g.clip()
+          for (const [reach, shade] of [[42, '#dbe5f1'], [28, '#9db8dc'], [13, '#3f6cb0']] as const) {
+            const arc = new Path2D()
+            arc.arc(x + step / 2, y + 12, reach, Math.PI, 0)
+            g.fillStyle = shade
+            g.fill(arc)
+            brush(g, arc, 2.4)
+          }
+          g.restore()
+        }
+      }
+      const vine = new Path2D(`M-256 426c86-150 170-150 256 0s170 150 256 0s170-150 256 0s170 150 256 0s170-150 256 0`)
+      brush(g, vine, 7)
+      for (const [x, y, turn] of [[128, 352, 0], [384, 500, Math.PI], [640, 352, 0], [896, 500, Math.PI]]) {
+        g.save()
+        g.translate(x, y)
+        g.rotate(turn)
+        // Two leaves that roll off the vine on the other side of the blossom.
+        for (const side of [-1, 1]) {
+          g.save()
+          g.scale(side, 1)
+          const leaf = new Path2D('M8 34C34 26 92 34 100 74C104 104 66 108 56 84C46 62 26 54 8 34z')
+          g.fillStyle = '#86a6d4'
+          g.fill(leaf)
+          brush(g, leaf, 3.4)
+          brush(g, new Path2D('M20 42C48 48 74 62 82 88'), 2)
+          g.restore()
+        }
+        g.translate(0, 26)
+        g.scale(0.94, 0.94)
+        lotus(g)
+        g.restore()
+      }
+      for (const [x, y] of [[0, 330], [256, 520], [512, 330], [768, 520], [1024, 330]]) {
+        for (let k = 0; k < 3; k++) {
+          const dot = new Path2D()
+          dot.arc(x + (k - 1) * 22, y + (k === 1 ? -12 : 0), 5, 0, 7)
+          g.fillStyle = COBALT
+          g.fill(dot)
+        }
+      }
+    }
+    crackle(g, width, height, isRelief)
+  })
+  return spanning(surface, 4.6, 3.45)
+}
+
+const porcelainBorder = (): Surface =>
+  painted(256, 256, (g, isRelief) => {
+    g.fillStyle = isRelief ? 'rgb(150 56 0)' : GLAZE
+    g.fillRect(0, 0, 256, 256)
+    if (!isRelief) {
+      for (const [y, size] of [[26, 12], [46, 4], [210, 4], [230, 12]]) brush(g, new Path2D(`M-20 ${y}h300`), size)
+      // The meander that goes on without an end.
+      brush(g, new Path2D('M-20 184H40V76H216V154H100V116H164M216 184H276M40 184H216V184'), 11)
+    }
+    crackle(g, 256, 256, isRelief)
+  })
+
+const THREADS: Record<string, string> = { K: '#23212f', R: '#b22a20', Y: '#e4a72f', W: '#f1e6cf', G: '#2f7a55', P: '#c4476f' }
+
+/** Cloth, stitch by stitch: every letter is a thread. */
+function woven(columns: number, rows: number, threadAt: (column: number, row: number) => string): Surface {
+  const size = 8
+  return painted(columns * size, rows * size, (g, isRelief) => {
+    const random = randomFrom(89)
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const [x, y] = [column * size, row * size]
+        g.fillStyle = isRelief ? 'rgb(70 245 0)' : THREADS[threadAt(column, row)]
+        g.fillRect(x, y, size, size)
+        // Threads bulge in their middle, and no two take the dye alike.
+        if (isRelief) g.fillStyle = 'rgb(200 225 0)'
+        else g.fillStyle = `rgb(${random() < 0.55 ? '0 0 0' : '255 240 214'} / ${random() * 0.13})`
+        g.fillRect(x + 1, y + 1, size - 2, size - 2)
+        if (!isRelief) {
+          g.fillStyle = 'rgb(0 0 0 / 0.24)'
+          g.fillRect(x, y + size - 1, size, 1)
+        }
+      }
+    }
+  })
+}
+
+/** From the middle of a stitch pattern that repeats every `period` stitches. */
+const offset = (at: number, period: number) => Math.abs((at % period) - (period - 1) / 2)
+
+/** Rows of zigzags, and diamonds within diamonds. */
+const zigzag = (column: number, row: number, threads: string) => threads[Math.floor((row + offset(column, 16)) / 3) % threads.length]
+const diamond = (column: number, row: number, period: number, threads: string) =>
+  threads[Math.min(Math.floor((offset(column, period) + offset(row, period)) / 3), threads.length - 1)]
+
+/** Bands of the northwestern highlands, parallel to each side of the frame. */
+function brocade(): Surface {
+  const BANDS: readonly [rows: number, thread: (column: number, row: number) => string][] = [
+    [9, () => 'K'],
+    [2, () => 'Y'],
+    [3, () => 'R'],
+    [18, (column, row) => zigzag(column, row, 'KRYKGW')],
+    [3, () => 'R'],
+    [2, () => 'Y'],
+    [3, () => 'K'],
+    [32, (column, row) => diamond(column, row, 32, 'YKWRRKPKKKG')],
+    [3, () => 'K'],
+    [2, () => 'Y'],
+    [3, () => 'G'],
+    [16, (column, row) => diamond(column, row, 16, 'WPKKYK')],
+    [3, () => 'G'],
+    [2, () => 'Y'],
+    [3, () => 'R'],
+    [21, (column, row) => zigzag(column, row, 'KRYKGW')],
+    [3, () => 'R'],
+  ]
+  const threads = BANDS.flatMap(([rows, thread]) => Array.from({ length: rows }, (_, row) => (column: number) => thread(column, row)))
+  return spanning(woven(64, threads.length, (column, row) => threads[row](column)), 1.72, 3.45)
+}
+
+const brocadeBorder = (): Surface =>
+  woven(32, 32, (column, row) => 'KKKYYRR'[Math.min(row, 31 - row)] ?? diamond(column, row, 32, 'YRRKWKKG'))
+
+/** Everything that an arena is made of, apart from plain oak and lacquer. */
+export const ARENA_SURFACES: Record<Exclude<Arena, 'OAK'>, () => { tray: Surface; frame: Surface }> = {
+  CEMENT: () => ({ tray: cementFloor(), frame: cementBorder() }),
+  CERAMIC: () => ({ tray: porcelain(), frame: porcelainBorder() }),
+  BROCADE: () => ({ tray: brocade(), frame: brocadeBorder() }),
 }
 
 /** The soft dark spot under everything that touches the ground. White, so that materials can tint it. */

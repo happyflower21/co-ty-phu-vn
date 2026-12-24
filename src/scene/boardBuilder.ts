@@ -1,6 +1,7 @@
 import {
   BufferAttribute,
   CatmullRomCurve3,
+  CircleGeometry,
   CylinderGeometry,
   Group,
   Mesh,
@@ -101,11 +102,18 @@ function roundedRect(width: number, height: number, radius: number): Shape {
 function addTray(kit: Kit, paints: Paints): void {
   const r = TRAY_RADIUS
   kit.turned(
-    paints.lacquer,
-    [[0, -0.36], [r - 0.7, -0.36], [r - 0.15, -0.2], [r, 0.1], [r - 0.05, 0.2], [r - 0.2, 0.2], [r - 0.34, 0.04], [r - 0.6, 0], [0, 0]],
+    paints.rim,
+    [[0, -0.36], [r - 0.7, -0.36], [r - 0.15, -0.2], [r, 0.1], [r - 0.05, 0.2], [r - 0.2, 0.2], [r - 0.34, 0.04], [r - 0.6, 0], [r - 0.75, 0]],
     [0, TABLE_Y, 0],
-    { color: '#6b241a', sides: 96 },
+    { sides: 96 },
   )
+  perSide(kit, () => {
+    // A quarter of the top, painted for whoever sits on this side. It ends below the outer brass line.
+    const top = new CircleGeometry(r - 0.75, 24, -Math.PI * 0.75, Math.PI / 2)
+    const { position, uv } = top.attributes
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i), position.getY(i) + r)
+    kit.put(paints.tray, top.rotateX(-Math.PI / 2), [0, TABLE_Y, 0])
+  })
   for (const [radius, thickness] of [[r - 0.13, 0.05], [r - 0.75, 0.022], [r - 0.9, 0.012]]) {
     kit.ring(paints.metal, radius, thickness, [0, TABLE_Y + (radius > r - 0.5 ? 0.2 : 0.004), 0], {
       color: '#d2a75c',
@@ -121,7 +129,7 @@ function addFrame(kit: Kit, paints: Paints): void {
   kit.box(paints.clay, [size + 0.2, 0.4, size + 0.2], [0, TABLE_Y + 0.12, 0], { color: '#4a2d17', soft: 0 })
   const middle = BOARD_HALF + 0.14 + RAIL_WIDTH / 2
   perSide(kit, () => {
-    kit.box(paints.oak, [2 * FRAME_HALF - 0.1, 0.78, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
+    kit.box(paints.frame, [2 * FRAME_HALF - 0.1, 0.78, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
     // Inlaid old brass between wood and card.
     kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', soft: 0.02 })
     kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', soft: 0.015 })

@@ -108,15 +108,16 @@ export class Kit {
     // Rounded edges cost nine times the triangles, so only pieces large enough to show them get any.
     const soft = Math.min(w, h, d) < 0.025 ? 0 : (look?.soft ?? Math.min(w, h, d) * 0.12)
     const shape = soft > 0 ? new RoundedBoxGeometry(w, h, d, soft > 0.05 ? 3 : 1, soft) : new BoxGeometry(w, h, d)
-    const { perUnit } = material.userData
-    if (perUnit) {
+    const { perUnit, isBand } = material.userData
+    if (perUnit || isBand) {
       // Each side comes with one whole picture on it. Wood should keep its grain instead, and differ
-      // from the next plank.
+      // from the next plank. A band keeps its pattern square, and repeats it from the middle outwards.
       const { uv } = shape.attributes
       const sides = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]
       for (let i = 0; i < uv.count; i++) {
         const [across, up] = sides[Math.floor((i / uv.count) * 6)]
-        uv.setXY(i, uv.getX(i) * across * perUnit + x * 0.37, uv.getY(i) * up * perUnit + z * 0.61 + y)
+        if (isBand) uv.setX(i, ((uv.getX(i) - 0.5) * across) / up + 0.5)
+        else uv.setXY(i, uv.getX(i) * across * perUnit + x * 0.37, uv.getY(i) * up * perUnit + z * 0.61 + y)
       }
     }
     this.put(material, shape, [x, y + h / 2, z], look)

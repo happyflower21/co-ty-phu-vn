@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, edit, newGame, own, seededRng } from '../../engine/__tests__/helpers'
 import type { GameState } from '../../engine/types'
 import { nextAutoMove } from '../../network/autopilot'
-import { DICE_MS, DIE_FACES, standingSpot, tileAt, walkOf } from '../layout'
+import { DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
+import { DIE_FACES, standingSpot, tileAt, walkOf } from '../layout'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
 
@@ -62,18 +63,16 @@ describe('figures and dice', () => {
       const seat = s.currentPlayerIndex
       if (walk) {
         seen.add(walk.hasDice ? 'roll' : 'card')
-        if (walk.hasDice) {
-          wait(pieces, DICE_MS)
-          // Nobody sets off before the dice lie still.
-          expect([shown(pieces), tileOf(pieces, seat)], `step ${step}`).toEqual([s.dice, s.players[seat].position])
-        }
+        wait(pieces, walk.startMs)
+        // Nobody sets off before the dice lie still, or before the card has been read.
+        expect([shown(pieces), tileOf(pieces, seat)], `step ${step}`).toEqual([s.dice, s.players[seat].position])
         wait(pieces, walk.tiles.length * walk.hopMs)
         expect(tileOf(pieces, seat), `step ${step}`).toBe(walk.tiles.at(-1))
       } else if (step % 3) {
         // The next state arrives while figures are still making room for each other.
         wait(pieces, 50)
       } else {
-        wait(pieces, 2000)
+        wait(pieces, SPOTLIGHT_MS + 2000)
         for (const [i, { bankrupt, inJail }] of s.players.entries()) {
           seen.add(bankrupt ? 'bankrupt' : inJail ? 'jail' : 'free')
           expect(pieces['figures'][i].root.visible).toBe(!bankrupt)

@@ -60,7 +60,8 @@ export default function TileDeedPopover({ state, myId, tile, onClose, children }
         </table>
       )}
       {deed?.kind === 'STREET' && (
-        <p className="text-sm leading-snug text-ink-soft">
+        // A low screen has no room for it, and the buttons name the price that counts.
+        <p className="text-sm leading-snug text-ink-soft landscape:max-lg:hidden">
           {isMonopoly(state, tile) && 'Độc quyền nên tiền thuê đã nhân đôi. '}
           Giá xây từng cấp {deed.buildCosts.map(money).join(', ')}.
         </p>

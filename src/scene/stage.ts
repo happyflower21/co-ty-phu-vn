@@ -6,32 +6,28 @@ import {
   MathUtils,
   Mesh,
   MeshBasicMaterial,
-  NeutralToneMapping,
-  PCFShadowMap,
   PerspectiveCamera,
   Plane,
-  PMREMGenerator,
   Raycaster,
   Scene,
   SphereGeometry,
   Spherical,
-  Texture,
   Vector2,
   Vector3,
-  WebGLRenderer,
-  type Material,
   type Object3D,
+  type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { GameState } from '../engine/types'
 import { buildBoard, FRAME_HALF, TRAY_RADIUS } from './boardBuilder'
 import { Kit } from './kit'
 import { BOARD_YAW, frameBoard, tileAt, type Framing } from './layout'
 import { mixPaints, type Paints } from './paints'
+import type { Arena } from './print'
 import { Pieces } from './pieces'
 import { buildRiver, buildScenery, skyGradient, type Scenery } from './sceneryBuilder'
+import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
 
 export type View = 'diamond' | 'close' | 'flat'
 export type Light = 'day' | 'dusk'
@@ -39,8 +35,10 @@ export type Light = 'day' | 'dusk'
 const { degToRad, lerp, smootherstep } = MathUtils
 
 /** Seen from the front at six o'clock, except for the flat view, which has the edges upright instead. */
-const VIEWS: Record<View, { theta: number; phi: number; fov: number }> = {
+const VIEWS: Record<View | 'chase', { theta: number; phi: number; fov: number }> = {
   diamond: { theta: 0, phi: degToRad(46), fov: 30 },
+  // The same board from nearer by, along with whoever is walking.
+  chase: { theta: 0, phi: degToRad(51), fov: 30 },
   // Low enough to have the cities and the sky behind the board.
   close: { theta: 0, phi: degToRad(73), fov: 46 },
   // Straight down, through a long lens: hardly any perspective is left.
@@ -54,15 +52,28 @@ const LIGHTS: Record<Light, { sun: string; power: number; from: [number, number,
 
 const UP = new Vector3(0, 1, 0)
 const CORNER = FRAME_HALF * Math.SQRT2
-/** What the camera has to show: the corners of the board and the roof at its far end, or one figure with some room on both sides. */
-const WHOLE = [[0, 0, CORNER], [CORNER, 0, 0], [0, 0, -CORNER], [-CORNER, 0, 0], [0, 1, -FRAME_HALF * 1.14]].map(([x, y, z]) => new Vector3(x, y, z))
-const PART = [[-2.2, 0, 0], [2.2, 0, 0], [0, 1.4, 0]].map(([x, y, z]) => new Vector3(x, y, z))
+const points = (...places: [number, number, number][]) => places.map((place) => new Vector3(...place))
+/**
+ * What the camera has to show: the corners of the board and the roof at its far end, or a figure with
+ * some room around it. Going along, there is more of it below, where the button for the next move is.
+ */
+const WHOLE = points([0, 0, CORNER], [CORNER, 0, 0], [0, 0, -CORNER], [-CORNER, 0, 0], [0, 1, -FRAME_HALF * 1.14])
+const FRAMED: Record<View | 'chase', Vector3[]> = {
+  diamond: WHOLE,
+  flat: WHOLE,
+  close: points([-2.2, 0, 0], [2.2, 0, 0], [0, 1.4, 0]),
+  chase: points([-4.6, 0, 0], [4.6, 0, 0], [0, 1.4, -2], [0, 0, 4.6]),
+}
 
 /** For pictures of what `lookOf` numbers: how far away the camera is, and how high it aims. */
 const PORTRAITS = [[2.6, 0.12], [2.4, 0.15], [2.9, 0.22], [3.7, 0.35], [5.1, 0.58]] as const
-const PORTRAIT_SIZE = { width: 768, height: 340 }
+/** As wide as the widest place for them. Narrower ones cut off some of the lawn at the sides. */
+const PORTRAIT_SIZE = { width: 1088, height: 340 }
 
 const FLIGHT_MS = 900
+/** How long the camera stays after the last thing to see up close, and after the viewer has let go of the board. */
+const LINGER_MS = 900
+const RETURN_MS = 1200
 /** The river and the clouds are slow enough for half the usual frames. */
 const DRIFT_FRAME_MS = 30
 const DRIFT_SHADOW_MS = 300
@@ -106,7 +117,20 @@ export class Stage {
   private flight: { from: Pose; to: Pose; startsAt: number } | null = null
   /** The camera has not been touched since it got to the current view. */
   private isUntouched = true
+  private isHeld = false
+  /** Glides after the figure to look at. */
+  private readonly focus = new Vector3()
   private seat = 0
+
+  private hasAutoCamera = true
+  /** CHASE: along with `walker`, away from the chosen view. LOOSE: the viewer has cut a flight or a chase short. */
+  private mode: 'HOME' | 'CHASE' | 'LOOSE' = 'HOME'
+  /** When to go back to the chosen view. */
+  private homeAt = Infinity
+  private walker = 0
+  private wasWalking = false
+  /** The figure on turn is still moving, or its player is deciding about the tile below it. */
+  private isOnSpot = false
 
   private isDirty = true
   private wasMoving = false
@@ -115,18 +139,22 @@ export class Stage {
   private drawnAt = 0
   private shadedAt = 0
 
-  constructor(host: HTMLElement, clearing: HTMLElement, state: GameState, onSelectTile: (tile: number | null) => void) {
+  constructor(
+    host: HTMLElement,
+    clearing: HTMLElement,
+    state: GameState,
+    arena: Arena,
+    onSelectTile: (tile: number | null) => void,
+  ) {
     this.host = host
     this.clearing = clearing
     const isHandheld = matchMedia('(pointer: coarse)').matches
     this.finest = isHandheld ? 1.5 : 2
-    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.renderer = makeRenderer()
     const { domElement: canvas, shadowMap } = this.renderer
-    this.renderer.toneMapping = NeutralToneMapping
-    // Three.js r182 folded the former PCFSoftShadowMap into this one.
-    Object.assign(shadowMap, { enabled: true, type: PCFShadowMap, autoUpdate: false })
+    shadowMap.autoUpdate = false
 
-    this.paints = mixPaints()
+    this.paints = mixPaints(arena)
     this.board = buildBoard(this.paints, { pixelsPerTile: isHandheld ? 224 : 384 })
     this.pieces = new Pieces(this.paints, state)
     this.board.add(this.pieces.root)
@@ -157,18 +185,11 @@ export class Stage {
       minDistance: 7,
     })
     this.controls.addEventListener('change', () => (this.isDirty = true))
-    // A click takes hold of the camera, too, but is no reason to stop following the figures.
-    let wasUntouched = true
-    this.controls.addEventListener('start', () => {
-      wasUntouched = this.isUntouched
-      this.isUntouched = false
-    })
-    this.watchClicks(canvas, (tile) => {
-      this.isUntouched ||= wasUntouched
-      onSelectTile(tile)
-    })
+    this.watchHands(canvas, onSelectTile)
     canvas.addEventListener('webglcontextrestored', () => this.lightRoom())
-    this.observer = new ResizeObserver(() => this.resize())
+    this.observer = new ResizeObserver((changes) =>
+      changes.some(({ target }) => target === host) ? this.resize() : this.makeRoom(),
+    )
 
     this.setLight('day')
     // Left to the first drawing, the shaders would be compiled one after another while the page stands still.
@@ -183,7 +204,7 @@ export class Stage {
     const others = scene.children.filter((child) => child !== this.sun && child.visible)
     for (const child of others) child.visible = false
     const lawn = new Kit()
-    lawn.box(this.paints.clay, [16, 0.1, 16], [0, -0.1, 0], { color: '#8fae6a', soft: 0 })
+    lawn.box(this.paints.clay, [28, 0.1, 28], [0, -0.1, 0], { color: '#8fae6a', soft: 0 })
     const studio = lawn.build()
     scene.add(studio)
     Object.assign(scene.fog!, { near: 100, far: 200 })
@@ -209,6 +230,7 @@ export class Stage {
 
   sync(state: GameState): void {
     this.seat = state.currentPlayerIndex
+    this.isOnSpot = state.phase === 'MOVING' || ['BUY', 'UPGRADE', 'BUYOUT'].includes(state.choice ?? '')
     this.pieces.sync(state)
     this.redraw()
   }
@@ -222,15 +244,21 @@ export class Stage {
   look(view: View): void {
     const isFirst = this.view === null
     this.view = view
-    this.isUntouched = true
-    const to = this.poseFor(view)
-    if (isFirst || matchMedia('(prefers-reduced-motion: reduce)').matches) this.take(to)
-    else this.flight = { from: this.currentPose(), to, startsAt: performance.now() }
-    this.controls.enabled = !this.flight
+    this.mode = 'HOME'
+    if (isFirst) this.focus.copy(this.whereToLook())
+    if (isFirst || isCalm()) this.take(this.poseFor(view))
+    else this.flyTo(view)
     if (!isFirst) return
     this.host.append(this.renderer.domElement)
     this.observer.observe(this.host)
+    this.observer.observe(this.clearing)
     this.renderer.setAnimationLoop(() => this.frame())
+  }
+
+  /** Whether the camera leaves the whole board by itself to go along with whoever is walking. */
+  setAutoCamera(isOn: boolean): void {
+    this.hasAutoCamera = isOn
+    if (!isOn && this.mode === 'CHASE') this.homeAt = 0
   }
 
   setLight(light: Light): void {
@@ -266,17 +294,13 @@ export class Stage {
 
   /** Hands back everything that was taken from the graphics card. */
   dispose(): void {
-    this.renderer.setAnimationLoop(null)
     this.observer.disconnect()
     this.controls.dispose()
-    this.scene.traverse(release)
+    release(this.scene)
     Object.values(this.paints).forEach(releasePaint)
     this.sun.dispose()
     this.room?.dispose()
-    this.renderer.dispose()
-    // A browser allows a few contexts only, and would keep this one until its next clean-up.
-    this.renderer.forceContextLoss()
-    this.renderer.domElement.remove()
+    closeRenderer(this.renderer)
   }
 
   // ---------- The loop ----------
@@ -289,13 +313,15 @@ export class Stage {
     // Including the frame in which something has come to rest.
     if (isMoving || this.wasMoving) this.redraw()
     this.wasMoving = isMoving
+    this.focus.lerp(this.whereToLook(), 1 - Math.exp(-3.2 * seconds))
+    this.steer(now)
     if (this.flight) this.fly(this.flight, now)
     else {
-      if (this.view === 'close' && this.isUntouched) this.follow(seconds)
+      if (this.mode === 'CHASE' || (this.view === 'close' && this.isUntouched)) this.follow()
       this.controls.update()
     }
 
-    const isDrifting = this.scenery?.root.visible === true && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    const isDrifting = this.scenery?.root.visible === true && !isCalm()
     if (!this.isDirty && !(isDrifting && now - this.drawnAt >= DRIFT_FRAME_MS)) return
     if (isDrifting) {
       for (const part of [this.river, this.scenery!]) part.drift(now / 1000)
@@ -325,15 +351,10 @@ export class Stage {
     this.isDirty = this.hasOldShadows = true
   }
 
-  /** Soft light from all sides. It only exists on the graphics card, so it has to be made again when that forgets. */
   private lightRoom(): void {
-    const generator = new PMREMGenerator(this.renderer)
-    const room = new RoomEnvironment()
     this.room?.dispose()
-    this.room = generator.fromScene(room, 0.04)
+    this.room = makeRoomLight(this.renderer)
     this.scene.environment = this.room.texture
-    room.dispose()
-    generator.dispose()
     this.redraw()
   }
 
@@ -341,16 +362,24 @@ export class Stage {
     const { clientWidth: width, clientHeight: height } = this.host
     if (!width || !height) return
     this.renderer.setSize(width, height)
-    if (this.view && this.isUntouched) this.take(this.poseFor(this.view))
+    if (this.view && this.isUntouched) this.take(this.poseFor(this.mode === 'CHASE' ? 'chase' : this.view))
     else this.applyLens()
     // Resizing wipes the canvas, so waiting for the next frame would flash.
     this.redraw()
     this.draw(performance.now())
   }
 
+  /** A panel has opened or closed, so another part of the screen is left for the board. */
+  private makeRoom(): void {
+    if (!this.view || !this.isUntouched) return
+    const view = this.mode === 'CHASE' ? 'chase' : this.view
+    if (isCalm()) this.take(this.poseFor(view))
+    else this.flyTo(view)
+  }
+
   // ---------- Camera ----------
 
-  private poseFor(view: View): Pose {
+  private poseFor(view: View | 'chase'): Pose {
     const { theta, phi, fov } = VIEWS[view]
     const { clientWidth: width, clientHeight: height } = this.host
     const [outer, inner] = [this.host.getBoundingClientRect(), this.clearing.getBoundingClientRect()]
@@ -360,14 +389,41 @@ export class Stage {
       bottom: outer.bottom - inner.bottom,
       left: inner.left - outer.left,
     }
-    const points = view === 'close' ? PART : WHOLE
-    const framing = frameBoard(new PerspectiveCamera(fov), { theta, phi }, points, { width, height }, insets)
-    return { theta, phi, fov, ...framing, target: view === 'close' ? this.whereToLook() : new Vector3() }
+    const framing = frameBoard(new PerspectiveCamera(fov), { theta, phi }, FRAMED[view], { width, height }, insets)
+    // Near by, the figure goes on while the camera is still on its way to it.
+    return { theta, phi, fov, ...framing, target: FRAMED[view] === WHOLE ? new Vector3() : this.focus }
   }
 
   /** The figure whose turn it is, or as close to it as leaves some of the world in the picture. */
   private whereToLook(): Vector3 {
-    return this.pieces.whereIs(this.seat).setY(0).clampLength(0, 5.4)
+    return this.pieces.whereIs(this.mode === 'CHASE' ? this.walker : this.seat).setY(0).clampLength(0, 5.4)
+  }
+
+  /** Decides where the camera goes by itself. */
+  private steer(now: number): void {
+    const departure = this.pieces.departureOf(this.mode === 'CHASE' ? this.walker : this.seat)
+    const isWalking = departure <= now
+    const isStarting = isWalking && !this.wasWalking
+    this.wasWalking = isWalking
+    if (isStarting && this.hasAutoCamera && this.view === 'diamond' && !this.isHeld && !isCalm()) {
+      this.walker = this.mode === 'CHASE' ? this.walker : this.seat
+      this.mode = 'CHASE'
+      this.homeAt = Infinity
+      return this.flyTo('chase')
+    }
+    if (this.mode === 'CHASE' && !this.isOnSpot && departure === Infinity) {
+      this.homeAt = Math.min(this.homeAt, now + LINGER_MS)
+    }
+    if (this.mode !== 'HOME' && now >= this.homeAt) this.look(this.view!)
+  }
+
+  private flyTo(view: View | 'chase'): void {
+    // What is left of the viewer's last push would otherwise go on after the landing.
+    this.controls.enableDamping = false
+    this.controls.update()
+    this.controls.enableDamping = true
+    this.isUntouched = true
+    this.flight = { from: this.currentPose(), to: this.poseFor(view), startsAt: performance.now() }
   }
 
   private currentPose(): Pose {
@@ -378,7 +434,7 @@ export class Stage {
 
   private take({ theta, phi, distance, fov, target, shift }: Pose): void {
     this.flight = null
-    this.controls.enabled = true
+    this.isUntouched = true
     this.place(theta, phi, distance, target)
     this.shift = shift
     this.camera.fov = fov
@@ -411,27 +467,59 @@ export class Stage {
   }
 
   /** Keeps up with whoever is walking. */
-  private follow(seconds: number): void {
+  private follow(): void {
     const { target } = this.controls
-    const step = this.whereToLook().sub(target)
-    if (step.length() < 0.01) return
-    step.multiplyScalar(1 - Math.exp(-3.2 * seconds))
+    const step = this.focus.clone().sub(target)
+    if (step.length() < 0.001) return
     target.add(step)
     this.camera.position.add(step)
   }
 
-  // ---------- Clicks ----------
+  // ---------- Hands ----------
 
-  private watchClicks(canvas: HTMLElement, onSelectTile: (tile: number | null) => void): void {
-    let from: { x: number; y: number } | null = null
-    canvas.addEventListener('pointerdown', ({ isPrimary, button, x, y }) => {
+  /** The viewer turns, moves or zooms the board. */
+  private takeOver(): void {
+    if (this.flight || this.mode === 'CHASE') this.mode = 'LOOSE'
+    this.flight = null
+    this.isUntouched = false
+    this.isHeld = true
+    this.homeAt = Infinity
+  }
+
+  private letGo(): void {
+    this.isHeld = false
+    if (this.mode === 'LOOSE') this.homeAt = performance.now() + RETURN_MS
+  }
+
+  /** Tells clicks from gestures: OrbitControls takes hold of the camera for both. */
+  private watchHands(canvas: HTMLElement, onSelectTile: (tile: number | null) => void): void {
+    const fingers = new Set<number>()
+    let from = { x: 0, y: 0 }
+    let mayBeClick = false
+    canvas.addEventListener('pointerdown', ({ pointerId, isPrimary, button, x, y }) => {
+      fingers.add(pointerId)
+      from = { x, y }
+      mayBeClick = isPrimary && button === 0
       // A second finger means zooming, not choosing.
-      from = isPrimary && button === 0 ? { x, y } : null
+      if (!isPrimary) this.takeOver()
     })
-    canvas.addEventListener('pointerup', ({ x, y }) => {
-      if (from && Math.hypot(x - from.x, y - from.y) < 7) onSelectTile(this.tileUnder(x, y))
-      from = null
+    canvas.addEventListener('pointermove', ({ pointerId, x, y }) => {
+      if (this.isHeld || !fingers.has(pointerId) || Math.hypot(x - from.x, y - from.y) < 7) return
+      mayBeClick = false
+      this.takeOver()
     })
+    const lift = ({ pointerId, type, x, y }: PointerEvent) => {
+      fingers.delete(pointerId)
+      if (mayBeClick && type === 'pointerup') onSelectTile(this.tileUnder(x, y))
+      mayBeClick = false
+      if (this.isHeld && fingers.size === 0) this.letGo()
+    }
+    canvas.addEventListener('pointerup', lift)
+    canvas.addEventListener('pointercancel', lift)
+    canvas.addEventListener('wheel', () => {
+      this.takeOver()
+      if (fingers.size === 0) this.letGo()
+    }, { passive: true })
   }
 
   /** What stands on a tile counts as the tile. */
@@ -450,15 +538,4 @@ export class Stage {
     const point = raycaster.ray.intersectPlane(new Plane(UP), new Vector3())
     return point && tileAt(this.board.worldToLocal(point))
   }
-}
-
-function releasePaint(material: Material): void {
-  for (const value of Object.values(material)) if (value instanceof Texture) value.dispose()
-  material.dispose()
-}
-
-function release(object: Object3D): void {
-  if (!(object instanceof Mesh)) return
-  object.geometry.dispose()
-  releasePaint(object.material)
 }

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Room for two columns: a large screen, or a phone held sideways. */
+@custom-variant wide (@media (width >= 64rem) or ((width >= 40rem) and (orientation: landscape)));
+
 @theme {
   --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
 
@@ -30,6 +33,110 @@
       opacity: 0;
       scale: 1.08;
       translate: 0 -14px;
+    }
+  }
+
+  /* An event card is held up with its back to the viewer, then turned over. */
+  --animate-turn-over: turn-over 760ms cubic-bezier(0.35, 0.9, 0.35, 1) both;
+  @keyframes turn-over {
+    from {
+      transform: translateY(40px) scale(0.72);
+    }
+    38% {
+      transform: none;
+    }
+    to {
+      transform: rotateY(180deg);
+    }
+  }
+
+  /* A banner that is pulled across the table. */
+  --animate-pull-by: pull-by 1200ms both;
+  @keyframes pull-by {
+    from {
+      opacity: 0;
+      translate: -40% 0;
+      animation-timing-function: ease-out;
+    }
+    22% {
+      opacity: 1;
+      translate: -1% 0;
+      animation-timing-function: linear;
+    }
+    78% {
+      opacity: 1;
+      translate: 1% 0;
+      animation-timing-function: ease-in;
+    }
+    to {
+      opacity: 0;
+      translate: 40% 0;
+    }
+  }
+
+  /* Money on its way in or out, next to the card of its owner. */
+  --animate-float-off: float-off 1600ms ease-out both;
+  @keyframes float-off {
+    from {
+      opacity: 0;
+      translate: 0 12px;
+    }
+    14% {
+      opacity: 1;
+      translate: 0 0;
+    }
+    72% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      translate: 0 -22px;
+    }
+  }
+
+  /* The same messages for whoever wants things to stand still. */
+  --animate-show-by: show-by 1500ms both;
+  @keyframes show-by {
+    from,
+    to {
+      opacity: 0;
+    }
+    10%,
+    90% {
+      opacity: 1;
+    }
+  }
+
+  /* One half of the curtain is pulled together towards its side. */
+  --animate-gather: gather 600ms cubic-bezier(0.5, 0, 0.3, 1) both;
+  @keyframes gather {
+    to {
+      scale: 0.03 1;
+    }
+  }
+  --animate-fade-out: fade-out 200ms both;
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  --animate-unroll: unroll 380ms ease-out both;
+  @keyframes unroll {
+    from {
+      clip-path: inset(0 50%);
+    }
+    to {
+      clip-path: inset(0 0);
+    }
+  }
+
+  /* The latest line of news pushes up from below. */
+  --animate-roll-in: roll-in 220ms ease-out;
+  @keyframes roll-in {
+    from {
+      opacity: 0;
+      translate: 0 60%;
     }
   }
 }
@@ -78,6 +185,14 @@
   outline-offset: -9px;
   background: var(--color-paper);
   box-shadow: var(--shadow-card);
+}
+
+/* Heavy red cloth in folds, with a brass braid along the hem, as on the stage of a water puppet theatre. */
+@utility curtain {
+  background:
+    repeating-linear-gradient(90deg, #6d3f14 0 3px, var(--color-brass) 3px 9px) bottom / 100% 16px no-repeat,
+    linear-gradient(var(--color-brass), var(--color-brass)) 0 calc(100% - 20px) / 100% 6px no-repeat,
+    repeating-linear-gradient(90deg, #7d2115 0, #a8321f 22px, #b63c27 34px, #8f2919 52px, #7d2115 64px);
 }
 
 /* Enamelled house number plate, as on any Vietnamese street. */

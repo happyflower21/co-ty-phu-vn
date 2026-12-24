@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { act, draw, edit, landOn, newGame, own, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
 import { BOARD, OWNABLE_TILES } from '../../engine/boardData'
 import { activePlayerId } from '../../engine/reducer'
-import type { GameAction, GameState } from '../../engine/types'
-import { decisionFor, lastCardText, newMonopolies, offersFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
+import type { EndReason, GameAction, GameState } from '../../engine/types'
+import { decisionFor, doingOf, needsPanel, offersFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
 
 function allOffers(s: GameState, id: string) {
   const decision = decisionFor(s, id)
@@ -24,7 +24,7 @@ describe('a whole game with nothing but the panels', () => {
       seen.add(s.phase)
       const said = s.players.flatMap(({ id }) => [
         situation(s, id),
-        lastCardText(s, id) ?? '-',
+        doingOf(s) ?? '-',
         ...labels(allOffers(s, id)),
         ...(step % 50 ? [] : BOARD.map((_, tile) => tileFacts(s, id, tile))),
       ])
@@ -80,6 +80,20 @@ describe('what the panel offers', () => {
     expect([situation(s, 'b'), decisionFor(s, 'b')]).toEqual(['A đang tính xem có nâng cấp Hải Phòng không.', null])
   })
 
+  it('asks whether to take a street over, and says who has it', () => {
+    const s = landOn(own(newGame(), 'b', [13], { level: 2 }), 13)
+    expect(situation(s, 'a')).toBe('Bạn có mua lại Hội An của B với giá 510k không?')
+    expect(decisionFor(s, 'a')).toMatchObject({
+      kind: 'BUYOUT',
+      tile: 13,
+      cash: 1750,
+      owner: 'B',
+      options: [{ level: 2, price: 510, surcharge: 0, rent: '250k', move: { type: 'BUYOUT_PROPERTY' }, isAffordable: true }],
+      skip: { move: { type: 'DECLINE_BUYOUT' }, label: 'Bỏ qua' },
+    })
+    expect([situation(s, 'b'), decisionFor(s, 'b')]).toEqual(['A đang tính xem có mua lại Hội An của bạn không.', null])
+  })
+
   it('raises bids in small steps and says what they add up to', () => {
     const s = act(act(landOn(newGame(), 9), { type: 'DECLINE_BUY', playerId: 'a' }), { type: 'PLACE_BID', playerId: 'b', amount: 1850 })
     expect(offersFor(s, 'a').map(({ label, detail }) => [label, detail])).toEqual([
@@ -119,12 +133,43 @@ describe('what the panel offers', () => {
   it('lets a card be played on the right tiles only', () => {
     const s = own(own(newGame(), 'a', [9]), 'b', [11])
     const festival = draw(s, 'CHANCE', ({ kind }) => kind === 'FESTIVAL')
-    expect(lastCardText(festival, 'a')).toMatch(/^Bạn rút thẻ Cơ Hội: “Lễ Hội!/)
     expect(labels(tileOffers(festival, 'a', 9))).toContain('Mở lễ hội ở đây')
     expect(labels(tileOffers(festival, 'a', 11))).not.toContain('Mở lễ hội ở đây')
     const blackout = draw(s, 'CHANCE', ({ kind }) => kind === 'BLACKOUT')
     expect(labels(tileOffers(blackout, 'a', 11))).toContain('Cúp điện ô này')
     expect(labels(tileOffers(blackout, 'a', 9))).not.toContain('Cúp điện ô này')
+  })
+})
+
+describe('who has to look at the bottom of the screen', () => {
+  const base = newGame()
+  const with_ = (change: (d: GameState) => void) => edit(base, change)
+  it.each<[string, GameState, string[]]>([
+    ['nobody for a roll', base, []],
+    ['nobody for a purchase, which has a panel of its own', landOn(base, 9), []],
+    ['everybody at an auction', act(landOn(base, 9), { type: 'DECLINE_BUY', playerId: 'a' }), ['a', 'b', 'c', 'd']],
+    ['who has to choose a tile', draw(own(base, 'a', [9]), 'CHANCE', ({ kind }) => kind === 'FESTIVAL'), ['a']],
+    ['who is in debt', landOn(setPlayer(own(base, 'b', [39]), 'a', { cash: 10 }), 39), ['a']],
+    [
+      'both sides of a trade',
+      with_((d) => {
+        const nothing = { cash: 0, tiles: [], jailCards: 0 }
+        d.trade = { id: 't', fromId: 'a', toId: 'c', give: nothing, receive: nothing }
+      }),
+      ['a', 'c'],
+    ],
+  ])('%s', (_, s, expected) => {
+    expect(s.players.map(({ id }) => id).filter((id) => needsPanel(s, id))).toEqual(expected)
+  })
+})
+
+describe('the end', () => {
+  it.each<[EndReason, winnerId: string, expected: string]>([
+    ['TRIPLE_MONOPOLY', 'a', 'Bạn thắng cuộc vì gom trọn 3 nhóm màu!'],
+    ['BANKRUPTCY', 'b', 'B thắng cuộc, mọi đối thủ đã phá sản!'],
+    ['TIME_UP', 'b', 'Hết giờ! B giàu nhất bàn nên thắng cuộc.'],
+  ])('says who has won by %s', (endReason, winnerId, expected) => {
+    expect(situation(edit(newGame(), (d) => void Object.assign(d, { phase: 'GAME_OVER', endReason, winnerId })), 'a')).toBe(expected)
   })
 })
 
@@ -154,14 +199,6 @@ describe('what a tile says', () => {
     expect(rows(own(s, 'b', [5, 15]), 25)).toEqual(['Có 1 ga 50k', 'Có 2 ga 100k', 'Có 3 ga 200k', 'Có 4 ga 400k'])
     expect(rows(own(s, 'b', [5, 15]), 5)[1]).toBe('Có 2 ga 100k <')
     expect(rows(own(s, 'b', [12]), 12)).toEqual(['Có 1 công ty 15k × số nút <', 'Có 2 công ty 35k × số nút'])
-  })
-
-  it('announces a monopoly once, and again when it changes hands', () => {
-    const almost = own(newGame(), 'b', [6, 8])
-    expect(newMonopolies(newGame(), almost)).toEqual([])
-    expect(newMonopolies(almost, s)).toEqual([{ ownerId: 'b', group: 'LIGHT_BLUE' }])
-    expect(newMonopolies(s, edit(s, (d) => void (d.properties[9].mortgaged = true)))).toEqual([])
-    expect(newMonopolies(s, own(s, 'a', [6, 8, 9]))).toEqual([{ ownerId: 'a', group: 'LIGHT_BLUE' }])
   })
 
   it('has something to say about all forty', () => {

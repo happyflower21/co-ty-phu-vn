@@ -1,7 +1,7 @@
 import { BOARD, deedAt, OWNABLE_TILES, setOf, STATION_RENTS, UTILITY_RENTS } from '../engine/boardData'
-import { cardById } from '../engine/cardsData'
 import {
   activePlayerId,
+  buyoutPrice,
   getActionError,
   getRent,
   houseRefund,
@@ -12,7 +12,7 @@ import {
   purchasePrice,
   unmortgageCost,
 } from '../engine/reducer'
-import type { ColorGroup, GameAction, GameState, Level, TradeSide } from '../engine/types'
+import type { EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
 import type { Move } from '../network/protocol'
 import { money } from '../scene/print'
 
@@ -30,10 +30,10 @@ export interface Offer {
   isMain?: boolean
 }
 
-const nameFor = (state: GameState, myId: string, id: string | null): string =>
+export const nameFor = (state: GameState, myId: string, id: string | null): string =>
   id === myId ? 'bạn' : (state.players.find((p) => p.id === id)?.name ?? 'ngân hàng')
 
-const upperFirst = (text: string): string => text[0].toUpperCase() + text.slice(1)
+export const upperFirst = (text: string): string => text[0].toUpperCase() + text.slice(1)
 
 const describeSide = ({ cash, tiles, jailCards }: TradeSide): string =>
   [cash && money(cash), ...tiles.map((i) => BOARD[i].name), jailCards && `${jailCards} thẻ Miễn Tù`]
@@ -61,7 +61,7 @@ export function offersFor(state: GameState, myId: string): Offer[] {
       return { move: { type: 'PLACE_BID' as const, amount }, label: `+${money(more)}`, detail: `Trả ${money(amount)}` }
     }),
     { move: { type: 'PASS_BID' }, label: 'Bỏ' },
-    { move: { type: 'ROLL_DICE' }, label: 'Tung Xúc Xắc', isMain: true },
+    { move: { type: 'ROLL_DICE' }, label: 'Đổ xúc xắc', isMain: true },
     { move: { type: 'PAY_JAIL_FINE' }, label: `Nộp ${money(JAIL_FINE)} ra tù` },
     { move: { type: 'USE_JAIL_CARD' }, label: 'Dùng thẻ Miễn Tù' },
     { move: { type: 'DECLARE_BANKRUPTCY' }, label: 'Tuyên bố phá sản' },
@@ -70,9 +70,11 @@ export function offersFor(state: GameState, myId: string): Offer[] {
 }
 
 export interface Decision {
-  kind: 'BUY' | 'UPGRADE'
+  kind: 'BUY' | 'UPGRADE' | 'BUYOUT'
   tile: number
   cash: number
+  /** Who sells, unless it is the bank. */
+  owner: string | null
   /** One per level that can be had right away, cheapest first. */
   options: {
     level: Level
@@ -90,7 +92,8 @@ export interface Decision {
 /** What this player has to decide about the tile they have landed on, or null. */
 export function decisionFor(state: GameState, myId: string): Decision | null {
   const { phase, choice, properties } = state
-  if (phase !== 'ACTION' || (choice !== 'BUY' && choice !== 'UPGRADE') || activePlayerId(state) !== myId) return null
+  if (phase !== 'ACTION' || activePlayerId(state) !== myId) return null
+  if (choice !== 'BUY' && choice !== 'UPGRADE' && choice !== 'BUYOUT') return null
   const { position: tile, cash } = state.players.find((p) => p.id === myId)!
   const option = (level: Level, price: number, surcharge: number, move: Move): Decision['options'][number] => {
     const mine = { ...properties, [tile]: { ...properties[tile], ownerId: myId, level } }
@@ -100,7 +103,13 @@ export function decisionFor(state: GameState, myId: string): Decision | null {
   if (choice === 'UPGRADE') {
     const next = (properties[tile].level + 1) as Level
     const options = [option(next, nextLevelCost(state, tile), 0, { type: 'BUILD_HOUSE', tile })]
-    return { kind: choice, tile, cash, options, skip: { move: { type: 'SKIP_UPGRADE' }, label: 'Bỏ qua' } }
+    return { kind: choice, tile, cash, owner: null, options, skip: { move: { type: 'SKIP_UPGRADE' }, label: 'Bỏ qua' } }
+  }
+  if (choice === 'BUYOUT') {
+    const { ownerId, level } = properties[tile]
+    const options = [option(level, buyoutPrice(state, tile), 0, { type: 'BUYOUT_PROPERTY' })]
+    const skip = { move: { type: 'DECLINE_BUYOUT' as const }, label: 'Bỏ qua' }
+    return { kind: choice, tile, cash, owner: nameFor(state, myId, ownerId), options, skip }
   }
   const deed = deedAt(tile)
   const costs = deed.kind === 'STREET' ? deed.buildCosts : []
@@ -109,7 +118,7 @@ export function decisionFor(state: GameState, myId: string): Decision | null {
     const later = costs.slice(0, level).reduce((sum, cost) => sum + cost, deed.price)
     return option(level, price, price - later, { type: 'BUY_PROPERTY', level })
   })
-  return { kind: choice, tile, cash, options, skip: { move: { type: 'DECLINE_BUY' }, label: 'Đấu giá' } }
+  return { kind: choice, tile, cash, owner: null, options, skip: { move: { type: 'DECLINE_BUY' }, label: 'Đấu giá' } }
 }
 
 /** What this player may do with one tile. */
@@ -127,9 +136,47 @@ export function tileOffers(state: GameState, myId: string, tile: number): Offer[
   ])
 }
 
+/** What the player on turn is up to, to be read after their name. Null when there is nothing to wait for. */
+export function doingOf(state: GameState): string | null {
+  const actor = state.players.find((p) => p.id === activePlayerId(state))!
+  switch (state.phase) {
+    case 'ROLL':
+      return actor.inJail ? 'đang đổ xúc xắc ra tù' : 'đang đổ xúc xắc'
+    case 'ACTION':
+      return {
+        BUY: 'đang mua đất',
+        UPGRADE: 'đang nâng cấp nhà',
+        BUYOUT: 'đang tính mua lại đất',
+        FESTIVAL: 'đang chọn chỗ mở lễ hội',
+        BLACKOUT: 'đang chọn ô để cúp điện',
+      }[state.choice!]
+    case 'DEBT_RESOLUTION':
+      return 'đang xoay tiền trả nợ'
+    case 'END_TURN':
+      // A bot is done in a moment, too short to read about it.
+      return actor.bot ? null : 'đang xem lại nhà đất'
+    default:
+      return null
+  }
+}
+
+/** Whether this player needs more than a button in the middle: for bids, offers, debts, and to choose a tile. */
+export function needsPanel(state: GameState, myId: string): boolean {
+  const { phase, trade, choice } = state
+  if (trade) return trade.fromId === myId || trade.toId === myId
+  const isMine = activePlayerId(state) === myId
+  return phase === 'AUCTION' || (isMine && (phase === 'DEBT_RESOLUTION' || choice === 'FESTIVAL' || choice === 'BLACKOUT'))
+}
+
+const VICTORIES: Record<EndReason, (winner: string) => string> = {
+  TRIPLE_MONOPOLY: (winner) => `${winner} thắng cuộc vì gom trọn 3 nhóm màu!`,
+  BANKRUPTCY: (winner) => `${winner} thắng cuộc, mọi đối thủ đã phá sản!`,
+  TIME_UP: (winner) => `Hết giờ! ${winner} giàu nhất bàn nên thắng cuộc.`,
+}
+
 /** What the table is waiting for, in one or two sentences. */
 export function situation(state: GameState, myId: string): string {
-  const { phase, auction, trade, debts, choice, doublesCount, winnerId } = state
+  const { phase, auction, trade, debts, choice, doublesCount, winnerId, endReason } = state
   const name = (id: string | null) => nameFor(state, myId, id)
   const actor = state.players.find((p) => p.id === activePlayerId(state))!
   const isMe = actor.id === myId
@@ -148,13 +195,13 @@ export function situation(state: GameState, myId: string): string {
     case 'LOBBY':
       return ''
     case 'ROLL':
-      if (!isMe) return actor.inJail ? `${who} đang ngồi tù, chờ tung xúc xắc.` : `Đợi ${who} tung xúc xắc.`
+      if (!isMe) return actor.inJail ? `${who} đang ngồi tù, chờ đổ xúc xắc.` : `Đợi ${who} đổ xúc xắc.`
       if (actor.inJail) {
         return actor.jailTurns === 2
           ? `Bạn đang ngồi tù. Lần này không đổ được đôi thì phải nộp ${money(JAIL_FINE)}.`
           : 'Bạn đang ngồi tù. Đổ được đôi thì ra, không thì đợi lượt sau.'
       }
-      return doublesCount > 0 ? 'Bạn vừa đổ đôi nên được tung thêm lần nữa.' : 'Tới lượt bạn tung xúc xắc.'
+      return doublesCount > 0 ? 'Bạn vừa đổ đôi nên được đổ thêm lần nữa.' : 'Tới lượt bạn đổ xúc xắc.'
     case 'MOVING':
       return `${upperFirst(who)} đang đi.`
     case 'ACTION': {
@@ -170,6 +217,12 @@ export function situation(state: GameState, myId: string): string {
       }
       if (choice === 'UPGRADE') {
         return isMe ? `Bạn có nâng cấp ${place} không?` : `${who} đang tính xem có nâng cấp ${place} không.`
+      }
+      if (choice === 'BUYOUT') {
+        const owner = name(state.properties[actor.position].ownerId)
+        return isMe
+          ? `Bạn có mua lại ${place} của ${owner} với giá ${money(buyoutPrice(state, actor.position))} không?`
+          : `${who} đang tính xem có mua lại ${place} của ${owner} không.`
       }
       if (!isMe) return `${who} đang tính xem có mua ${place} không.`
       const { price } = deedAt(actor.position)
@@ -198,16 +251,8 @@ export function situation(state: GameState, myId: string): string {
         ? 'Chọn đất của bạn để xây nhà hoặc thế chấp.'
         : 'Bạn đi xong rồi.'
     case 'GAME_OVER':
-      return `${upperFirst(name(winnerId))} thắng cuộc!`
+      return VICTORIES[endReason!](upperFirst(name(winnerId)))
   }
-}
-
-/** The card on the table, or null as soon as something else matters more. The next roll clears it. */
-export function lastCardText(state: GameState, myId: string): string | null {
-  if (!state.lastCard || state.phase === 'AUCTION' || state.phase === 'GAME_OVER') return null
-  const { playerId, cardId } = state.lastCard
-  const { deck, text } = cardById(cardId)
-  return `${upperFirst(nameFor(state, myId, playerId))} rút thẻ ${deck === 'CHANCE' ? 'Cơ Hội' : 'Khí Vận'}: “${text}”`
 }
 
 /** What a player wants to know about a tile before stepping on it. */
@@ -264,14 +309,4 @@ export function rentRows(state: GameState, index: number): { label: string; rent
   return deed.kind === 'STATION'
     ? STATION_RENTS.map((rent, i) => ({ label: `Có ${i + 1} ga`, rent: money(rent), isCurrent: owned === i + 1 }))
     : UTILITY_RENTS.map((rent, i) => ({ label: `Có ${i + 1} công ty`, rent: `${money(rent)} × số nút`, isCurrent: owned === i + 1 }))
-}
-
-/** Colors that have come into one hand between two states of a game. */
-export function newMonopolies(before: GameState, after: GameState): { ownerId: string; group: ColorGroup }[] {
-  return OWNABLE_TILES.flatMap((i) => {
-    const deed = deedAt(i)
-    const { ownerId } = after.properties[i]
-    if (deed.kind !== 'STREET' || setOf(i)[0] !== i || !isMonopoly(after, i)) return []
-    return isMonopoly(before, i) && before.properties[i].ownerId === ownerId ? [] : [{ ownerId: ownerId!, group: deed.group }]
-  })
 }
