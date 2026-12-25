@@ -19,13 +19,15 @@
 - **Camera bám quân:** Ở góc Kim Cương 3D, khi quân bắt đầu nhảy thì camera phóng gần và bám theo tới khi người đi xử lý xong ô vừa dừng, rồi lượn về toàn cảnh. Người xem tự xoay hay lăn chuột giữa chừng thì camera nhường, buông tay khoảng 1,2s mới lượn về. Có công tắc tắt/bật. Máy đặt "giảm chuyển động" thì camera đứng yên.
 - **4 sân đấu** (đổi mặt bàn và khung viền, chỉ hiện trên máy mình): Gỗ Sồi Cổ Điển (mặc định), Gạch Bông Sài Gòn, Gốm Lam Bát Tràng, Thổ Cẩm Tây Bắc.
 - **4 bộ xúc xắc** (của từng người, cả bàn đều thấy và nghe khi người đó tung):
-  - Các bậc hơn nhau ở chất liệu của chính viên xúc xắc, không ở độ bóng hay hiệu ứng xung quanh:
-  - `Ngà Cổ Điển`: ngà lì, vân chéo rất mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Tiếng gỗ.
-  - `Gốm Lam Bát Tràng`: men trắng rạn nhẹ, viền hoa văn lam. Tiếng gốm thanh.
-  - `Gỗ Trắc Sơn Mài`: gỗ nâu rõ thớ, phủ sơn bán lì, mỗi mặt khảm một sợi chỉ vàng. Tiếng gỗ trầm chắc.
-  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "Đặc biệt"): sơn son trầm nhiều lớp, viền đồng mảnh, chấm thếp vàng, mặt 1 là trống đồng. Tiếng trống đồng trầm, đổ đôi hoặc tổng từ 10 trở lên có thêm một nhịp trống hội.
-  - Chung cho mọi cú tung: bóng tiếp xúc đậm ngay dưới viên xúc xắc, camera rung rất nhẹ ở cú nảy đầu, không có hạt bay hay vòng sóng. Dừng hẳn thì tổng điểm trượt lên trong 0,16s, rõ nét ~1,1s rồi mờ đi trong 0,25s; camera đợi đọc xong mới bám quân. Đổ đôi có thêm tiếng chuông.
-  - Tổng điểm giống nhau trong trận và khi `Tung thử`: số mực nâu gạch chân → số lam giữa hai nét gạch đôi → số vàng kem khắc trên thẻ gỗ → số thếp vàng trên ấn đỏ son viền đồng. Chỉ khi hai viên giống nhau mới có thêm chữ `ĐỔ ĐÔI`.
+  - `Ngà Cổ Điển`: sứ ngà mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Vòng bụi gỗ mịn khi chạm, vệt sáng lướt nhanh qua cạnh khi dừng. Tiếng gỗ.
+  - `Gốm Lam Bát Tràng`: men rạn vẽ lam bằng tay. Mỗi mặt chừa một ô trắng góc lượn trên nền cô-ban còn vệt bút, cành lá và hoa trắng quấn liền qua cạnh, chấm là giọt mực lam, mặt 1 hoa sen. Gợn sóng lam ngọc lan dưới đáy, ánh men lướt qua mặt khi dừng. Tiếng gốm thanh.
+  - `Gỗ Trắc Sơn Mài`: gỗ trắc đánh bóng, chỉ đồng mảnh, góc bịt đồng, cạnh và chấm khảm xà cừ (ngả rất nhẹ giữa hồng và xanh nhạt theo góc nhìn), mặt 1 hoa mai. Vài đốm vàng khi chạm, tia sáng vàng ấm quét chéo thân và bụi vàng mịn nổi chậm quanh đĩa khi dừng. Tiếng gỗ trầm chắc.
+  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "★ Đặc biệt · Full hiệu ứng"): kim loại vàng vân vảy rồng, góc đỏ son, mặt 1 là trống đồng. Vệt kim sa đỏ vàng khi bay, vòng hoa văn trống đồng viền vàng khi chạm, hào quang vàng đỏ ấm quanh đĩa, mặt trống đồng (chim Lạc quanh mặt trời) xoay chậm dưới 2 viên, ánh kim chạy dọc cạnh khi dừng; đổ đôi (nên cả tổng 12) thì tia sáng và bụi vàng bùng lên gọn. Tiếng trống đồng trầm, đổ đôi hoặc tổng từ 10 trở lên có thêm một nhịp trống hội.
+  - Chung cho mọi cú tung, trong trận và khi `Tung thử` như nhau: bóng rộng và nhạt khi viên xúc xắc ở cao, gom lại và đậm dần khi rơi; vòng va chạm mảnh dưới đáy ở hai cú nảy đầu; bàn rung rất nhẹ ở cú nảy đầu. Đổ đôi thì có thêm vòng sóng đôi, tiếng chuông và bàn rung thêm 0,12s lúc dừng. Hạt bụi luôn tròn, mềm và mờ dần.
+  - Lúc xúc xắc đang lăn (3 bộ trên, bộ Ngà để trơn): hai góc đối nhau của mỗi viên quét ra hai nét cọ khô theo đúng vòng xoay, lăn chậm lại thì nhạt dần, kèm hạt văng theo chiều quay. Gốm: lam cô-ban và trắng men, giọt men rơi xuống. Gỗ: chỉ vàng và xà cừ mảnh. Rồng: vàng lá và đỏ son bản rộng.
+  - Lúc xúc xắc xoay chậm trên đĩa trong Tủ đồ (cũng 3 bộ đó): hai nét cọ cùng màu chạy quanh vành đĩa, ánh sáng lướt qua mỗi 4,2s và vài hạt bay lên. Trên bàn cờ thì xúc xắc đã dừng là yên, để không tốn pin và không rối mắt.
+  - Hai viên dừng hẳn thì tổng điểm bật lên ngay (0,85 → 1,05 → 1 trong 0,3s), rõ nét ~1,1s rồi mờ đi trong 0,25s; camera đợi đọc xong mới bám quân. Máy đặt "giảm chuyển động" thì chỉ có xúc xắc và tổng điểm.
+  - Huy hiệu tổng điểm đẹp dần theo bậc: đĩa giấy dó → đĩa sứ viền lam, họa tiết xoay chậm → bát giác sơn mài chỉ vàng, 4 đinh đồng → ấn trống đồng đỏ son viền đồng kép, tia mặt trời xoay chậm. Chỉ khi hai viên giống nhau mới có thẻ `ĐỔ ĐÔI`. Hai bậc trên có thêm vệt sáng lướt qua chữ số, thẻ `ĐIỂM CAO` khi từ 10 trở lên mà không phải đổ đôi, và đốm vàng bay ra mỗi khi có thẻ; riêng Rồng Vàng đổ 12 thì ghi `12 · CỰC PHẨM`.
 - **Bố cục 3 tầng của một ô đất,** để nhà không bao giờ che chữ:
   - Tầng ngoài (sát khung gỗ, khoảng 35% chiều sâu): công trình.
   - Tầng giữa: tên địa danh; quân cờ đứng lệch về phía trong.

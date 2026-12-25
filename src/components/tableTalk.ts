@@ -12,7 +12,7 @@ import {
   purchasePrice,
   unmortgageCost,
 } from '../engine/reducer'
-import type { BotPersonality, EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
+import type { BotPersonality, DiceSet, EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
 import type { Move } from '../network/protocol'
 import { money, type Picks } from '../scene/print'
 
@@ -20,6 +20,13 @@ import { money, type Picks } from '../scene/print'
 
 /** By level. */
 export const LEVEL_NAMES = ['Chỉ đất', 'Nhà nhỏ', 'Biệt thự', 'Khách sạn'] as const
+
+/** What hangs below the sum of the dice, if there is anything to cheer. Only the two finest sets cheer for a high one. */
+export function cheerOf(set: DiceSet, sum: number, isDouble: boolean): string | null {
+  if (set === 'DRAGON' && sum === 12) return '12 · CỰC PHẨM'
+  if (isDouble) return set === 'CREAM' || set === 'DRAGON' ? 'ĐỔ ĐÔI!' : 'ĐỔ ĐÔI'
+  return sum >= 10 && (set === 'WOOD' || set === 'DRAGON') ? 'ĐIỂM CAO' : null
+}
 
 /** How a bot plays: in a word for its card, and in a few for the lobby. */
 export const BOT_HABITS: Record<BotPersonality, { trait: string; habit: string }> = {

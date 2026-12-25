@@ -20,6 +20,8 @@ const SHOTS: Record<Exhibit['kind'], readonly [distance: number, aim: number, ph
   ARENA: [37, -0.6, 47],
 }
 const ENTRANCE_MS = 380
+/** How far dice that hit the turntable shake it. */
+const JOLT = 0.03
 
 /** One piece on a turntable, to look at from all sides before choosing it. */
 export class Showcase {
@@ -105,7 +107,7 @@ export class Showcase {
       figure.scale.setScalar(1.25)
       model.add(figure)
     } else if (exhibit.kind === 'DICE') {
-      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5 }, this.callouts)
+      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5, mat: 1.96, isLit: true }, this.callouts)
       model.add(cup.root)
       this.shown.dice = { cup, set: null }
     }
@@ -142,7 +144,7 @@ export class Showcase {
 
   private discard({ model, paints, dice }: NonNullable<Showcase['shown']>): void {
     release(model, Object.values(this.paints))
-    dice?.cup.hush()
+    dice?.cup.dispose()
     if (paints !== this.paints) Object.values(paints).forEach(releasePaint)
   }
 
@@ -154,6 +156,7 @@ export class Showcase {
     const swing = isCalm() ? 0.35 : Math.sin((now - since) / 1900 + 0.36) * 0.7
     const start = model.userData.yaw ??= model.rotation.y
     model.rotation.y = start + swing + this.turn
+    model.position.y = isCalm() ? 0 : JOLT * (dice?.cup.joltAt(now) ?? 0)
     model.scale.setScalar(MathUtils.lerp(0.86, 1, 1 - (1 - t) ** 3))
     const { clientWidth: width, clientHeight: height } = this.host
     this.callouts.place(this.camera, { width, height, top: 0 })

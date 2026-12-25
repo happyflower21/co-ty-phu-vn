@@ -72,40 +72,46 @@ interface DiceLook {
   name: string
   /** What sets it apart from the others in the wardrobe. */
   badge?: string
-  /** What it is made of, and what a throw of it sounds like. */
+  /** What it is made of, and what a throw of it stirs up and sounds like. */
   made: string
-  sound: string
+  effects: string
   face: string
   pip: string
   rim?: string
+}
+
+/** Drawn around 0 0 on a face from -50 to 50: the free panel of the ceramic ones, and a petal of the blossom in the wooden ones. */
+export const DICE_SHAPES = {
+  panel: 'M-25-37.4C-8-36.8 8-37.8 25-37.2C26-31.4 31.6-26 37.3-25C36.8-8 37.8 8 37.2 25C31.4 26 26 31.4 25 37.3C8 36.8-8 37.8-25 37.2C-26 31.6-31.6 26-37.3 25C-36.8 8-37.8-8-37.2-25C-31.4-26-26-31.4-25-37.4z',
+  petal: 'M0-4C-6-7-13.4-13-12-20.4C-11-26-4.4-28.4 0-24.6C4.4-28.4 11-26 12-20.4C13.4-13 6-7 0-4z',
 }
 
 /** The four sets of dice that players can choose from. */
 export const DICE_LOOKS: Record<DiceSet, DiceLook> = {
   CREAM: {
     name: 'Ngà Cổ Điển',
-    made: 'Ngà lì để mộc, vân mờ, chấm mực, mặt 1 đỏ viền hoa.',
-    sound: 'tiếng gỗ quen tai.',
-    ...{ face: '#f1e3c3', pip: '#2b1d14' },
+    made: 'Sứ ngà mờ, chấm mực, mặt 1 đỏ viền hoa.',
+    effects: 'vòng bụi mịn, vệt sáng lướt qua cạnh, tiếng gỗ quen tai.',
+    ...{ face: '#fbf1d9', pip: '#231812' },
   },
   CERAMIC: {
     name: 'Gốm Lam Bát Tràng',
-    made: 'Men trắng rạn nhẹ, viền và chấm vẽ lam cổ.',
-    sound: 'tiếng gốm trong.',
-    ...{ face: '#eef1ea', pip: '#1d4790' },
+    made: 'Men rạn vẽ lam bằng tay, cành lá quấn quanh cạnh, mặt 1 hoa sen.',
+    effects: 'nét bút lam cuốn theo vòng xoay, gợn sóng lam ngọc, ánh men lướt qua mặt, tiếng gốm trong.',
+    ...{ face: '#1e4480', pip: '#1d4790' },
   },
   WOOD: {
     name: 'Gỗ Trắc Sơn Mài',
-    made: 'Gỗ trắc rõ thớ, phủ sơn bán lì, khảm một sợi chỉ vàng, chấm xương.',
-    sound: 'tiếng gỗ trầm chắc.',
-    ...{ face: '#5b3019', pip: '#ecdcb4', rim: '#c79a4c' },
+    made: 'Gỗ trắc đánh bóng, chấm khảm xà cừ, góc bịt đồng, mặt 1 hoa mai.',
+    effects: 'sợi chỉ vàng và xà cừ cuốn theo vòng xoay, tia nắng quét chéo, bụi vàng nổi quanh đĩa, tiếng gỗ trầm chắc.',
+    ...{ face: '#5b1e12', pip: '#ece6d6', rim: '#c9973f' },
   },
   DRAGON: {
     name: '★ Rồng Vàng Hoàng Gia',
-    badge: 'Đặc biệt',
-    made: 'Sơn son trầm nhiều lớp, viền đồng mảnh, chấm thếp vàng, mặt 1 trống đồng.',
-    sound: 'tiếng kim loại ấm. Đổ đôi hoặc từ 10 điểm có trống hội.',
-    ...{ face: '#84190f', pip: '#d8a94e', rim: '#a97a3a' },
+    badge: '★ Đặc biệt · Full hiệu ứng',
+    made: 'Vàng đồng cổ vân vảy rồng, góc đỏ son, chấm hồng ngọc, mặt 1 trống đồng.',
+    effects: 'dải vàng son cuốn theo vòng xoay, hào quang vàng đỏ, sóng đồng, ánh kim chạy dọc cạnh, tiếng kim loại ấm. Đổ đôi bừng tia sáng và bụi vàng, từ 10 điểm có trống hội.',
+    ...{ face: '#cf9b3f', pip: '#c81f1a', rim: '#f7da8e' },
   },
 }
 

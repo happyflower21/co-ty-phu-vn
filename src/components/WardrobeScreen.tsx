@@ -61,7 +61,7 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
         id: dice,
         name: DICE_LOOKS[dice].name,
         badge: DICE_LOOKS[dice].badge,
-        about: [DICE_LOOKS[dice].made, `Khi tung: ${DICE_LOOKS[dice].sound}`],
+        about: [DICE_LOOKS[dice].made, `Khi tung: ${DICE_LOOKS[dice].effects}`],
         picture: pair(dice, 'w-9 sm:w-11'),
         onPick: () => game.updateProfile({ ...profile, dice }),
       })),

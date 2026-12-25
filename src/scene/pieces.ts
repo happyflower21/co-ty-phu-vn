@@ -121,7 +121,7 @@ export class Pieces {
     }
 
     // The dice are thrown by the viewer, so they live in the viewer's coordinates.
-    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1 }, this.callouts)
+    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1, mat: 2.08 }, this.callouts)
     this.cup.root.rotation.y = -BOARD_YAW
     const post = new Group().add(buildSalePost(paints), groundShadow(contact, 0.34))
     this.highlight = new SellPropertyHighlight(this.callouts, post)
