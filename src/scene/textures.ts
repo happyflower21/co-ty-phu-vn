@@ -692,41 +692,39 @@ export function paintedSea(units: number, pixelsPerUnit: number): Surface {
   return { map: picture(map), bumpMap: both, roughnessMap: both }
 }
 
-/** The face of the match clock, with a card for each digit. `write` changes what it says. */
-export function clockFace(): { map: Texture; write: (text: string, isUrgent: boolean) => void } {
-  const [width, height] = [800, 256]
+/** The slate of the match clock. `write` changes what it says. */
+export function clockFace(aspect: number): { map: Texture; write: (text: string, isEnding: boolean) => void } {
+  const [width, height] = [1024, Math.round(1024 / aspect)]
+  // Wiped many times, always from side to side.
+  const slate = canvas(width, height, (g) => {
+    g.fillStyle = '#2f3336'
+    g.fillRect(0, 0, width, height)
+    const random = randomFrom(83)
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = `rgb(${i % 3 ? '214 218 214' : '12 14 16'} / ${0.012 + random() * 0.03})`
+      g.fillRect(random() * width - 200, random() * height, 160 + random() * 500, 1 + random() * 5)
+    }
+  })
   const sheet = canvas(width, height, () => {})
   const map = picture(sheet)
-  const write = (text: string, isUrgent: boolean) => {
+  const write = (text: string, isEnding: boolean) => {
     const g = sheet.getContext('2d')!
-    g.fillStyle = '#3a2010'
-    g.fillRect(0, 0, width, height)
+    g.drawImage(slate, 0, 0)
     // Always at least two digits for the minutes; a very long game needs three.
     const signs = [...text.padStart(5, '0')]
-    const [gap, dots] = [12, 44]
-    const card = (width - 2 * 16 - dots - (signs.length - 1) * gap) / (signs.length - 1)
-    let x = 16
+    // Every digit has a place of its own, so that nothing shifts from second to second.
+    const widthOf = (sign: string) => (sign === ':' ? 0.36 : 0.68)
+    const total = signs.reduce((sum, sign) => sum + widthOf(sign), 0)
+    const size = Math.min((width - 90) / total, height * 0.98)
+    g.font = `800 ${size}px ${FONT}`
+    g.textAlign = 'center'
+    g.textBaseline = 'alphabetic'
+    g.fillStyle = isEnding ? '#f4743b' : '#f8eed6'
+    let x = (width - total * size) / 2
     for (const sign of signs) {
-      if (sign === ':') {
-        g.fillStyle = '#e6bd72'
-        for (const y of [92, 164]) {
-          g.beginPath()
-          g.arc(x + dots / 2, y, 13, 0, 7)
-          g.fill()
-        }
-        x += dots + gap
-        continue
-      }
-      roundRect(g, x, 16, card, height - 32, 18)
-      g.fillStyle = '#fffaf0'
-      g.fill()
-      // The lower half of a card catches a little less light than the upper one.
-      g.fillStyle = 'rgb(120 84 44 / 0.12)'
-      g.fillRect(x, height / 2, card, height / 2 - 16)
-      printText(g, sign, [x + card / 2, height / 2 + 10], [card, 400], { largest: 236, color: isUrgent ? '#c1261a' : '#1f130c' })
-      g.fillStyle = 'rgb(58 32 16 / 0.5)'
-      g.fillRect(x, height / 2 - 1.5, card, 3)
-      x += card + gap
+      const step = widthOf(sign) * size
+      g.fillText(sign, x + step / 2, height / 2 + size * 0.36)
+      x += step
     }
     map.needsUpdate = true
   }

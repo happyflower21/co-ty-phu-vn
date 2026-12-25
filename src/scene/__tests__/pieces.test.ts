@@ -6,8 +6,9 @@ import type { DiceSet, GameState } from '../../engine/types'
 import { nextAutoMove } from '../../network/autopilot'
 import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
 import { DICE_SETS } from '../../network/protocol'
-import { RAIL_Y } from '../boardBuilder'
-import { BANDS, BOARD_YAW, DIE_FACES, SEA_HALF, standingSpot, tileAt, walkOf } from '../layout'
+import { RAIL_Y, SEA_Y } from '../boardBuilder'
+import { BANDS, BOARD_YAW, CLOCK, DIE_FACES, onTile, SEA_HALF, spotOf, standingSpot, TILE_DEPTH, tileAt, walkOf } from '../layout'
+import { buildClock } from '../modelsBuilder'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
 import { VIEWS } from '../stage'
@@ -251,5 +252,30 @@ describe('buildings', () => {
     // Reading them from the board's left side, 14 is to the right of 13.
     expect([11, 13, 14].map(trimOf)).toEqual([0, 2, 1])
     expect([wait(pieces, 200), isFalling(pieces, 11), wait(pieces, 1000)]).toEqual([true, true, false])
+  })
+})
+
+describe('the clock of the match', () => {
+  it('stands before Đỗ Xe Miễn Phí without hiding a tile from the default view', () => {
+    const { root } = buildClock(paints)
+    root.position.set(CLOCK.x, SEA_Y, CLOCK.z)
+    root.updateMatrixWorld()
+    const { phi, theta } = VIEWS.diamond
+    const toBoard = (point: Vector3) => point.applyAxisAngle(new Vector3(0, 1, 0), -BOARD_YAW)
+    const inner = onTile(spotOf(20), 0, TILE_DEPTH * Math.SQRT1_2)
+    const base = toBoard(new Vector3(CLOCK.x, 0, CLOCK.z))
+    expect(Math.hypot(base.x - inner.x, base.z - inner.z)).toBeLessThan(2.7)
+    for (const distance of [29, 83]) {
+      const eye = new Vector3().setFromSphericalCoords(distance, phi, theta)
+      root.traverse((part) => {
+        if (!(part instanceof Mesh)) return
+        const { position } = part.geometry.attributes
+        for (let i = 0; i < position.count; i++) {
+          const point = new Vector3().fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld)
+          const covered = toBoard(point.sub(eye).multiplyScalar(eye.y / -point.y).add(eye))
+          expect(tileAt(covered), `from ${distance}`).toBeNull()
+        }
+      })
+    }
   })
 })

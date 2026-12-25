@@ -23,8 +23,8 @@ export function matchSeconds(startedAt: number, limitSec: number | null, now: nu
 export const clockText = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
-/** From here on, the clock of a game with a limit is red. */
-export const LAST_MINUTE = 60
+/** With less than this left, the clock of a game with a limit is red. */
+export const ENDING_SEC = 120
 
 const SPOTLIGHTS: readonly GameEvent['kind'][] = ['CARD', 'TAX', 'JAIL', 'JACKPOT', 'MONOPOLY']
 

@@ -20,10 +20,10 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { GameState } from '../engine/types'
-import { clockText, LAST_MINUTE, matchSeconds } from '../network/pace'
+import { clockText, ENDING_SEC, matchSeconds } from '../network/pace'
 import { buildBoard, FRAME_HALF, SEA_Y, TRAY_RADIUS } from './boardBuilder'
 import { Kit } from './kit'
-import { BOARD_YAW, frameBoard, tileAt, type Framing } from './layout'
+import { BOARD_YAW, CLOCK, frameBoard, tileAt, type Framing } from './layout'
 import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena } from './print'
@@ -168,9 +168,8 @@ export class Stage {
     this.board = buildBoard(this.paints, { pixelsPerTile })
     this.pieces = new Pieces(this.paints, state, pixelsPerTile)
     this.board.add(this.pieces.root)
-    // In the near corner of the sea, where there is nothing behind it but water.
     this.clock = buildClock(this.paints)
-    this.clock.root.position.set(0, SEA_Y, 4.62)
+    this.clock.root.position.set(CLOCK.x, SEA_Y, CLOCK.z)
     this.sky = new Mesh(
       new SphereGeometry(150, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       new MeshBasicMaterial({ side: BackSide, fog: false, toneMapped: false, depthWrite: false }),
@@ -374,7 +373,7 @@ export class Stage {
   private showTime(seconds: number): void {
     if (seconds === this.secondsShown) return
     this.secondsShown = seconds
-    this.clock.write(clockText(seconds), this.match.limitSec !== null && seconds <= LAST_MINUTE)
+    this.clock.write(clockText(seconds), this.match.limitSec !== null && seconds < ENDING_SEC)
     this.isDirty = true
   }
 

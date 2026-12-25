@@ -45,7 +45,7 @@
   - 4 trạng thái của ô đất đã có chủ: Cấp 0 hàng rào gỗ thấp + biển chủ đất → Cấp 1 nhà nhỏ mái ngói → Cấp 2 biệt thự 2 tầng có mái hiên → Cấp 3 khách sạn mái cong (riêng `Landmark 81` là tháp thu nhỏ).
   - 6 quân cờ miniature có đế tròn: Robot Nón Lá vỏ đồng, Xe Cub/Dream Đỏ, Bát Phở Gốm Sứ, Phin Cà Phê Sữa Đá, Rồng Con Đồng Cổ, Xích Lô Gỗ.
   - Ô `Thăm Tù / Trong Tù` có 2 vùng: người bị giam đứng trong khung song sắt, người ghé thăm đứng ở lối đi mép ngoài.
-  - Chính giữa bàn cờ: Sa bàn bản đồ Việt Nam nổi khối (đủ Hoàng Sa, Trường Sa), 2 chồng thẻ Cơ Hội / Khí Vận kiểu tem in truyền thống, Quỹ Đỗ Xe, chỗ tung 2 viên xúc xắc, và **đồng hồ trận đấu 3D** khung gỗ lật số ở góc biển gần người xem (đếm ngược; chế độ Sinh tồn thì đếm giờ đã chơi).
+  - Chính giữa bàn cờ: Sa bàn bản đồ Việt Nam nổi khối (đủ Hoàng Sa, Trường Sa), 2 chồng thẻ Cơ Hội / Khí Vận kiểu tem in truyền thống, Quỹ Đỗ Xe, chỗ tung 2 viên xúc xắc, và **đồng hồ trận đấu 3D**: bảng phiến xám khung gỗ óc chó viền đồng cổ trên 2 trụ chân, đứng trước ô Đỗ Xe Miễn Phí, nhìn thẳng về camera (đếm ngược, còn dưới 2 phút thì chuyển cam đỏ; chế độ Sinh tồn thì đếm giờ đã chơi).
 
 ## 3. Bản đồ 40 ô Việt Nam (Đơn vị: nghìn đồng — hiển thị 60k, 550k, 2M)
 - Tiền khởi điểm: 2M (`2000`), chủ phòng đổi được thành 3M hoặc 5M. Qua ô Xuất Phát: +300k (`300`).
@@ -122,7 +122,7 @@
 - **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s, rồi tiền và huy hiệu trên thẻ góc mới đổi. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.
 - **Người khác mua đất:** dải băng `Đã mua [Tên ô]` lướt qua ~1,2s.
 - **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
-- **Trên đỉnh:** đồng hồ trận và diễn biến mới nhất.
+- **Trên đỉnh:** diễn biến mới nhất; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
 - **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
   - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại.
   - Phải: tên (nhãn `Bạn` / `Máy`), tiền mặt đếm mượt kèm số bay `+300k` / `-150k`, 3 ô con dấu nhóm màu (2/3 thì nhấp nháy viền vàng; chế độ Sinh tồn là các chấm màu đã gom), số đất và số công trình.

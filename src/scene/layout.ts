@@ -23,6 +23,12 @@ export interface Point {
   z: number
 }
 
+/**
+ * Where the clock of the match stands, as seen upright in the default view: at the inner corner of Đỗ Xe Miễn Phí,
+ * as close to it as the prices next to it allow, which it must not hide.
+ */
+export const CLOCK: Point = { x: 0, z: -3.75 }
+
 export interface TileSpot extends Point {
   /** Turn that makes the tile readable: never more than 45° off in the default view. */
   yaw: number

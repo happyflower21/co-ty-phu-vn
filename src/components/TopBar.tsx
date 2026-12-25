@@ -26,7 +26,7 @@ import type { GameEvent, GameState } from '../engine/types'
 import { useMatchSeconds, useTicker } from '../hooks/useClock'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import type { NewsItem } from '../network/multiplayerGame'
-import { clockText, LAST_MINUTE } from '../network/pace'
+import { clockText, ENDING_SEC } from '../network/pace'
 import { TOKEN_INK } from '../scene/print'
 import { headlineOf, spotlightOf, whoseNews } from './newsTalk'
 
@@ -62,7 +62,7 @@ interface Props {
   children: ReactNode
 }
 
-/** How much longer the game lasts, and what has just happened in it. */
+/** What has just happened, and on small screens also how much longer the game lasts. */
 export default function TopBar({ game, state, due, children }: Props) {
   return (
     <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
@@ -75,16 +75,17 @@ export default function TopBar({ game, state, due, children }: Props) {
   )
 }
 
+/** Large screens show it on the board, where it is easy to read; there, this one is only for screen readers. */
 function MatchClock({ startedAt, limitSec }: { startedAt: number | null; limitSec: number | null }) {
   const seconds = useMatchSeconds(startedAt, limitSec)
   if (seconds === null) return null
-  const isEnding = limitSec !== null && seconds <= LAST_MINUTE
+  const isEnding = limitSec !== null && seconds < ENDING_SEC
   return (
     <p
       role="timer"
       aria-label={limitSec === null ? 'Trận đấu đã qua' : 'Trận đấu còn'}
       title={limitSec === null ? 'Đã chơi được chừng này, không giới hạn giờ' : 'Thời gian còn lại của trận'}
-      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums ${isEnding ? 'text-brick' : ''}`}
+      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums lg:sr-only ${isEnding ? 'text-brick' : ''}`}
     >
       <Timer aria-hidden size={18} strokeWidth={2.5} />
       {clockText(seconds)}

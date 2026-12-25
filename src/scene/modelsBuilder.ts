@@ -704,30 +704,42 @@ export function buildBlackout(paints: Paints): Group {
   return kit.build()
 }
 
-/** The clock of the match: a wooden desk with a slanted top, on which cards show the minutes and the seconds. */
-export function buildClock(paints: Paints): { root: Group; write: (text: string, isUrgent: boolean) => void } {
-  const [width, slope, tilt] = [2.42, 0.86, MathUtils.degToRad(48)]
-  const [lip, rise, run] = [0.08, slope * Math.cos(tilt), slope * Math.sin(tilt)]
+/**
+ * The clock of the match: a slate in a walnut frame with a line of old brass, on two short posts. It leans back, so
+ * that it can also be read from right above.
+ */
+export function buildClock(paints: Paints): { root: Group; write: (text: string, isEnding: boolean) => void } {
+  const [width, slope, tilt, lift] = [2.1, 0.9, MathUtils.degToRad(35), 0.28]
+  const [walnut, brass] = ['#6b4128', '#c79a50']
+  const middle = lift + (slope * Math.cos(tilt)) / 2
   const kit = new Kit()
-  // Seen from its side, with the front on the left.
-  const desk = new Shape()
-  desk.moveTo(-run / 2, 0).lineTo(run / 2 + 0.06, 0).lineTo(run / 2, lip + rise).lineTo(-run / 2, lip)
-  kit.sheet(paints.oak, desk, width, [-width / 2, 0, 0], { color: '#8f5630', bevel: 0.03, upright: true, turn: [0, Math.PI / 2, 0] })
-  // Built upright, and then laid on the slope.
-  const top = new Kit()
-  const [w, h] = [width - 0.14, slope - 0.12]
   for (const side of [-1, 1]) {
-    top.box(paints.metal, [w + 0.05, 0.045, 0.045], [0, (side * h) / 2 - 0.0225, 0.01], { color: '#d2a75c', soft: 0.014 })
-    top.box(paints.metal, [0.045, h, 0.045], [(side * w) / 2, -h / 2, 0.01], { color: '#d2a75c', soft: 0.014 })
-    for (const end of [-1, 1]) top.ball(paints.metal, 0.036, [(side * w) / 2, (end * h) / 2, 0.03], { color: '#f0cb80', detail: 10 })
+    const [x, z] = [side * 0.7, 0.1]
+    kit.turned(paints.metal, [[0, 0], [0.115, 0], [0.12, 0.03], [0.085, 0.065], [0.066, 0.09], [0, 0.09]], [x, 0, z], { color: brass })
+    // Ends inside the board.
+    kit.column(paints.oak, [0.05, 0.058, middle - 0.24], [x, 0.08, z], { color: walnut })
+    kit.ring(paints.metal, 0.056, 0.012, [x, 0.27, z], { color: brass, turn: [Math.PI / 2, 0, 0] })
   }
-  const [y, z] = [lip + rise / 2, 0]
-  kit.add(top, [0, y, z], [-tilt, 0, 0])
+  // Built upright, and then leant back.
+  const board = new Kit()
+  const [rail, w, h] = [0.11, width - 0.22, slope - 0.22]
+  board.box(paints.oak, [width - 0.04, slope - 0.04, 0.06], [0, 0.02 - slope / 2, -0.03], { color: '#4f2e1b', soft: 0.02 })
+  for (const side of [-1, 1]) {
+    board.box(paints.oak, [width, rail, 0.12], [0, side * (slope - rail) / 2 - rail / 2, 0.01], { color: walnut, soft: 0.025 })
+    board.box(paints.oak, [rail, slope, 0.12], [side * (width - rail) / 2, -slope / 2, 0.01], { color: walnut, soft: 0.025 })
+    board.box(paints.metal, [w + 0.03, 0.03, 0.03], [0, (side * h) / 2 - 0.015, 0.045], { color: brass, soft: 0.01 })
+    board.box(paints.metal, [0.03, h + 0.03, 0.03], [(side * w) / 2, -h / 2 - 0.015, 0.045], { color: brass, soft: 0.01 })
+    for (const end of [-1, 1]) {
+      board.ball(paints.metal, [0.034, 0.034, 0.02], [side * (width - rail) / 2, end * (slope - rail) / 2, 0.07], { color: '#e3bd76', detail: 10 })
+    }
+  }
+  kit.add(board, [0, middle, 0], [-tilt, 0, 0])
   const root = kit.build()
-  const { map, write } = clockFace()
-  const face = new Mesh(new PlaneGeometry(w, h), new MeshStandardMaterial({ map, roughness: 0.75 }))
+  const { map, write } = clockFace(w / h)
+  const face = new Mesh(new PlaneGeometry(w, h), new MeshStandardMaterial({ map, roughness: 0.9 }))
+  face.receiveShadow = true
   face.rotation.x = -tilt
-  face.position.set(0, y + 0.034 * Math.sin(tilt), z + 0.034 * Math.cos(tilt))
+  face.position.set(0, middle + 0.034 * Math.sin(tilt), 0.034 * Math.cos(tilt))
   return { root: root.add(face), write }
 }
 
