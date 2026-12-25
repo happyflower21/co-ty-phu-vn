@@ -221,7 +221,8 @@ export class Pieces {
         figure.root.position.set(x, 0, z)
       }
       if (walk && seat === currentPlayerIndex) {
-        if (!isNewWalk) continue
+        // The dashboard can send somebody to where they already stand.
+        if (!isNewWalk || !walk.tiles.length) continue
         for (const tile of walk.tiles) {
           // As if stopping there: where others already stand, it comes down next to them.
           const spot = standingSpot(players.with(seat, { ...player, position: tile }), seat)

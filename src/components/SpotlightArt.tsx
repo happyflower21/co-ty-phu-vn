@@ -211,12 +211,12 @@ const ART: Record<Exclude<Art, 'AHEAD' | 'BACK'>, ReactNode> = {
 
 const DRAWN = { stroke: INK, strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-/** Fills its box. Purely visual: the card says in words what has happened. A picture from public/cards/ goes before the drawing. */
+/** Stays within its box, which has to be a flex box with a height of its own. Purely visual: the card says in words what has happened. A picture from public/cards/ goes before the drawing. */
 export default function SpotlightArt({ art, token }: { art: Art; token: Token }) {
   const [isBroken, setIsBroken] = useState(false)
   const url = dropIn(`cards/${art.toLowerCase()}.webp`)
   if (url && !isBroken) {
-    return <img src={url} alt="" draggable={false} className="mx-auto h-full rounded-lg border-4 border-paper" onError={() => setIsBroken(true)} />
+    return <img src={url} alt="" draggable={false} className="max-h-full max-w-full rounded-lg border-4 border-paper object-contain" onError={() => setIsBroken(true)} />
   }
   if (art !== 'AHEAD' && art !== 'BACK') {
     return (
@@ -226,16 +226,17 @@ export default function SpotlightArt({ art, token }: { art: Art; token: Token })
     )
   }
   return (
-    <div className="relative grid size-full place-items-center">
-      <svg viewBox="0 0 240 150" className="absolute inset-0 size-full" aria-hidden="true" {...DRAWN}>
-        <g transform={art === 'BACK' ? 'matrix(-1 0 0 1 240 0)' : undefined}>
-          <path d="M20 56h128V26l78 52-78 52v-30H20z" fill="#8a6325" />
-          <path d="M16 50h128V20l78 52-78 52V94H16z" fill={GOLD} />
-          <path d="M26 62h22v20H26zM58 62h14v20H58z" fill={PAPER} stroke="none" />
-          <path d="M155 40l47 31" fill="none" stroke="#fbe3a4" strokeWidth="4" />
+    <>
+      {/* Long enough to be seen on both sides of the figure. */}
+      <svg viewBox="0 0 330 150" className="absolute inset-3 h-[calc(100%-1.5rem)] w-[calc(100%-1.5rem)]" aria-hidden="true" {...DRAWN}>
+        <g transform={art === 'BACK' ? 'matrix(-1 0 0 1 330 0)' : undefined}>
+          <path d="M18 58h222V28l78 52-78 52v-30H18z" fill="#8a6325" />
+          <path d="M14 52h222V22l78 52-78 52V96H14z" fill={GOLD} />
+          <path d="M24 64h22v20H24zM56 64h14v20H56z" fill={PAPER} stroke="none" />
+          <path d="M247 42l47 31" fill="none" stroke="#fbe3a4" strokeWidth="4" />
         </g>
       </svg>
-      <TokenFigure token={token} className="relative h-full" />
-    </div>
+      <TokenFigure token={token} className="relative z-10 aspect-auto! max-h-full w-auto h-auto max-w-[70%]" />
+    </>
   )
 }

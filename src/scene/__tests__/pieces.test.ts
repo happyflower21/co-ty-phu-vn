@@ -1,6 +1,7 @@
 import { Box3, BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3, type MeshBasicMaterial, type Object3D } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, draw, edit, newGame, own, roll, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
+import { act, cardId, draw, edit, newGame, own, roll, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
+import { applyAdminAction } from '../../engine/adminActions'
 import { OWNABLE_TILES } from '../../engine/boardData'
 import type { DiceSet, GameState } from '../../engine/types'
 import { nextAutoMove } from '../../network/autopilot'
@@ -177,6 +178,15 @@ describe('the ghost of a landing', () => {
     pieces.sync(act(moving, { type: 'FINISH_MOVE', playerId: 'a' }))
     wait(pieces, 500)
     expect([wait(pieces, 500), seen(pieces), pieces['landings'], ghost.root.parent]).toEqual([false, [], [], null])
+  })
+
+  it('does not appear when a card from the dashboard sends somebody to where they already stand', () => {
+    const start = newGame(2)
+    const pieces = open(start)
+    const sent = applyAdminAction(start, { type: 'ADMIN_TRIGGER_CARD', playerId: 'a', deck: 'CHANCE', cardId: cardId('CHANCE', (effect) => effect.kind === 'MOVE_TO' && effect.tile === 0) }, seededRng(1))
+    expect(walkOf(sent)?.tiles).toEqual([])
+    pieces.sync(sent)
+    expect([wait(pieces, walkOf(sent)!.totalMs), seen(pieces), tileOf(pieces, 0)]).toEqual([false, [], 0])
   })
 
   it.each<[string, GameState, [tile: number, isRed: boolean][]]>([
