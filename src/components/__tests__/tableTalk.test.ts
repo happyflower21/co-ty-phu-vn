@@ -3,8 +3,7 @@ import { act, draw, edit, landOn, newGame, own, seededRng, setPlayer, skipTurn }
 import { BOARD, OWNABLE_TILES } from '../../engine/boardData'
 import { activePlayerId } from '../../engine/reducer'
 import type { EndReason, GameAction, GameState } from '../../engine/types'
-import { DICE_SETS } from '../../network/protocol'
-import { cheerOf, decisionFor, doingOf, needsPanel, offersFor, picksFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
+import { decisionFor, doingOf, needsPanel, offersFor, picksFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
 
 function allOffers(s: GameState, id: string) {
   const decision = decisionFor(s, id)
@@ -189,21 +188,6 @@ describe('the tiles that can be picked on the board', () => {
     const blackout = draw(table, 'CHANCE', ({ kind }) => kind === 'BLACKOUT')
     expect([mine(festival), mine(festival, 'b')]).toEqual([[[6, null, null], [8, null, null]], null])
     expect([mine(blackout), mine(blackout, 'b')]).toEqual([[[9, null, null]], null])
-  })
-})
-
-describe('what hangs below the sum of the dice', () => {
-  const cheers = (sum: number, isDouble: boolean) => DICE_SETS.map((set) => cheerOf(set, sum, isDouble))
-
-  it('is nothing for an ordinary throw, and a double with every set', () => {
-    expect(DICE_SETS).toEqual(['CREAM', 'CERAMIC', 'WOOD', 'DRAGON'])
-    expect(cheers(7, false)).toEqual([null, null, null, null])
-    expect(cheers(4, true)).toEqual(['ĐỔ ĐÔI!', 'ĐỔ ĐÔI', 'ĐỔ ĐÔI', 'ĐỔ ĐÔI!'])
-  })
-
-  it('praises a high throw with the two finest sets, and never calls it a double when it is none', () => {
-    for (const sum of [10, 11]) expect(cheers(sum, false)).toEqual([null, null, 'ĐIỂM CAO', 'ĐIỂM CAO'])
-    expect(cheers(12, true)).toEqual(['ĐỔ ĐÔI!', 'ĐỔ ĐÔI', 'ĐỔ ĐÔI', '12 · CỰC PHẨM'])
   })
 })
 

@@ -57,8 +57,8 @@ export class Callout {
   /** While it is not raised, so that nothing else has to make room when it is. */
   private rest = { width: 0, height: 0 }
   private element: HTMLElement | null = null
-  /** How much further up it is, to leave something else in sight. Null until there has been something to look at. */
-  private lift: number | null = null
+  /** How far it has moved out of the way of something else. Null until there has been something to look at. */
+  private dodge: { x: number; y: number } | null = null
 
   constructor(look: CalloutLook) {
     this.look = look
@@ -95,11 +95,17 @@ export class Callout {
     return boxes[best]
   }
 
-  /** Moves above `note`, once and for all: it must not jump about while the camera is on its way. */
+  /** Moves above `note`, or beside it if there is no room, once and for all: it must not jump about while the camera moves. */
   clear(note: Callout, screen: Screen): void {
-    if (this.lift !== null || !this.rest.width || !note.rest.width) return
+    if (this.dodge || !this.rest.width || !note.rest.width) return
     const [own, other] = [this, note].map((callout) => callout.boxAt(PLACES[0], callout.rest, screen))
-    this.lift = overlap(own, other) ? own.top + own.height - other.top + MARGIN : 0
+    this.dodge = { x: 0, y: 0 }
+    if (!overlap(own, other)) return
+    const up = own.top + own.height - other.top + MARGIN
+    const [left, right] = [other.left - own.width - own.left - MARGIN, other.left + other.width - own.left + MARGIN]
+    const fits = (x: number) => own.left + x >= MARGIN && own.left + x + own.width <= screen.width - MARGIN
+    if (own.top - up >= screen.top) this.dodge.y = -up
+    else this.dodge.x = [left, right].filter(fits).sort((a, b) => Math.abs(a) - Math.abs(b))[0] ?? 0
   }
 
   place(screen: Screen): void {
@@ -119,10 +125,11 @@ export class Callout {
 
   /** On whole pixels, for letters in between two of them are blurred. */
   private boxAt({ stem, side }: (typeof PLACES)[number], { width, height }: Pick<Box, 'width' | 'height'>, screen: Screen): Box {
-    const { tip, lean, rest, lift } = this
+    const { tip, lean, rest } = this
+    const { x, y } = this.dodge ?? { x: 0, y: 0 }
     const room = Math.max(screen.width - width - MARGIN, MARGIN)
-    const left = Math.round(clamp(tip.x - width / 2 + lean * side * (width / 2 - TIP_INSET), MARGIN, room))
-    return { left, top: Math.round(Math.max(tip.y - height - (lift ?? 0) - stem * rest.height * 0.85, screen.top)), width, height }
+    const left = Math.round(clamp(tip.x + x - width / 2 + lean * side * (width / 2 - TIP_INSET), MARGIN, room))
+    return { left, top: Math.round(Math.max(tip.y + y - height - stem * rest.height * 0.85, screen.top)), width, height }
   }
 }
 

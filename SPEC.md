@@ -19,12 +19,13 @@
 - **Camera bám quân:** Ở góc Kim Cương 3D, khi quân bắt đầu nhảy thì camera phóng gần và bám theo tới khi người đi xử lý xong ô vừa dừng, rồi lượn về toàn cảnh. Người xem tự xoay hay lăn chuột giữa chừng thì camera nhường, buông tay khoảng 1,2s mới lượn về. Có công tắc tắt/bật. Máy đặt "giảm chuyển động" thì camera đứng yên.
 - **4 sân đấu** (đổi mặt bàn và khung viền, chỉ hiện trên máy mình): Gỗ Sồi Cổ Điển (mặc định), Gạch Bông Sài Gòn, Gốm Lam Bát Tràng, Thổ Cẩm Tây Bắc.
 - **4 bộ xúc xắc** (của từng người, cả bàn đều thấy và nghe khi người đó tung):
-  - `Ngà Cổ Điển`: sứ ngà mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Vòng bụi mịn, tiếng gỗ.
-  - `Gốm Lam Bát Tràng`: sứ trắng bóng nhẹ, viền hoa văn lam. Gợn sóng xanh ngọc, tiếng gốm thanh.
-  - `Gỗ Trắc Sơn Mài`: gỗ đỏ nâu có vân, cạnh khảm vàng. Tia vụn vàng, tiếng gỗ trầm chắc.
-  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "★ Đặc biệt · Full hiệu ứng"): kim loại vàng vân vảy rồng, góc đỏ son, mặt 1 là trống đồng. Vệt kim sa đỏ vàng khi bay, vòng hoa văn trống đồng khi chạm bàn, mặt trống đồng (chim Lạc quanh mặt trời) xoay chậm dưới 2 viên khi dừng rồi tan, tiếng trống đồng trầm. Đổ đôi hoặc tổng từ 10 trở lên có thêm một nhịp trống hội.
-  - Chung cho mọi cú tung: camera rung rất nhẹ ở cú nảy đầu; dừng hẳn thì hiện tổng điểm trên một huy hiệu, rõ nét suốt lúc hiện và chỉ mờ đi trong 0,25s cuối, camera đợi đọc xong mới bám quân. Đổ đôi có thêm vòng sóng đôi và tiếng chuông.
-  - Huy hiệu tổng điểm đẹp dần theo bậc, giống nhau trong trận và khi `Tung thử`: đĩa giấy dó → đĩa sứ viền lam, họa tiết xoay chậm → bát giác sơn mài chỉ vàng, 4 đinh đồng → ấn trống đồng đỏ son viền đồng kép, tia mặt trời xoay chậm. Đổ đôi có thẻ `ĐỔ ĐÔI`. Hai bậc trên có thêm vệt sáng lướt qua chữ số, thẻ `ĐIỂM CAO` khi từ 10 trở lên mà không phải đổ đôi, và phoi vàng bay ra mỗi khi có thẻ; riêng Rồng Vàng đổ 12 thì ghi `12 · CỰC PHẨM`.
+  - Các bậc hơn nhau ở chất liệu của chính viên xúc xắc, không ở độ bóng hay hiệu ứng xung quanh:
+  - `Ngà Cổ Điển`: ngà lì, vân chéo rất mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Tiếng gỗ.
+  - `Gốm Lam Bát Tràng`: men trắng rạn nhẹ, viền hoa văn lam. Tiếng gốm thanh.
+  - `Gỗ Trắc Sơn Mài`: gỗ nâu rõ thớ, phủ sơn bán lì, mỗi mặt khảm một sợi chỉ vàng. Tiếng gỗ trầm chắc.
+  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "Đặc biệt"): sơn son trầm nhiều lớp, viền đồng mảnh, chấm thếp vàng, mặt 1 là trống đồng. Tiếng trống đồng trầm, đổ đôi hoặc tổng từ 10 trở lên có thêm một nhịp trống hội.
+  - Chung cho mọi cú tung: bóng tiếp xúc đậm ngay dưới viên xúc xắc, camera rung rất nhẹ ở cú nảy đầu, không có hạt bay hay vòng sóng. Dừng hẳn thì tổng điểm trượt lên trong 0,16s, rõ nét ~1,1s rồi mờ đi trong 0,25s; camera đợi đọc xong mới bám quân. Đổ đôi có thêm tiếng chuông.
+  - Tổng điểm giống nhau trong trận và khi `Tung thử`: số mực nâu gạch chân → số lam giữa hai nét gạch đôi → số vàng kem khắc trên thẻ gỗ → số thếp vàng trên ấn đỏ son viền đồng. Chỉ khi hai viên giống nhau mới có thêm chữ `ĐỔ ĐÔI`.
 - **Bố cục 3 tầng của một ô đất,** để nhà không bao giờ che chữ:
   - Tầng ngoài (sát khung gỗ, khoảng 35% chiều sâu): công trình.
   - Tầng giữa: tên địa danh; quân cờ đứng lệch về phía trong.
@@ -128,7 +129,7 @@
 - **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
 - **Bóng dự báo:** xúc xắc nằm yên (hoặc đọc xong thẻ) thì ô sắp tới hiện bóng mờ của quân đang đi, vòng xoay và thẻ ghim `"+8 · Hội An"`, các ô ở giữa có dấu chỉ đường tắt dần khi quân đi qua; 0,25s sau quân mới nhảy. Đường vào tù thì mọi thứ màu đỏ. Ô thuế, Vào Tù và đất đối thủ thu từ 150k trở lên thì thẻ ghim thành con dấu đỏ son `"Hội An · -460k"`. Quân tới nơi thì bóng tan trong 0,2s.
 - **Chọn ô trên bàn:** khi thiếu nợ, khi bấm `Bán nhà / Thế chấp` trong lượt mình, hay khi chọn nơi mở Lễ Hội / Cúp Điện, cả bàn tối đi và chỉ những ô chọn được còn sáng. Ô bán hoặc thế chấp được có biển gỗ nhỏ ở góc và **bảng giá** phía trên (`BÁN NHÀ +330k`, `THẾ CHẤP +100k`): bấm thẳng vào là làm luôn, bấm đúp cũng chỉ tính một lần. Trên điện thoại bảng giá thu gọn còn icon và số tiền, chạm lần đầu để phóng to, chạm lần nữa mới bán. Lời nhắc và nút `Xong` nằm dưới đáy, không che bảng giá nào. Bán hay thế chấp xong thì nhà (hoặc ô) bay lên tan đi cùng số tiền.
-- **Chữ nổi trên bàn** (bảng giá, thẻ ghim, điểm xúc xắc, tiền bay) là DOM do `BoardCalloutOverlay` vẽ; cảnh 3D ghi thẳng vị trí vào `style` mỗi khung hình, React chỉ chạy khi có nhãn mới hoặc bớt nhãn. Các bảng giá tự né nhau, huy hiệu tổng điểm nhích lên trên thẻ ghim.
+- **Chữ nổi trên bàn** (bảng giá, thẻ ghim, điểm xúc xắc, tiền bay) là DOM do `BoardCalloutOverlay` vẽ; cảnh 3D ghi thẳng vị trí vào `style` mỗi khung hình, React chỉ chạy khi có nhãn mới hoặc bớt nhãn. Các bảng giá tự né nhau, tổng điểm nhích lên trên thẻ ghim, hết chỗ thì sang bên cạnh.
 - **Trên đỉnh:** diễn biến mới nhất; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
 - **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
   - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại (cả thẻ phai màu).

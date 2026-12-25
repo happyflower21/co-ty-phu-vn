@@ -83,6 +83,19 @@ describe('what is written above the board', () => {
     expect(topOf(badge)).toBe(before)
   })
 
+  it('has it go to a side of that sign where there is no room above', () => {
+    const callouts = new Callouts()
+    const [badge, sign] = [element(60, 80), element(100, 30)]
+    const [table, away] = [new Group(), new Group()]
+    callouts.hang({ kind: 'SUM', sum: 10, isDouble: true, set: 'DRAGON' }, table, new Vector3()).attach(badge as unknown as HTMLElement)
+    callouts.hang({ kind: 'LANDING', text: '+10 · Thăm Tù', color: '', isPerilous: false }, away, new Vector3(-0.5, 0, 0)).attach(sign as unknown as HTMLElement)
+    callouts.place(camera(), { ...SCREEN, top: 60 })
+    const [[left, top], [signLeft, signTop]] = [badge, sign].map(({ style }) => style.transform.match(/-?[\d.]+(?=px)/g)!.map(Number))
+    expect(top).toBeGreaterThanOrEqual(60)
+    expect(top + 80).toBeGreaterThan(signTop)
+    expect(left).toBeGreaterThanOrEqual(signLeft + 100)
+  })
+
   it('never goes behind the panels at the top', () => {
     const callouts = new Callouts()
     const card = element(100, 40)

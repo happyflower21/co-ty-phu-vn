@@ -284,45 +284,27 @@ describe('a throw of the dice', () => {
     pieces.sync(act(start, { type: 'ROLL_DICE', playerId: 'a' }, () => (values.shift()! - 0.5) / 6))
     return pieces
   }
-  /** What can be seen of it besides the dice. */
-  const seen = ({ cup }: Pieces) => ({
-    sum: cup['label'] !== null,
-    rings: cup['rings'].filter(({ mesh }) => mesh.visible).length,
-    bits: cup['swarm'].count,
-  })
-  const NOTHING = { sum: false, rings: 0, bits: 0 }
+  const sumOf = (pieces: Pieces) => said(pieces).find(({ kind }) => kind === 'SUM')
 
   it('shows the sum once both dice lie still, for a little more than a second', () => {
     const pieces = thrown([3, 4], 'CREAM')
-    expect([wait(pieces, DICE_MS - 1), seen(pieces).sum]).toEqual([true, false])
-    expect([wait(pieces, 1), seen(pieces).sum, shown(pieces)]).toEqual([true, true, [3, 4]])
-    expect([wait(pieces, 1000), seen(pieces).sum]).toEqual([true, true])
+    const sum = { kind: 'SUM', sum: 7, isDouble: false, set: 'CREAM' }
+    expect([wait(pieces, DICE_MS - 1), sumOf(pieces)]).toEqual([true, undefined])
+    expect([wait(pieces, 1), sumOf(pieces), shown(pieces)]).toEqual([true, sum, [3, 4]])
+    // Not see-through at all until just before it goes.
+    expect([wait(pieces, 1090), pieces.cup['label']!.opacity]).toEqual([true, 1])
     for (const ms of [2000, 100]) wait(pieces, ms)
-    expect([wait(pieces, 100), seen(pieces)]).toEqual([false, NOTHING])
+    expect([wait(pieces, 100), sumOf(pieces)]).toEqual([false, undefined])
     // Whoever opens the page now has missed it.
-    expect(seen(open(roll(newGame(2), 3, 4)))).toEqual(NOTHING)
+    expect(sumOf(open(roll(newGame(2), 3, 4)))).toBeUndefined()
   })
 
-  it.each(DICE_SETS)('leaves traces of its own with %s dice, and waves around a double', (set) => {
-    const [plain, double] = [thrown([3, 4], set), thrown([4, 4], set)]
-    wait(plain, DICE_MS * DICE_BOUNCES[0] + 1)
-    // A ring on the ground or shavings in the air, and with the royal set both of them.
-    expect([seen(plain).rings > 0, seen(plain).bits > 0]).toEqual([set !== 'WOOD', set === 'WOOD' || set === 'DRAGON'])
-    wait(plain, DICE_MS)
-    wait(double, 0)
-    // Under the royal dice lies the top of a bronze drum as well.
-    const drum = set === 'DRAGON' ? 1 : 0
-    expect([seen(plain).rings, seen(double).rings]).toEqual([drum, 2 + drum])
-    for (const pieces of [plain, double]) wait(pieces, 1400)
-    expect([seen(plain).rings, seen(double).rings]).toEqual([0, 0])
-  })
-
-  it('never hides a price under the drum of the royal dice', () => {
-    const { cup } = thrown([5, 5], 'DRAGON')
-    const { x, z } = cup['middle']
-    // From its middle to the rail around the sea, which lies diagonally in front of whoever throws.
-    const room = SEA_HALF - (Math.abs(x) + Math.abs(z)) / Math.SQRT2
-    expect(cup['ground'].mat / 2).toBeLessThan(room)
+  it.each<[number, number]>([[6, 4], [4, 6], [5, 5], [6, 6]])('calls %i and %i a double only if they are the same, with any set', (one, other) => {
+    for (const set of DICE_SETS) {
+      const pieces = thrown([one, other], set)
+      wait(pieces, DICE_MS)
+      expect(sumOf(pieces)).toEqual({ kind: 'SUM', sum: one + other, isDouble: one === other, set })
+    }
   })
 
   it('keeps a shadow on the ground right below each die, from the hand to the end', () => {
@@ -340,15 +322,6 @@ describe('a throw of the dice', () => {
     const { cup } = thrown([3, 4], 'WOOD')
     const hitAt = performance.now() + DICE_MS * DICE_BOUNCES[0] - 90
     expect([-1, 30, 300].map((ms) => cup.joltAt(hitAt + ms) !== 0)).toEqual([false, true, false])
-  })
-
-  it('is only that for those who prefer less motion', () => {
-    isCalm = true
-    const pieces = thrown([4, 4], 'DRAGON')
-    for (let at = 0; at < DICE_MS; at += 50) {
-      wait(pieces, 50)
-      expect(seen(pieces)).toEqual({ ...NOTHING, sum: at + 50 >= DICE_MS })
-    }
   })
 })
 

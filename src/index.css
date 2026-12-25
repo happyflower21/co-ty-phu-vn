@@ -180,46 +180,11 @@
     }
   }
 
-  /* The sum of the dice: never see-through, for it is only there for a moment. Then what each set adds to it. */
-  --animate-pop-in: pop-in 240ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
-  @keyframes pop-in {
+  /* The sum of the dice slides into place, and that is all that it does. */
+  --animate-slide-up: slide-up 160ms ease-out;
+  @keyframes slide-up {
     from {
-      scale: 0.4;
-    }
-  }
-  --animate-wheel: wheel 24s linear infinite;
-  @keyframes wheel {
-    to {
-      rotate: 1turn;
-    }
-  }
-  --animate-ripple: ripple 650ms ease-out 80ms;
-  @keyframes ripple {
-    from {
-      opacity: 1;
-      scale: 0.8;
-    }
-    to {
-      opacity: 0;
-      scale: 1.3;
-    }
-  }
-  --animate-glint: glint 450ms ease-in-out 220ms;
-  @keyframes glint {
-    to {
-      translate: 150px;
-    }
-  }
-  --animate-fly-off: fly-off 500ms ease-out 140ms;
-  @keyframes fly-off {
-    from,
-    60% {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-      scale: 0.4;
-      translate: var(--to);
+      translate: 0 12px;
     }
   }
 
@@ -671,22 +636,16 @@
   }
 }
 
-/* The figures of the dice, in the middle of a drawing around 0 0. */
+/* The sum of the dice. */
 @utility dice-digits {
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  text-anchor: middle;
-  stroke-linejoin: round;
-  paint-order: stroke fill;
 }
 
-/* Red lacquered silk between two gold threads, with notched ends. */
-@utility ribbon {
-  background:
-    linear-gradient(#e8be5a, #c8923a) 0 2px / 100% 1.5px no-repeat,
-    linear-gradient(#e8be5a, #c8923a) 0 calc(100% - 2px) / 100% 1.5px no-repeat,
-    linear-gradient(#c02f22, #8f1f16);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%, 8px 50%);
+/* Letters with nothing behind them but a narrow edge of paper, which sets them off from any ground. */
+@utility paper-edge {
+  -webkit-text-stroke: 5px var(--color-paper);
+  paint-order: stroke fill;
 }
 
 /* Letters cut out along a thick border of the paper that they are printed on, on the same edge as a slip. */

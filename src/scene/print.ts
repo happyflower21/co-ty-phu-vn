@@ -72,9 +72,9 @@ interface DiceLook {
   name: string
   /** What sets it apart from the others in the wardrobe. */
   badge?: string
-  /** What it is made of, and what a throw of it stirs up and sounds like. */
+  /** What it is made of, and what a throw of it sounds like. */
   made: string
-  effects: string
+  sound: string
   face: string
   pip: string
   rim?: string
@@ -84,28 +84,28 @@ interface DiceLook {
 export const DICE_LOOKS: Record<DiceSet, DiceLook> = {
   CREAM: {
     name: 'Ngà Cổ Điển',
-    made: 'Sứ ngà mờ, chấm mực, mặt 1 đỏ viền hoa.',
-    effects: 'vòng bụi mịn, tiếng gỗ quen tai.',
-    ...{ face: '#fbf1d9', pip: '#231812' },
+    made: 'Ngà lì để mộc, vân mờ, chấm mực, mặt 1 đỏ viền hoa.',
+    sound: 'tiếng gỗ quen tai.',
+    ...{ face: '#f1e3c3', pip: '#2b1d14' },
   },
   CERAMIC: {
     name: 'Gốm Lam Bát Tràng',
-    made: 'Sứ trắng men bóng nhẹ, viền và chấm vẽ lam cổ.',
-    effects: 'gợn sóng xanh ngọc, tiếng gốm trong.',
-    ...{ face: '#f4f7f4', pip: '#1d4790' },
+    made: 'Men trắng rạn nhẹ, viền và chấm vẽ lam cổ.',
+    sound: 'tiếng gốm trong.',
+    ...{ face: '#eef1ea', pip: '#1d4790' },
   },
   WOOD: {
     name: 'Gỗ Trắc Sơn Mài',
-    made: 'Gỗ đỏ nâu rõ vân, cạnh khảm vàng, chấm kem.',
-    effects: 'vụn vàng bắn lên, tiếng gỗ trầm chắc.',
-    ...{ face: '#6b2817', pip: '#f7e7bd', rim: '#dfb055' },
+    made: 'Gỗ trắc rõ thớ, phủ sơn bán lì, khảm một sợi chỉ vàng, chấm xương.',
+    sound: 'tiếng gỗ trầm chắc.',
+    ...{ face: '#5b3019', pip: '#ecdcb4', rim: '#c79a4c' },
   },
   DRAGON: {
     name: '★ Rồng Vàng Hoàng Gia',
-    badge: '★ Đặc biệt · Full hiệu ứng',
-    made: 'Vàng đồng cổ vân vảy rồng, góc đỏ son, chấm hồng ngọc, mặt 1 trống đồng.',
-    effects: 'vệt kim sa, sóng đồng, mặt trống đồng xoay, tiếng kim loại ấm. Đổ đôi hoặc từ 10 điểm có trống hội.',
-    ...{ face: '#cf9b3f', pip: '#c81f1a', rim: '#f7da8e' },
+    badge: 'Đặc biệt',
+    made: 'Sơn son trầm nhiều lớp, viền đồng mảnh, chấm thếp vàng, mặt 1 trống đồng.',
+    sound: 'tiếng kim loại ấm. Đổ đôi hoặc từ 10 điểm có trống hội.',
+    ...{ face: '#84190f', pip: '#d8a94e', rim: '#a97a3a' },
   },
 }
 
