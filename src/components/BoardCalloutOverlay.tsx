@@ -74,7 +74,7 @@ function PriceTag({ callout, look, isBlocked, onDeal, onPoint }: Omit<Props, 'ca
           </span>
           <span className="flex flex-1 items-center justify-center gap-1 px-2 text-lg leading-none font-extrabold text-emerald tabular-nums tight:pr-1 tight:pl-0.5 tight:text-[13px] tight:group-data-raised/tag:py-1 tight:group-data-raised/tag:text-lg">
             {gain}
-            <CraftIcon name="gold-coin" className="size-4.5 brightness-125 saturate-150 tight:hidden tight:group-data-raised/tag:block" />
+            <CraftIcon name="gold-coin" className="size-4.5 tight:hidden tight:group-data-raised/tag:block" />
           </span>
         </span>
       </span>
@@ -100,7 +100,7 @@ function Notice({ look }: { look: Exclude<CalloutLook, { kind: 'DEAL' }> }) {
     return (
       <span className="die-cut mb-14 flex items-center gap-1.5 text-3xl text-emerald tight:mb-9 tight:text-2xl">
         {look.text}
-        <CraftIcon name="gold-coin" className="size-7 brightness-125 saturate-150 tight:size-6" />
+        <CraftIcon name="gold-coin" className="size-7 tight:size-6" />
       </span>
     )
   }

@@ -74,5 +74,16 @@ TỰ TẠO FILE BẰNG SCRIPT (tùy chọn, cần Python 3 và mạng)
     Nén riêng file .glb thô trong tmp_assets/raw_glb/: node scripts/optimize-glb.mjs
 
 
+VẼ LẠI ẢNH ĐẠI DIỆN VÀ ICON BẰNG BLENDER (tùy chọn, cần Blender 4.2 trở lên, không cần mạng)
+
+    py scripts/render-illustrated-assets.py              Vẽ lại cả 10 hình
+    py scripts/render-illustrated-assets.py cub phin     Chỉ vẽ lại hình có tên
+
+    Lệnh này ghi đè file .webp cùng tên trong public/avatars/ và public/icons/.
+    Muốn sửa tay: mở file .blend trong tmp_assets/blend/, chỉnh xong bấm F12,
+    rồi chọn Image > Save As, định dạng WebP, kênh màu RGBA, lưu đè lên file cùng tên.
+    Blender cài ở chỗ khác: đặt đường dẫn blender.exe vào biến môi trường BLENDER.
+
+
 Thư mục public/draco/ là bộ giải nén Draco của Three.js, đừng xóa hay sửa.
 Chỉ thả những file bạn có quyền sử dụng.

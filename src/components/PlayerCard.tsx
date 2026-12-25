@@ -128,7 +128,7 @@ function Medallion(props: {
   return (
     <div className={`relative h-15.5 w-10.5 flex-none @max-[11rem]:w-9 @min-[14rem]:h-20 @min-[14rem]:w-16 ${isOut ? 'grayscale' : ''}`}>
       <div className="niche grid size-full place-items-center overflow-hidden rounded-t-full rounded-b-lg">
-        <TokenFigure token={token} className="col-start-1 row-start-1 w-[88%] translate-y-[4%]" />
+        <TokenFigure token={token} className="col-start-1 row-start-1 w-full translate-y-[4%]" />
         {isJailed && (
           <svg viewBox="0 0 46 60" preserveAspectRatio="none" className="col-start-1 row-start-1 size-full" aria-hidden="true">
             <path d="M8 0v60M18 0v60M28 0v60M38 0v60M0 20h46M0 44h46" stroke="#2b2622" strokeWidth="3.6" />
