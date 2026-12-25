@@ -322,7 +322,7 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
       />
       <Choice
         title="Thời gian trận"
-        options={MATCH_DURATIONS.map((sec) => [sec, sec === null ? 'Phá sản tới cùng' : `${sec / 60} phút`])}
+        options={MATCH_DURATIONS.map((sec) => [sec, sec === null ? 'Phá sản tới cùng (∞)' : `${sec / 60} phút`])}
         value={rules.matchDurationSec}
         onPick={(matchDurationSec) => onChange?.({ ...rules, matchDurationSec, survivalMode: matchDurationSec === null })}
       />

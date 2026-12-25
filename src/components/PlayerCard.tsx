@@ -31,6 +31,8 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
   const player = state.players[seat]
   const { id, name, token, bot, cash, bankrupt } = player
   const { primary, tileTint } = TOKEN_INK[token]
+  // Whoever is out fades, but the card stays a card: nothing shines through paper.
+  const faded = (color: string) => (bankrupt ? `color-mix(in srgb, ${color} 40%, #b7ab98)` : color)
   const presence = game.roomCode && !bot ? game.presence[id] : null
   const isOver = state.phase === 'GAME_OVER'
   const isOnTurn = !isOver && id === activePlayerId(state)
@@ -41,11 +43,11 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
   return (
     <li
       aria-current={isOnTurn}
-      style={{ '--primary': primary, '--tint': tileTint } as CSSProperties}
+      style={{ '--primary': faded(primary), '--tint': faded(tileTint) } as CSSProperties}
       className={`@container absolute w-46 transition-[scale] duration-200 has-[button:is(:hover,:focus)]:z-28 aria-[current=true]:scale-104 lg:w-60 portrait:w-[calc(50%-0.75rem)] portrait:max-w-60 portrait:max-sm:aria-[current=true]:scale-102 ${corner.card}`}
     >
       <div className={`rounded-xl bg-(--primary) py-[3px] pr-[3px] pl-1.5 transition-[box-shadow] ${isOnTurn ? 'shadow-lifted' : 'shadow-card'}`}>
-        <div className="game-card p-[5px] @min-[14rem]:p-2">
+        <div className={`game-card p-[5px] @min-[14rem]:p-2 ${bankrupt ? 'text-ink-soft brightness-95' : ''}`}>
           <div className="flex gap-1.5 @min-[14rem]:gap-2.5">
             <Medallion token={token} isOnTurn={isOnTurn} isLeading={isLeading} isJailed={player.inJail} isOut={bankrupt} presence={presence} />
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-[3px]">

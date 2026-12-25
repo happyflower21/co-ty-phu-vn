@@ -692,8 +692,8 @@ export function paintedSea(units: number, pixelsPerUnit: number): Surface {
   return { map: picture(map), bumpMap: both, roughnessMap: both }
 }
 
-/** The slate of the match clock. `write` changes what it says. */
-export function clockFace(aspect: number): { map: Texture; write: (text: string, isEnding: boolean) => void } {
+/** The slate of the match clock. `write` changes what it says; the label goes above the time. */
+export function clockFace(aspect: number): { map: Texture; write: (text: string, isEnding: boolean, label?: string) => void } {
   const [width, height] = [1024, Math.round(1024 / aspect)]
   // Wiped many times, always from side to side.
   const slate = canvas(width, height, (g) => {
@@ -707,7 +707,7 @@ export function clockFace(aspect: number): { map: Texture; write: (text: string,
   })
   const sheet = canvas(width, height, () => {})
   const map = picture(sheet)
-  const write = (text: string, isEnding: boolean) => {
+  const write = (text: string, isEnding: boolean, label = '') => {
     const g = sheet.getContext('2d')!
     g.drawImage(slate, 0, 0)
     // Always at least two digits for the minutes; a very long game needs three.
@@ -715,7 +715,13 @@ export function clockFace(aspect: number): { map: Texture; write: (text: string,
     // Every digit has a place of its own, so that nothing shifts from second to second.
     const widthOf = (sign: string) => (sign === ':' ? 0.36 : 0.68)
     const total = signs.reduce((sum, sign) => sum + widthOf(sign), 0)
-    const size = Math.min((width - 90) / total, height * 0.98)
+    const strip = label ? height * 0.24 : 0
+    const size = Math.min((width - 90) / total, (height - strip) * 0.98)
+    if (label) {
+      g.letterSpacing = '14px'
+      printText(g, label, [width / 2 + 7, strip * 0.72], [width - 90, strip], { largest: 74, color: '#e6bd72' })
+      g.letterSpacing = '0px'
+    }
     g.font = `800 ${size}px ${FONT}`
     g.textAlign = 'center'
     g.textBaseline = 'alphabetic'
@@ -723,7 +729,7 @@ export function clockFace(aspect: number): { map: Texture; write: (text: string,
     let x = (width - total * size) / 2
     for (const sign of signs) {
       const step = widthOf(sign) * size
-      g.fillText(sign, x + step / 2, height / 2 + size * 0.36)
+      g.fillText(sign, x + step / 2, (height + strip) / 2 + size * 0.36)
       x += step
     }
     map.needsUpdate = true

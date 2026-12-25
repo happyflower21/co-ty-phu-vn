@@ -708,7 +708,7 @@ export function buildBlackout(paints: Paints): Group {
  * The clock of the match: a slate in a walnut frame with a line of old brass, on two short posts. It leans back, so
  * that it can also be read from right above.
  */
-export function buildClock(paints: Paints): { root: Group; write: (text: string, isEnding: boolean) => void } {
+export function buildClock(paints: Paints): { root: Group; write: ReturnType<typeof clockFace>['write'] } {
   const [width, slope, tilt, lift] = [2.1, 0.9, MathUtils.degToRad(35), 0.28]
   const [walnut, brass] = ['#6b4128', '#c79a50']
   const middle = lift + (slope * Math.cos(tilt)) / 2

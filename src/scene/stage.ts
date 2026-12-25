@@ -373,7 +373,9 @@ export class Stage {
   private showTime(seconds: number): void {
     if (seconds === this.secondsShown) return
     this.secondsShown = seconds
-    this.clock.write(clockText(seconds), this.match.limitSec !== null && seconds < ENDING_SEC)
+    const { limitSec } = this.match
+    if (limitSec === null) this.clock.write(clockText(seconds), false, 'SINH TỒN')
+    else this.clock.write(clockText(seconds), seconds < ENDING_SEC)
     this.isDirty = true
   }
 
