@@ -284,13 +284,13 @@ export class HostRoom {
     if (isStopped === (this.clocksStoppedAt !== null)) return
     if (!isStopped && this.matchStartedAt !== null) this.matchStartedAt += Date.now() - this.clocksStoppedAt!
     this.clocksStoppedAt = isStopped ? Date.now() : null
-    this.commit(this.state)
+    this.tamper()
   }
 
   /** Whether time runs out for whoever has to decide. */
   setTurnLimit(isOn: boolean): void {
     this.hasTurnLimit = isOn
-    this.commit(this.state)
+    this.tamper()
   }
 
   /** Does nothing for a game without a limit. */
@@ -298,7 +298,11 @@ export class HostRoom {
     const { matchDurationSec } = this.state.rules
     if (matchDurationSec === null || this.matchStartedAt === null) return
     this.matchStartedAt = this.now() - (matchDurationSec - sec) * 1000
-    this.commit(this.state)
+    this.tamper()
+  }
+
+  private tamper(): void {
+    this.commit({ ...this.state, isTampered: true })
   }
 
   /** On the clocks of the game. */

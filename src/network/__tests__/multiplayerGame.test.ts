@@ -704,7 +704,7 @@ describe('coming back', () => {
 
 describe('the result', () => {
   /** Bình owns what it takes to win, and lands on the last street. */
-  function decided() {
+  function decided(change: object = {}) {
     const { host, b, code } = game()
     host.close()
     b.close()
@@ -712,7 +712,7 @@ describe('the result', () => {
     const saved = JSON.parse(host.local.getItem(key)!)
     const [, { id }] = saved.state.players
     for (const tile of [1, 37, 39, 6, 8, 9]) saved.state.properties[tile].ownerId = id
-    Object.assign(saved.state, { currentPlayerIndex: 1 })
+    Object.assign(saved.state, { currentPlayerIndex: 1, ...change })
     host.local.setItem(key, JSON.stringify(saved))
     host.reload()
     wait(SOON)
@@ -738,6 +738,20 @@ describe('the result', () => {
     b.game.leaveRoom()
     expect(b.view.stats).toEqual({ played: 1, won: 1 })
     expect(new Tab(b.local).view.stats).toEqual({ played: 1, won: 1 })
+  })
+
+  it('does not count, on any computer, once the host has had a hand in it', () => {
+    const { host, b } = decided({ isTampered: true })
+    expect([host.view.stats, b.view.stats]).toEqual([{ played: 0, won: 0 }, { played: 0, won: 0 }])
+  })
+
+  it('stays forgotten once the counter has been set back, though it is still on the screen', () => {
+    const { b } = decided()
+    b.game.resetStats()
+    expect(b.view.stats).toEqual({ played: 0, won: 0 })
+    b.reload()
+    wait(SOON)
+    expect(b.view).toMatchObject({ state: { phase: 'GAME_OVER' }, stats: { played: 0, won: 0 } })
   })
 
   it('stays in front of the others when the host leaves, or just vanishes', () => {

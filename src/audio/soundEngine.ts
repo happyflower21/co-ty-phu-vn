@@ -1,13 +1,33 @@
-import { dropIn } from '../assets/dropIns'
+import { dropIn, type EFFECT_NAMES, type JINGLE_NAMES } from '../assets/dropIns'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
 import { barSeconds, notesOf, strike, type Music } from './folkTunes'
 
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
-// So is the music, unless somebody has put files into public/audio/.
+// So is the music. Files in public/audio/ take the place of the music and of some of the sounds.
 
-export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE' | 'RUIN'
+export type Sound =
+  | `DICE_${DiceSet}`
+  | ('BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'OPENING' | 'FANFARE' | 'RUIN')
+
+type SoundFile = (typeof JINGLE_NAMES | typeof EFFECT_NAMES)[number]
+/** The dice of porcelain and of bronze keep the voice that is made here: the recording is of wood. */
+const RECORDINGS: Partial<Record<Sound, SoundFile>> = {
+  OPENING: 'fanfare-start',
+  FANFARE: 'fanfare-win',
+  DICE_CREAM: 'sfx-dice',
+  DICE_WOOD: 'sfx-dice',
+  COIN: 'sfx-coins',
+  PAY: 'sfx-coins',
+  BELL: 'sfx-drum',
+  DRUM: 'sfx-drum',
+  CHIME: 'sfx-drum',
+  PAPER: 'sfx-card',
+  WHISTLE: 'sfx-jail',
+}
+/** How much of the music is left while one of these is played from its file. */
+const HUSHED: Partial<Record<Sound, number>> = { OPENING: 0.3, FANFARE: 0 }
 
 let context: AudioContext | null = null
 let output: GainNode
@@ -23,6 +43,21 @@ function open(): void {
   output.connect(context.destination)
   noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
   noise.getChannelData(0).forEach((_, i, samples) => (samples[i] = Math.random() * 2 - 1))
+  for (const name of new Set(Object.values(RECORDINGS))) load(name)
+}
+
+const recordings = new Map<SoundFile, AudioBuffer>()
+
+/** Ahead of time, so that it can be heard at once. Until then, and without a file, the sound is made here. */
+async function load(name: SoundFile): Promise<void> {
+  const url = dropIn(`audio/${name}.mp3`)
+  if (!url) return
+  try {
+    const file = await fetch(url)
+    recordings.set(name, await context!.decodeAudioData(await file.arrayBuffer()))
+  } catch (error) {
+    console.warn(`public/audio/${name}.mp3 cannot be played, so the built-in sound stays.`, error)
+  }
 }
 
 /** To be called once: browsers keep a page quiet until somebody has touched it. */
@@ -77,6 +112,9 @@ interface Player {
 const players = new Map<Music, Player>()
 let track: Music | null = null
 let isTense = false
+/** What a fanfare leaves of the music, from 0 to 1. */
+let share = 1
+let hushTimers: ReturnType<typeof setTimeout>[] = []
 
 /** Goes over to another piece, or to none, or starts as soon as the page has been touched. */
 export function playMusic(wanted: Music | null): void {
@@ -87,6 +125,17 @@ export function playMusic(wanted: Music | null): void {
 /** Has the piece that is made here hurry a little, from its next bar on. */
 export function setTension(isHigh: boolean): void {
   isTense = isHigh
+}
+
+/** Turns the music down for a while. All times in seconds. */
+function hush(left: number, delay: number, seconds: number): void {
+  const turn = (to: number, after: number) =>
+    setTimeout(() => {
+      share = to
+      followMusic()
+    }, after * 1000)
+  hushTimers.forEach(clearTimeout)
+  hushTimers = [turn(left, delay), turn(1, delay + seconds)]
 }
 
 function openPlayer(name: Music): Player {
@@ -151,7 +200,7 @@ function followMusic(): void {
   players.set(wanted, player)
   if (!player.isPlaying) player.start()
   player.isPlaying = true
-  fade(player.gain, 0.6 * loudness.music, delay)
+  fade(player.gain, 0.6 * loudness.music * share, delay)
 }
 
 function fade({ gain }: GainNode, to: number, delay: number): void {
@@ -298,6 +347,7 @@ const RECIPES: Record<Sound, (at: number) => void> = {
   CHIME(at) {
     for (const [i, pitch] of STRINGS.slice(0, 6).entries()) pluck(at + i * 0.07, pitch)
   },
+  OPENING: (at) => RECIPES.CHIME(at),
   FANFARE(at) {
     for (const [i, pitch] of [...STRINGS, 1319, 1568].entries()) pluck(at + i * 0.09, pitch)
     // The gong at the end of the feast.
@@ -321,7 +371,25 @@ function schedule(delayMs: number, work: (at: number) => void): void {
   }
 }
 
-export const playSound = (sound: Sound, delayMs = 0): void => schedule(delayMs, RECIPES[sound])
+export function playSound(sound: Sound, delayMs = 0): void {
+  const file = RECORDINGS[sound]
+  const recording = file && recordings.get(file)
+  schedule(delayMs, recording ? (at) => replay(sound, recording, at) : RECIPES[sound])
+}
+
+const lastStarts = new Map<AudioBuffer, number>()
+
+function replay(sound: Sound, recording: AudioBuffer, at: number): void {
+  // Several sounds share a file. When they come together, it would only be louder.
+  if (Math.abs(at - (lastStarts.get(recording) ?? -1)) < 0.05) return
+  lastStarts.set(recording, at)
+  const source = context!.createBufferSource()
+  source.buffer = recording
+  source.connect(output)
+  source.start(at)
+  const left = HUSHED[sound]
+  if (left !== undefined) hush(left, at - context!.currentTime, recording.duration)
+}
 
 /** A wooden figure hops along: every step is one knock, and each a little brighter than the one before. */
 export function playHops(count: number, hopMs: number, delayMs: number): void {

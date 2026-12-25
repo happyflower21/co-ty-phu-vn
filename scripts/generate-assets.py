@@ -2,9 +2,9 @@
 
     py -m venv .venv-assets
     .venv-assets/Scripts/python -m pip install gradio_client Pillow
-    .venv-assets/Scripts/python scripts/generate-assets.py [music] [avatars] [icons] [models]
+    .venv-assets/Scripts/python scripts/generate-assets.py [--only] [music] [avatars] [icons] [models] [cards]
 
-Whatever is there already is left alone, so a run that was cut short by the daily limit of the free GPUs goes on where
+The pictures for the event cards are extra: they are only made when they are asked for, by "--only cards". Whatever is there already is left alone, so a run that was cut short by the daily limit of the free GPUs goes on where
 it stopped. A free token in the environment variable HF_TOKEN raises that limit; it is never printed or stored.
 """
 
@@ -21,10 +21,14 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC, TMP = ROOT / "public", ROOT / "tmp_assets"
 
-FIGURE_STYLE = (
-    "handcrafted painted matte clay and carved wood tabletop board game miniature figurine, cute chunky chibi "
-    "proportions, warm daytime studio lighting, clean soft colors, centered single object, slight 3/4 front view, full "
-    "body visible, solid pure white background #FFFFFF, no floor shadow, no text, no watermark"
+# The same hand as in render-illustrated-assets.py, whose pictures these would stand next to.
+GOUACHE = (
+    "hand-painted Vietnamese tabletop board game gouache illustration, clean warm dark brown ink outlines, matte painterly "
+    "shading, cute chunky stylized proportions, no pedestal, no base, NOT photorealistic, "
+)
+FIGURE_STYLE = GOUACHE + (
+    "centered single object, slight 3/4 front view, full body visible, solid pure white background #FFFFFF, no floor "
+    "shadow, no text, no watermark"
 )
 # Nothing below them: the game puts every figure on a base of its own, in the color of its player.
 AVATARS = {
@@ -43,16 +47,26 @@ AVATARS = {
     "cyclo": "Charming traditional Vietnamese wooden passenger cyclo rickshaw with a folded teal-green cloth canopy and "
     "warm red seat cushion, standing steady with all three wheels directly on a plain white surface, no pedestal, no base, ",
 }
-ICON_STYLE = (
-    "handcrafted painted clay tabletop board game icon, chunky simple shape readable at a very small size, warm daytime "
-    "studio lighting, centered single object filling the frame, solid pure white background #FFFFFF, no floor shadow, "
-    "no text, no watermark"
+ICON_STYLE = GOUACHE + (
+    "chunky simple shape readable at a very small size, centered single object filling the frame, solid pure white "
+    "background #FFFFFF, no floor shadow, no text, no watermark"
 )
 ICONS = {
     "sell-house": "Mini wooden house with a red tiled roof and a brass price tag hanging from it, ",
     "mortgage-seal": "Vintage red lacquer wax seal with a small brass key pressed into it, ",
     "gold-coin": "One thick embossed antique gold coin with a square hole in the middle, old Vietnamese coin style, ",
     "warning-pin": "Red wooden rubber stamp with a turned wooden handle and an exclamation mark, ",
+}
+CARD_STYLE = GOUACHE + "square storybook scene painted up to all four edges, one clear subject, bright warm daylight, no text, no watermark"
+# By what a card comes to, not one for each: several of them share a picture, as they share a drawing in the game.
+CARDS = {
+    "gain": "Red Vietnamese lucky money envelope bursting open with banknotes and old gold coins, ",
+    "loss": "Worn leather wallet lying open and empty with the last gold coin rolling away, ",
+    "jail": "Small old brick jail with a barred window and a big brass padlock, ",
+    "free": "Rolled paper with a red wax seal lying on a brass key in front of an open jail door, ",
+    "repair": "Little Vietnamese tube house under bamboo scaffolding with a hammer, a paint bucket and red roof tiles, ",
+    "festival": "Hoi An street at a village feast with silk lanterns, a big red drum and paper flags, ",
+    "blackout": "Vietnamese street at dusk with a tangled electricity pole, dark windows and one lit oil lamp, ",
 }
 MODELS = {
     "go-gate": "Miniature traditional Vietnamese three-arched village gate with curved red tiled roofs, front view, ",
@@ -178,13 +192,27 @@ def make_pictures(folder: str, prompts: dict[str, str], style: str) -> list[Path
     return targets
 
 
+def make_cards() -> list[Path]:
+    targets = [PUBLIC / "cards" / f"{name}.webp" for name in CARDS]
+    for target, (name, prompt) in zip(targets, CARDS.items()):
+        if not is_whole(target) and (original := paint(f"card-{name}", prompt + CARD_STYLE)):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            part = target.with_name("part-" + target.name)
+            Image.open(original).convert("RGB").resize((512, 512), Image.Resampling.LANCZOS).save(part, quality=86)
+            part.replace(target)
+    return targets
+
+
 def make_models() -> list[Path]:
     prompts = {name: AVATARS[name] + FIGURE_STYLE for name in AVATARS} | {name: MODELS[name] + FIGURE_STYLE for name in MODELS}
     targets = [PUBLIC / "models" / f"{name}.glb" for name in prompts]
     for target, (name, prompt) in zip(targets, prompts.items()):
-        if not is_whole(target) and (original := paint(name, prompt)):
+        # Under a name of its own, which keeps cut-out.mjs from making a portrait of it.
+        if not is_whole(target) and (original := paint(f"{name}-3d", prompt)):
             make(TMP / "raw_glb" / f"{name}.glb", SCULPTORS, original)
-    finish("optimize-glb.mjs")
+    if subprocess.run([sys.executable, ROOT / "scripts" / "stylize-glb-blender.py"], check=False).returncode:
+        # Without Blender, they are at least made small enough.
+        finish("optimize-glb.mjs")
     return targets
 
 
@@ -200,11 +228,12 @@ KINDS = {
     "avatars": lambda: make_pictures("avatars", AVATARS, FIGURE_STYLE),
     "icons": lambda: make_pictures("icons", ICONS, ICON_STYLE),
     "models": make_models,
+    "cards": make_cards,
 }
 
 
 def main() -> None:
-    wanted = sys.argv[1:] or list(KINDS)
+    wanted = [word for word in sys.argv[1:] if word != "--only"] or [kind for kind in KINDS if kind != "cards"]
     if unknown := set(wanted) - set(KINDS):
         sys.exit(f"Unknown: {', '.join(unknown)}. There are: {', '.join(KINDS)}")
     report = {}

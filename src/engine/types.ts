@@ -228,6 +228,8 @@ export interface GameState {
   riggedDiceLock?: boolean
   /** Without the lock: for how many rolls. */
   riggedRolls?: number
+  /** The host has changed something from the dashboard, so nobody can say who would have won. */
+  isTampered?: boolean
 }
 
 export type GameAction = { playerId: string } & (

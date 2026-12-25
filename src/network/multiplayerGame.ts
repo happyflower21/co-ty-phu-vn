@@ -457,11 +457,19 @@ export class MultiplayerGame {
   }
 
   /** Once per game, however often its result arrives. The host's id is new for every room. */
-  private countGame({ hostId, winnerId }: GameState, myId: string): void {
+  private countGame({ hostId, winnerId, isTampered }: GameState, myId: string): void {
+    if (isTampered) return
     if (read<{ lastGame: string }>(this.browserStorage, STATS_KEY)?.lastGame === hostId) return
     const { played, won } = this.readStats()
     const stats = { played: played + 1, won: won + (winnerId === myId ? 1 : 0) }
     write(this.browserStorage, STATS_KEY, { ...stats, lastGame: hostId })
+    this.set({ stats })
+  }
+
+  /** The game that was counted last stays known, or it would count again as long as its result is on the screen. */
+  resetStats = (): void => {
+    const stats = { played: 0, won: 0 }
+    write(this.browserStorage, STATS_KEY, { ...read<object>(this.browserStorage, STATS_KEY), ...stats })
     this.set({ stats })
   }
 

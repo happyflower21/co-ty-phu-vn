@@ -609,6 +609,16 @@ describe('dashboard', () => {
     expect(host.sync).toMatchObject({ isClockStopped: false, matchElapsedSec: -INTRO_MS / 1000 })
   })
 
+  it('leaves a mark on the game with whatever it does to the clocks', () => {
+    const deeds: ((room: HostRoom) => void)[] = [(room) => room.pauseTimers(true), (room) => room.setTurnLimit(false), (room) => room.setMatchRemainingSec(10)]
+    for (const deed of deeds) {
+      const { room, b } = table()
+      expect(b.sync.state.isTampered).toBeUndefined()
+      deed(room)
+      expect(b.sync.state.isTampered).toBe(true)
+    }
+  })
+
   it('jumps to the last seconds of the match, stopped or not', () => {
     const { room, host } = table()
     room.setTurnLimit(false)

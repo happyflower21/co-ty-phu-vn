@@ -25,4 +25,5 @@ dist-ssr
 
 # Made by scripts/generate-assets.py on the way to public/
 .venv-assets/
+__pycache__/
 tmp_assets/

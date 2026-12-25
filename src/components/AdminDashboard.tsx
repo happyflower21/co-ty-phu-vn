@@ -1,6 +1,6 @@
 import { Dices, Map as BoardIcon, Minus, PanelLeft, PanelRight, SearchCheck, Settings, Users, WalletCards, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { dropIn, MODEL_NAMES } from '../assets/dropIns'
+import { CARD_NAMES, dropIn, EFFECT_NAMES, ICON_NAMES, JINGLE_NAMES, MODEL_NAMES } from '../assets/dropIns'
 import { playMusic, playSound } from '../audio/soundEngine'
 import { BOARD, OWNABLE_TILES, setOf } from '../engine/boardData'
 import { CARDS } from '../engine/cardsData'
@@ -606,6 +606,8 @@ function SoundSection({ isMuted }: { isMuted: boolean }) {
       <Press onClick={() => playMusic('match')}>BGM Match</Press>
       <Press onClick={() => playMusic(null)}>Tắt nhạc</Press>
       <div className="col-span-full grid grid-cols-2 gap-x-2 gap-y-2.5">
+        <Press onClick={() => playSound('OPENING')}>Test Nhạc Khai cuộc</Press>
+        <Press onClick={() => playSound('FANFARE')}>Test Nhạc Chiến thắng</Press>
         <Press onClick={ring}>Đổ đôi</Press>
         <Press onClick={() => playSound('DRUM')}>Trống hội</Press>
         <Press onClick={() => playSound('BUILD')}>Mua nhà</Press>
@@ -679,17 +681,38 @@ function Inspector({ game, act }: { game: Multiplayer; act: Desk['act'] }) {
         )}
       </Group>
       <AssetCheck />
+      <StatsReset game={game} />
       <StateText state={state} act={act} />
     </>
   )
 }
 
+function StatsReset({ game }: { game: Multiplayer }) {
+  const [isAsking, setIsAsking] = useState(false)
+  const { played } = game.stats
+  const reset = () => {
+    if (isAsking) game.resetStats()
+    setIsAsking(!isAsking)
+  }
+  return (
+    <Group title="Thống kê trên máy này" columns={1}>
+      <Hint>Ván nào đã chỉnh từ Bảng Quản Trị thì không tính vào tỉ lệ thắng nữa. Nút dưới đây xóa cả những ván chơi thật.</Hint>
+      <Press isGrave={isAsking} disabled={!played} onClick={reset}>
+        {isAsking && played ? `Bấm lần nữa để xóa hết ${played} trận` : 'Xóa thống kê thắng/thua thử nghiệm'}
+      </Press>
+    </Group>
+  )
+}
+
 type Finding = 'REAL' | 'STALE' | 'SPARE' | 'UNKNOWN'
-const FILES = [
-  ...TOKENS.map((token) => `avatars/${token.toLowerCase()}.webp`),
-  ...['sell-house', 'mortgage-seal', 'gold-coin', 'warning-pin'].map((name) => `icons/${name}.webp`),
-  ...MODEL_NAMES.map((name) => `models/${name}.glb`),
-  ...['lobby', 'match'].map((name) => `audio/bgm-${name}.mp3`),
+const FILES: [title: string, paths: string[]][] = [
+  ['Nhạc nền (ACE-Step)', ['lobby', 'match'].map((name) => `audio/bgm-${name}.mp3`)],
+  ['Nhạc hiệu (YuE 2)', JINGLE_NAMES.map((name) => `audio/${name}.mp3`)],
+  ['Tiếng động (SFX)', EFFECT_NAMES.map((name) => `audio/${name}.mp3`)],
+  ['Linh vật', TOKENS.map((token) => `avatars/${token.toLowerCase()}.webp`)],
+  ['Icon', ICON_NAMES.map((name) => `icons/${name}.webp`)],
+  ['Mô hình 3D', MODEL_NAMES.map((name) => `models/${name}.glb`)],
+  ['Tranh thẻ (tùy chọn)', CARD_NAMES.map((name) => `cards/${name}.webp`)],
 ]
 const VERDICTS: Record<Finding, { text: string; ink: string }> = {
   REAL: { text: '✓ Đã có file thật', ink: 'text-leaf' },
@@ -715,34 +738,40 @@ async function lookFor(path: string): Promise<Finding> {
 }
 
 function AssetCheck() {
-  const [findings, setFindings] = useState<Finding[] | 'LOOKING' | null>(null)
+  const [findings, setFindings] = useState<Map<string, Finding> | 'LOOKING' | null>(null)
   const look = async () => {
     setFindings('LOOKING')
-    setFindings(await Promise.all(FILES.map(lookFor)))
+    const paths = FILES.flatMap(([, group]) => group)
+    setFindings(new Map(await Promise.all(paths.map(async (path) => [path, await lookFor(path)] as const))))
   }
-  const isDone = Array.isArray(findings)
+  const countReal = (all: Finding[]) => `${all.filter((finding) => finding === 'REAL').length}/${all.length}`
   return (
     <Group title="File trong public/" columns={1}>
       <Press disabled={findings === 'LOOKING'} onClick={look}>
         {findings === 'LOOKING' ? 'Đang kiểm tra…' : 'Kiểm tra Asset'}
       </Press>
-      {isDone && (
+      {findings instanceof Map && (
         <>
-          <p className="font-bold tabular-nums">
-            {findings.filter((finding) => finding === 'REAL').length}/{FILES.length} file thật
-          </p>
-          <ul className="grid gap-1.5">
-            {FILES.map((path, i) => {
-              const { text, ink } = VERDICTS[findings[i]]
-              const isMusic = path.startsWith('audio/')
-              return (
-                <li key={path} className="border-b border-print pb-1 text-[15px] leading-tight">
-                  <span className="block break-words">{path}</span>
-                  <b className={ink}>{isMusic && findings[i] === 'SPARE' ? '• Đang dùng nhạc có sẵn' : text}</b>
-                </li>
-              )
-            })}
-          </ul>
+          <p className="font-bold tabular-nums">{countReal([...findings.values()])} file thật</p>
+          {FILES.map(([title, paths]) => (
+            <div key={title}>
+              <h4 className="flex justify-between gap-2 pb-1 font-extrabold tabular-nums">
+                {title} <span>{countReal(paths.map((path) => findings.get(path)!))}</span>
+              </h4>
+              <ul className="grid gap-1.5">
+                {paths.map((path) => {
+                  const finding = findings.get(path)!
+                  const { text, ink } = VERDICTS[finding]
+                  return (
+                    <li key={path} className="border-b border-print pb-1 text-[15px] leading-tight">
+                      <span className="block break-words">{path}</span>
+                      <b className={ink}>{path.startsWith('audio/') && finding === 'SPARE' ? '• Đang dùng âm thanh có sẵn' : text}</b>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
         </>
       )}
     </Group>

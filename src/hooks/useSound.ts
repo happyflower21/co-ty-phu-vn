@@ -5,7 +5,7 @@ import { useRemembered } from './useRemembered'
 const LEVELS = Array.from({ length: 21 }, (_, i) => `${i * 5}`)
 
 /** What this browser wants to hear, and the music of the screen it is on. */
-export function useSound(track: Music, isTense: boolean) {
+export function useSound(track: Music | null, isTense: boolean) {
   const [power, setPower] = useRemembered('sound', ['ON', 'OFF'])
   const [music, setMusic] = useRemembered('music', ['50', ...LEVELS])
   const [effects, setEffects] = useRemembered('effects', ['100', ...LEVELS])

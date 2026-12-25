@@ -1,6 +1,7 @@
 CỜ TỶ PHÚ VIỆT NAM: CÁC FILE CÓ THỂ THẢ THÊM
 
-Thiếu file nào cũng được: game tự dùng mô hình, tranh vẽ và nhạc có sẵn.
+Thiếu file nào cũng được: game tự dùng mô hình, tranh vẽ, nhạc và tiếng động có sẵn.
+Xem file nào game đã nhận: Bảng Quản Trị, tab Kiểm tra, nút "Kiểm tra Asset".
 Tên file phải đúng từng chữ, toàn chữ thường.
 Khi chạy "npm run dev": thả file vào là trang tự nạp lại.
 Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" rồi mới đăng.
@@ -27,7 +28,7 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     hotel-lv3.glb          Cấp 3: khách sạn
 
   Đạo cụ:
-    for-sale-sign.glb      Biển gỗ cắm ở góc ô đang bán được hoặc thế chấp được
+    for-sale-sign.glb      Biển gỗ cắm ở góc ô đang bán được hoặc thế chấp được (đã có, dựng bằng Blender)
 
   Cách xuất file:
     - Kích thước tùy ý, game tự co cho vừa chỗ và đặt đáy chạm đất.
@@ -55,11 +56,37 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     Đuôi .webp, vuông 512 x 512, nền trong suốt. Thiếu file thì game dùng hình vẽ sẵn.
 
 
-4. NHẠC NỀN: public/audio/ (thiếu thì game tự gảy nhạc ngũ cung)
+4. NHẠC VÀ TIẾNG ĐỘNG: public/audio/*.mp3 (thiếu file nào thì game tự tạo tiếng đó)
 
+  Nhạc nền (ACE-Step), lặp lại liên tục nên cắt cho đầu và cuối khớp nhau:
     bgm-lobby.mp3          Trang chủ, tủ đồ và phòng chờ
-    bgm-match.mp3          Trong trận
-    Nhạc lặp lại liên tục, nên cắt cho đầu và cuối khớp nhau.
+    bgm-match.mp3          Trong trận, dừng khi ván kết thúc
+
+  Nhạc hiệu ngắn (YuE 2), phát một lần:
+    fanfare-start.mp3      Kéo rèm "Trận đấu bắt đầu!", nhạc nền tự nhỏ lại tới khi phát xong. Nên dài 3 đến 5 giây.
+    fanfare-win.mp3        Mở bảng kết quả. Nên dài 5 đến 10 giây.
+
+  Tiếng động (SFX), nạp sẵn vào bộ nhớ nên cắt sát, không để khoảng lặng ở đầu:
+    sfx-dice.mp3           Xúc xắc Ngà Cổ Điển và Gỗ Trắc Sơn Mài. Gốm Lam Bát Tràng và Rồng Vàng giữ tiếng riêng.
+                           Cả tiếng dài 1,35 giây, viên xúc xắc chạm bàn ở giây 0,46 / 0,81 / 1,05 / 1,2.
+    sfx-coins.mp3          Thu tiền, trả tiền
+    sfx-drum.mp3           Đổ đôi, độc quyền một khu
+    sfx-card.mp3           Lật thẻ, đổi đất
+    sfx-jail.mp3           Vào tù
+
+    Cả nhạc hiệu lẫn tiếng động đều theo thanh "Hiệu ứng (SFX)" trong Cài đặt. File hỏng thì game dùng tiếng có sẵn.
+
+
+5. TRANH TRÊN THẺ SỰ KIỆN: public/cards/*.webp (tùy chọn)
+
+    gain                   Được tiền
+    loss                   Mất tiền
+    jail                   Vào tù
+    free                   Giấy Thoát Tù
+    repair                 Sửa nhà
+    festival               Lễ Hội
+    blackout               Cúp Điện
+    Vuông 512 x 512, vẽ kín khung. Nhiều thẻ Cơ Hội, Khí Vận dùng chung một tranh. Thẻ đi tới ô khác luôn vẽ linh vật.
 
 
 TỰ TẠO FILE BẰNG SCRIPT (tùy chọn, cần Python 3 và mạng)
@@ -69,9 +96,23 @@ TỰ TẠO FILE BẰNG SCRIPT (tùy chọn, cần Python 3 và mạng)
     .venv-assets\Scripts\python scripts\generate-assets.py
 
     Chỉ tạo một loại: thêm music, avatars, icons hoặc models vào cuối lệnh.
+    Tranh trên thẻ chỉ tạo khi được gọi tên: thêm --only cards vào cuối lệnh.
+    Nhạc hiệu và tiếng động chưa có trong script này, bạn tự tạo rồi thả vào public/audio/.
     File nào có rồi thì giữ nguyên, nên hết lượt miễn phí trong ngày thì hôm sau chạy lại lệnh cũ là làm tiếp.
     Có token Hugging Face thì được nhiều lượt hơn: đặt vào biến môi trường HF_TOKEN trước khi chạy, đừng ghi vào file.
-    Nén riêng file .glb thô trong tmp_assets/raw_glb/: node scripts/optimize-glb.mjs
+
+
+BIẾN MÔ HÌNH THÔ TỪ HUNYUAN3D THÀNH ĐỒ THỦ CÔNG (cần Blender 4.2 trở lên)
+
+    Đặt file vào tmp_assets/raw_glb/, ví dụ tmp_assets/raw_glb/robot.glb, rồi chạy:
+    py scripts/stylize-glb-blender.py                         Mọi file mới
+    py scripts/stylize-glb-blender.py robot cub               Chỉ những file có tên
+    py scripts/stylize-glb-blender.py robot --render-avatar   Chụp lại cả ảnh đại diện từ mô hình
+
+    Kết quả nằm ở public/models/: khoảng 4.500 mặt, đứng giữa, cao hoặc rộng nhất là 1, bề mặt lì, màu ấm hơn, nén Draco và WebP.
+    Không có --render-avatar thì ảnh trong public/avatars/ giữ nguyên.
+    Thiếu for-sale-sign.glb thì lệnh này dựng lại biển gỗ.
+    Máy không có Blender thì chỉ nén được, không đổi chất liệu: node scripts/optimize-glb.mjs
 
 
 VẼ LẠI ẢNH ĐẠI DIỆN VÀ ICON BẰNG BLENDER (tùy chọn, cần Blender 4.2 trở lên, không cần mạng)

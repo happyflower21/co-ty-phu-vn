@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { dropIn } from '../assets/dropIns'
 import type { Token } from '../engine/types'
 import type { Art } from './newsTalk'
 import TokenFigure from './TokenFigure'
@@ -210,8 +211,13 @@ const ART: Record<Exclude<Art, 'AHEAD' | 'BACK'>, ReactNode> = {
 
 const DRAWN = { stroke: INK, strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-/** Fills its box. Purely visual: the card says in words what has happened. */
+/** Fills its box. Purely visual: the card says in words what has happened. A picture from public/cards/ goes before the drawing. */
 export default function SpotlightArt({ art, token }: { art: Art; token: Token }) {
+  const [isBroken, setIsBroken] = useState(false)
+  const url = dropIn(`cards/${art.toLowerCase()}.webp`)
+  if (url && !isBroken) {
+    return <img src={url} alt="" draggable={false} className="mx-auto h-full rounded-lg border-4 border-paper" onError={() => setIsBroken(true)} />
+  }
   if (art !== 'AHEAD' && art !== 'BACK') {
     return (
       <svg viewBox="0 0 240 150" className="size-full overflow-visible" aria-hidden="true" {...DRAWN}>

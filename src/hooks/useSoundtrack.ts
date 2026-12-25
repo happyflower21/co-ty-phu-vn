@@ -39,7 +39,6 @@ export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [
       return [['PAY', 0], ['BUILD', FALL_MS]]
     case 'JAIL':
       return [['WHISTLE', 0]]
-    case 'START':
     case 'MONOPOLY':
       return [['CHIME', 0]]
     case 'BANKRUPT':
@@ -76,9 +75,4 @@ export function useSoundtrack(news: NewsItem[], state: GameState, myId: string |
   useEffect(() => {
     if (walk !== null) playWalk()
   }, [walk])
-
-  const isOver = state.phase === 'GAME_OVER'
-  useEffect(() => {
-    if (isOver) playSound('FANFARE', 400)
-  }, [isOver])
 }

@@ -71,6 +71,15 @@ describe('rigged dice', () => {
   })
 })
 
+describe('a game that has been tampered with', () => {
+  it('says so to its end, even when it was done in silence', () => {
+    const rigged = admin(newGame(), { type: 'ADMIN_RIG_DICE', dice: [6, 4], silent: true })
+    expect(act(rigged, { type: 'ROLL_DICE', playerId: 'a' }).isTampered).toBe(true)
+    expect(act(newGame(), { type: 'ROLL_DICE', playerId: 'a' }).isTampered).toBeUndefined()
+    expect(admin(newGame(), { type: 'ADMIN_LOAD_STATE', state: JSON.parse(JSON.stringify(rigged)) }).isTampered).toBe(true)
+  })
+})
+
 describe('money', () => {
   it('is set to an amount, or changed by one but never below zero', () => {
     const s = newGame()
@@ -294,7 +303,7 @@ describe('a saved game', () => {
     for (const junk of [null, 7, 'x', [], {}, { players: [1, 2] }, { players: [{}, {}], rules: {}, decks: {}, properties: {} }]) load(junk)
     // Without any one of its parts, or with nonsense in it, it is none either.
     const whole = busy()
-    const spare = ['phase', 'hostId', 'trade', 'news', 'riggedDice']
+    const spare = ['phase', 'hostId', 'trade', 'news', 'riggedDice', 'isTampered']
     for (const key of Object.keys(whole)) {
       if (spare.includes(key)) continue
       const { [key as keyof GameState]: _, ...rest } = whole

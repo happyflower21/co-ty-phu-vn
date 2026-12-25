@@ -21,7 +21,9 @@ export default function App() {
   const isPlaying = state !== null && state.phase !== 'LOBBY'
   const isAtHome = state === null && status !== 'RECONNECTING'
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false)
-  const sound = useSound(isPlaying ? 'match' : 'lobby', useTension(state, game.matchStartedAt, game.clocksStoppedAt))
+  // The music of the match makes way for the fanfare of the winner.
+  const track = state?.phase === 'GAME_OVER' ? null : isPlaying ? 'match' : 'lobby'
+  const sound = useSound(track, useTension(state, game.matchStartedAt, game.clocksStoppedAt))
   const access = useAdminAccess()
   const [picker, setPicker] = useState<TilePicker | null>(null)
   useEffect(() => void loadGameScreen().catch(() => {}), [])

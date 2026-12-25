@@ -9,10 +9,7 @@ same picture, Image > Save As puts it into public/. And tmp_assets/preview_handd
 """
 
 import math
-import os
 import random
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -24,26 +21,9 @@ INK = "#382114"
 try:
     import bpy
 except ImportError:
-    bpy = None
+    from in_blender import run
 
-
-def find_blender():
-    """The newest one, wherever it is usually installed. BLENDER may name another one."""
-    folders = [Path(os.environ.get(name, "")) / "Blender Foundation" for name in ("ProgramFiles", "LOCALAPPDATA")]
-    installed = [path for folder in folders if folder.is_dir() for path in folder.glob("Blender */blender.exe")]
-    version = lambda path: [int(part) for part in path.parent.name.split()[-1].split(".") if part.isdigit()]
-    return os.environ.get("BLENDER") or shutil.which("blender") or max(installed, key=version, default=None)
-
-
-if bpy is None:
-    blender = find_blender()
-    if not blender:
-        sys.exit(
-            "Blender was not found. Install it from https://www.blender.org/download/ (into C:\\Program Files\\Blender Foundation\\),\n"
-            "or put the path of blender.exe into the environment variable BLENDER. Nothing has been changed."
-        )
-    command = [str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python", __file__, "--", *sys.argv[1:]]
-    sys.exit(subprocess.run(command).returncode)
+    run(__file__)
 
 import bmesh  # noqa: E402  (only there inside of Blender)
 import numpy as np  # noqa: E402
@@ -78,9 +58,12 @@ def sunlit(color, light):
 paints = {}
 
 
-def paint(color, depth=0.5, light=0.42):
-    """Three flat tones with brushed edges: a shadow, the paint itself, and where the sun is, some cream in it."""
-    key = (color, depth, light)
+def paint(color, depth=0.5, light=0.42, picture=None):
+    """Three flat tones with brushed edges: a shadow, the paint itself, and where the sun is, some cream in it.
+
+    With a `picture`, the same goes for whatever is painted on the thing already.
+    """
+    key = (color, depth, light, picture)
     if key in paints:
         return paints[key]
     material = paints[key] = bpy.data.materials.new(color)
@@ -116,19 +99,29 @@ def paint(color, depth=0.5, light=0.42):
     level = add("ShaderNodeRGBToBW", ("Color", seen.outputs["Color"]))
     dry = add("ShaderNodeMath", (0, hairs.outputs[0]), (1, 0.34), (2, -0.17), operation="MULTIPLY_ADD")
     tone = add("ShaderNodeMath", (0, level.outputs[0]), (1, dry.outputs[0]), operation="ADD")
-    ramp = add("ShaderNodeValToRGB", (0, tone.outputs[0]))
-    steps = [(0.0, shade(color, depth)), (0.36, shade(color, depth)), (0.43, color), (0.8, color), (0.9, sunlit(color, light))]
-    band = ramp.color_ramp
-    while len(band.elements) < len(steps):
-        band.elements.new(1)
-    for element, (at, step) in zip(band.elements, steps):
-        element.position = at
-        element.color = (*rgb(step), 1)
+
+    def ramp(dark, middle, bright):
+        node = add("ShaderNodeValToRGB", (0, tone.outputs[0]))
+        steps = [(0.0, dark), (0.36, dark), (0.43, middle), (0.8, middle), (0.9, bright)]
+        band = node.color_ramp
+        while len(band.elements) < len(steps):
+            band.elements.new(1)
+        for element, (at, step) in zip(band.elements, steps):
+            element.position = at
+            element.color = (*rgb(step), 1)
+        return node.outputs[0]
+
+    if picture:
+        there = add("ShaderNodeTexImage", image=picture)
+        shadow, sun = ramp(shade("#ffffff", depth), "#ffffff", "#ffffff"), ramp("#000000", "#000000", "#5c5142")
+        toned = add("ShaderNodeVectorMath", (0, there.outputs["Color"]), (1, shadow), (2, sun), operation="MULTIPLY_ADD").outputs[0]
+    else:
+        toned = ramp(shade(color, depth), color, sunlit(color, light))
     # Thicker here, thinner there.
     body = add("ShaderNodeMath", (0, blots.outputs[0]), (1, 0.36), (2, 0.83), operation="MULTIPLY_ADD")
     streak = add("ShaderNodeMath", (0, hairs.outputs[0]), (1, 0.2), (2, -0.1), operation="MULTIPLY_ADD")
     weight = add("ShaderNodeMath", (0, body.outputs[0]), (1, streak.outputs[0]), operation="ADD")
-    worn = add("ShaderNodeVectorMath", (0, ramp.outputs[0]), ("Scale", weight.outputs[0]), operation="SCALE")
+    worn = add("ShaderNodeVectorMath", (0, toned), ("Scale", weight.outputs[0]), operation="SCALE")
     glow = add("ShaderNodeEmission", ("Color", worn.outputs[0]))
     add("ShaderNodeOutputMaterial", ("Surface", glow.outputs[0]))
     return material
@@ -718,8 +711,9 @@ def ink_hulls(per_pixel):
         hull.parent = part
         hull.visible_shadow = False
         # The same mesh, so that it follows whatever somebody does to the part.
-        hull.material_slots[0].link = "OBJECT"
-        hull.material_slots[0].material = ink
+        for slot in hull.material_slots:
+            slot.link = "OBJECT"
+            slot.material = ink
         hull.vertex_groups.new(name="Shell")
         shell = hull.modifiers.new("Ink", "SOLIDIFY")
         shell.thickness = OUTLINE * part["ink"] * per_pixel
@@ -838,8 +832,8 @@ def set_up():
     return scene
 
 
-def draw(name):
-    build, folder, azimuth, stands = FIGURES[name]
+def draw(build, azimuth, stands, target, original):
+    """Puts the picture of whatever `build` makes into `target`, and leaves the scene in `original`, to change it by hand."""
     scene = set_up()
     build()
     per_pixel = light_and_camera(scene, azimuth, stands)
@@ -857,10 +851,9 @@ def draw(name):
     draw_lines(line_layer)
     stack(scene, paint_layer, line_layer)
 
-    target = ROOT / "public" / folder / f"{name}.webp"
     scene.render.filepath = str(target)
-    (TMP / "blend").mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=str(TMP / "blend" / f"{name}.blend"), compress=True)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(original), compress=True)
     bpy.ops.render.render(write_still=True)
     print(f"{target.relative_to(ROOT)}: {target.stat().st_size // 1024} KB")
 
@@ -885,10 +878,17 @@ def contact_sheet():
     image.save(filepath=str(TMP / "preview_handdrawn_sheet.png"))
 
 
-wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-unknown = [name for name in wanted if name not in FIGURES]
-if unknown:
-    sys.exit(f"No such picture: {', '.join(unknown)}. There are: {', '.join(FIGURES)}")
-for wanted_name in wanted or FIGURES:
-    draw(wanted_name)
-contact_sheet()
+def main():
+    wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    unknown = [name for name in wanted if name not in FIGURES]
+    if unknown:
+        sys.exit(f"No such picture: {', '.join(unknown)}. There are: {', '.join(FIGURES)}")
+    for name in wanted or FIGURES:
+        build, folder, azimuth, stands = FIGURES[name]
+        draw(build, azimuth, stands, ROOT / "public" / folder / f"{name}.webp", TMP / "blend" / f"{name}.blend")
+    contact_sheet()
+
+
+# stylize-glb-blender.py borrows the brush.
+if __name__ == "__main__":
+    main()

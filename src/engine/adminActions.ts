@@ -95,6 +95,7 @@ export function applyAdminAction(state: GameState, action: AdminAction, rng: Rng
   if (getAdminError(state, action)) return state
   const s = action.type === 'ADMIN_LOAD_STATE' ? seatAnew(action.state as GameState, state) : structuredClone(state)
   s.news = []
+  s.isTampered = true
   // Whatever else changes, an open offer may no longer be worth what it was.
   if (action.type !== 'ADMIN_RIG_DICE') s.trade = null
   const onTurn = () => s.players[s.currentPlayerIndex]

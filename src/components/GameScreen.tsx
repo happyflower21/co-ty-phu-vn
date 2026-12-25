@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { playSound } from '../audio/soundEngine'
 import { BOARD, deedAt } from '../engine/boardData'
 import type { GameEvent, GameState } from '../engine/types'
 import { useDueNews, useShown } from '../hooks/useClock'
@@ -115,6 +116,11 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
     return () => clearTimeout(timer)
   }, [isCurtainUp, introEndsAt, endIntro])
 
+  const isOpening = isIntro && isCurtainUp
+  useEffect(() => {
+    if (isOpening) playSound('OPENING')
+  }, [isOpening])
+
   const isBehind = due.length < game.news.length
   const isShowing = isIntro || spotlit !== null || isBehind
   // The cards in the corners do not tell what the dice are going to show, nor what a card does before it has been read.
@@ -137,6 +143,10 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
     deedAt(tile).kind === 'STREET' ? portraits[lookOf(tile, level)] : tilePicture(tile)
 
   const isOver = state.phase === 'GAME_OVER'
+  const isResultDue = isOver && !isShowing
+  useEffect(() => {
+    if (isResultDue) playSound('FANFARE')
+  }, [isResultDue])
   const [isResultFolded, setIsResultFolded] = useState(false)
   const folded = isOver
     ? isResultFolded && { label: 'Xem kết quả', onOpen: () => setIsResultFolded(false) }
@@ -249,10 +259,10 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
           />
         </div>
       )}
-      {isOver && !isShowing && !isResultFolded && (
+      {isResultDue && !isResultFolded && (
         <GameOverPanel game={game} state={state} onFold={() => setIsResultFolded(true)} />
       )}
-      {isIntro && isCurtainUp && <StartBanner state={state} myId={myId} onSkip={endIntro} />}
+      {isOpening && <StartBanner state={state} myId={myId} onSkip={endIntro} />}
       {curtain !== 'GONE' && <Curtain isOpening={isCurtainUp} onOpen={() => setCurtain('GONE')} />}
     </div>
   )

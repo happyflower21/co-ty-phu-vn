@@ -119,6 +119,96 @@ describe('sound', () => {
   })
 })
 
+describe('recordings', () => {
+  /** A page with these files, and what is played from them: which, when, and how loud the music is after each change. */
+  const broken = new Set<string>()
+  async function withFiles(...names: string[]) {
+    for (const name of names) files.add(`audio/${name}.mp3`)
+    const asked: string[] = []
+    const played: [name: string, at: number][] = []
+    const volumes: number[] = []
+    const { AudioContext, starts, contexts } = fakeAudio()
+    class Recorder extends AudioContext {
+      decodeAudioData = async (bytes: string) => {
+        if (broken.has(bytes)) throw new Error('not a sound')
+        return { name: bytes, duration: 4 }
+      }
+      createBufferSource = () => {
+        const source = { buffer: null as { name?: string } | null, connect: (next: object) => next, start: (at: number) => (source.buffer?.name ? played.push([source.buffer.name, at]) : starts.push(at)), stop() {} }
+        return source as never
+      }
+    }
+    class Audio {
+      play = async () => {}
+      pause = () => {}
+    }
+    await open({
+      Audio,
+      AudioContext: class extends Recorder {
+        createGain = () => ({ gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime: (to: number) => volumes.push(+to.toFixed(3)) }, connect: (next: object) => next }) as never
+      },
+      fetch: async (url: string) => (asked.push(url), { arrayBuffer: async () => url }),
+    })
+    touch()
+    await vi.advanceTimersByTimeAsync(0)
+    return { asked, played, volumes, starts, contexts }
+  }
+
+  it('take the place of what is made here, and nobody asks for those that are not there', async () => {
+    const { asked, played, starts } = await withFiles('sfx-coins', 'sfx-dice')
+    expect(asked.sort()).toEqual(['audio/sfx-coins.mp3', 'audio/sfx-dice.mp3'])
+    engine.playSound('COIN')
+    engine.playSound('DICE_WOOD', 500)
+    expect(played).toEqual([['audio/sfx-coins.mp3', 10], ['audio/sfx-dice.mp3', 10.5]])
+    expect(starts).toEqual([])
+    engine.playSound('WHISTLE')
+    engine.playSound('DICE_CERAMIC')
+    expect(played).toHaveLength(2)
+    expect(starts.length).toBeGreaterThan(0)
+  })
+
+  it('are heard once when two sounds come together that share one', async () => {
+    const { played } = await withFiles('sfx-drum')
+    engine.playSound('BELL')
+    engine.playSound('DRUM')
+    engine.playSound('CHIME', 2500)
+    expect(played.map(([, at]) => at)).toEqual([10, 12.5])
+  })
+
+  it('leave the sound that is made here when they are broken', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    broken.add('audio/sfx-card.mp3')
+    const { played, starts } = await withFiles('sfx-jail', 'sfx-card')
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+    engine.playSound('PAPER')
+    expect(starts.length).toBeGreaterThan(0)
+    engine.playSound('WHISTLE')
+    expect(played).toEqual([['audio/sfx-jail.mp3', 10]])
+  })
+
+  it('turn the music down for the start, and off for the winner, and bring it back', async () => {
+    const { volumes } = await withFiles('bgm-match', 'fanfare-start', 'fanfare-win')
+    engine.playMusic('match')
+    expect(volumes).toEqual([0.3])
+    engine.playSound('OPENING', 1000)
+    vi.advanceTimersByTime(999)
+    expect(volumes).toEqual([0.3])
+    vi.advanceTimersByTime(1)
+    expect(volumes).toEqual([0.3, 0.09])
+    vi.advanceTimersByTime(4000)
+    expect(volumes).toEqual([0.3, 0.09, 0.3])
+    engine.playSound('FANFARE')
+    vi.advanceTimersByTime(10)
+    // The next one starts before the first is over: it alone decides when the music comes back.
+    engine.playSound('OPENING', 2000)
+    vi.advanceTimersByTime(5900)
+    expect(volumes).toEqual([0.3, 0.09, 0.3, 0, 0.09])
+    vi.advanceTimersByTime(100)
+    expect(volumes.at(-1)).toBe(0.3)
+  })
+})
+
 describe('music', () => {
   /** Notes down which pieces are playing. */
   function fakePlayer() {
