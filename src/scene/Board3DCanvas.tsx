@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { GameState } from '../engine/types'
 import { loadModels } from './assetLoader'
 import { walkKey, walkOf } from './layout'
-import type { Arena } from './print'
+import type { Arena, Picks } from './print'
 import { Stage, type Light, type View } from './stage'
 import { loadFonts } from './textures'
 
@@ -21,6 +21,8 @@ interface Props {
   light: Light
   hasScenery: boolean
   selectedTile: number | null
+  /** The tiles to choose from, or null. Only they stay in the light. */
+  picks: Picks | null
   /** Position classes for the part of the screen that no panel covers: the board has to fit in there. */
   clearing: string
   /** Null for a click next to the tiles. */
@@ -35,7 +37,7 @@ interface Props {
 
 /** The three-dimensional table. Fills its nearest positioned ancestor. */
 export default function Board3DCanvas(props: Props) {
-  const { state, matchStartedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, clearing } = props
+  const { state, matchStartedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, picks, clearing } = props
   const { matchDurationSec } = state.rules
   const hostRef = useRef<HTMLDivElement>(null)
   const clearingRef = useRef<HTMLDivElement>(null)
@@ -80,6 +82,7 @@ export default function Board3DCanvas(props: Props) {
   useEffect(() => stage?.setAutoCamera(hasAutoCamera), [stage, hasAutoCamera])
   useEffect(() => stage?.setClock(matchStartedAt, matchDurationSec), [stage, matchStartedAt, matchDurationSec])
   useEffect(() => stage?.sync(state), [stage, state])
+  useEffect(() => stage?.pick(picks), [stage, state, picks])
   useEffect(() => stage?.look(view.name), [stage, view])
   useEffect(() => stage?.select(selectedTile), [stage, selectedTile])
 

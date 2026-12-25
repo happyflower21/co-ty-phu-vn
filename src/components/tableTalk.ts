@@ -14,7 +14,7 @@ import {
 } from '../engine/reducer'
 import type { BotPersonality, EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
 import type { Move } from '../network/protocol'
-import { money } from '../scene/print'
+import { money, type Picks } from '../scene/print'
 
 // What the panels around the board say and offer. Plain functions of the state, one player's view of it.
 
@@ -141,6 +141,25 @@ export function tileOffers(state: GameState, myId: string, tile: number): Offer[
     { move: { type: 'MORTGAGE', tile }, label: `Thế chấp (+${money(mortgageValue(tile))})` },
     { move: { type: 'UNMORTGAGE', tile }, label: `Chuộc lại (-${money(unmortgageCost(tile))})` },
   ])
+}
+
+/**
+ * The tiles that this player can pick on the board: for a festival or a blackout, or to raise money, which a debt
+ * asks for and `isRaising` stands for at any other time. Null when there is nothing to pick.
+ */
+export function picksFor(state: GameState, myId: string, isRaising: boolean): Picks | null {
+  const can = (type: 'APPLY_FESTIVAL' | 'APPLY_BLACKOUT' | 'SELL_HOUSE' | 'MORTGAGE', tile: number) =>
+    !getActionError(state, { type, tile, playerId: myId })
+  const picks: Picks = new Map(
+    OWNABLE_TILES.flatMap((tile): [number, { action: string; gain: string } | null][] => {
+      if (can('APPLY_FESTIVAL', tile) || can('APPLY_BLACKOUT', tile)) return [[tile, null]]
+      if (!isRaising && state.phase !== 'DEBT_RESOLUTION') return []
+      const { level } = state.properties[tile]
+      if (can('SELL_HOUSE', tile)) return [[tile, { action: 'Bán nhà', gain: `+${money(houseRefund(tile, level))}` }]]
+      return can('MORTGAGE', tile) ? [[tile, { action: 'Thế chấp', gain: `+${money(mortgageValue(tile))}` }]] : []
+    }),
+  )
+  return picks.size > 0 ? picks : null
 }
 
 /** What the player on turn is up to, to be read after their name. Null when there is nothing to wait for. */

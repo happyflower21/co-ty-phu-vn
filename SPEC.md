@@ -123,6 +123,8 @@
 - **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s, rồi tiền và huy hiệu trên thẻ góc mới đổi. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.
 - **Người khác mua đất:** dải băng `Đã mua [Tên ô]` lướt qua ~1,2s.
 - **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
+- **Bóng dự báo:** xúc xắc nằm yên (hoặc đọc xong thẻ) thì ô sắp tới hiện bóng mờ của quân đang đi, vòng xoay và bảng `"+8 · Hội An"`, các ô ở giữa có dấu chỉ đường tắt dần khi quân đi qua; 0,25s sau quân mới nhảy. Đường vào tù thì mọi thứ màu đỏ, đất đối thủ từ biệt thự trở lên thì chỉ viền bảng đỏ. Quân tới nơi thì bóng tan trong 0,2s.
+- **Chọn ô trên bàn:** khi thiếu nợ, khi bấm `Bán nhà / Thế chấp` trong lượt mình, hay khi chọn nơi mở Lễ Hội / Cúp Điện, cả bàn tối đi và chỉ những ô chọn được còn sáng, kèm bảng ghi việc sẽ làm và số tiền thu về. Bán hay thế chấp xong thì nhà (hoặc ô) bay lên tan đi cùng số tiền.
 - **Trên đỉnh:** diễn biến mới nhất; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
 - **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
   - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại (cả thẻ phai màu).

@@ -14,12 +14,14 @@ interface Props {
   state: GameState
   /** What brings back a decision that has been put aside, if there is one. */
   folded: { label: string; onOpen: () => void } | null
+  /** For picking what to sell or to pawn on the board, unless there is nothing of the kind. */
+  raising: { isOn: boolean; onFlip: () => void } | null
   /** Next to an open deed, a phone has no room for more than the button. */
   isCrowded: boolean
 }
 
 /** In the middle of the board: the next thing to do, or whom everybody is waiting for. */
-export default function TurnPrompt({ game, state, folded, isCrowded }: Props) {
+export default function TurnPrompt({ game, state, folded, raising, isCrowded }: Props) {
   const { phase, players, doublesCount, properties } = state
   const myId = game.myId!
   const actor = players.find((p) => p.id === activePlayerId(state))!
@@ -41,7 +43,9 @@ export default function TurnPrompt({ game, state, folded, isCrowded }: Props) {
 
   const offers = offersFor(state, myId)
   const main = offers.find((offer) => offer.isMain)
-  const button = folded ?? (main && { label: main.label, onOpen: () => game.play(main.move) })
+  const next = folded ?? (main && { label: main.label, onOpen: () => game.play(main.move) })
+  // While somebody picks a tile, there is nothing else to do, and a phone needs the room for the board.
+  const button = raising?.isOn ? { label: 'Xong', onOpen: raising.onFlip } : next
   if (!button) return null
   const isWorthSaying =
     phase === 'ROLL' ? actor.inJail || doublesCount > 0 : OWNABLE_TILES.some((i) => properties[i].ownerId === myId)
@@ -53,19 +57,32 @@ export default function TurnPrompt({ game, state, folded, isCrowded }: Props) {
         className="btn btn-brick pointer-events-auto min-h-13 rounded-full px-6 text-lg font-extrabold whitespace-nowrap lg:min-h-15 lg:px-8 lg:text-xl"
         onClick={button.onOpen}
       >
-        {phase === 'ROLL' && <Dices aria-hidden size={24} />}
+        {phase === 'ROLL' && !raising?.isOn && <Dices aria-hidden size={24} />}
         <span>
           {button.label} <Countdown {...clock} before="(" after="s)" />
         </span>
       </button>
-      {!folded && isWorthSaying && (
+      {(raising?.isOn || (!folded && isWorthSaying)) && (
         <p
           className={`max-w-64 rounded-md bg-paper px-3 py-1.5 text-sm leading-snug font-bold shadow-card lg:max-w-72 lg:text-[15px] portrait:-order-1 portrait:max-w-full ${isCrowded ? 'max-lg:hidden' : ''}`}
         >
-          {situation(state, myId)}
+          {raising?.isOn ? 'Bấm vào ô đang sáng để bán nhà hoặc thế chấp.' : situation(state, myId)}
         </p>
       )}
-      <OfferButtons game={game} offers={offers.filter((offer) => offer !== main)} />
+      {!raising?.isOn && (
+        <div className="flex flex-wrap justify-center gap-x-2 gap-y-2.5 lg:gap-x-3">
+          <OfferButtons game={game} offers={offers.filter((offer) => offer !== main)} />
+          {raising && (
+            <button
+              type="button"
+              className={`btn pointer-events-auto landscape:max-lg:px-2.5 low:px-2.5 ${isCrowded ? 'max-lg:hidden' : ''}`}
+              onClick={raising.onFlip}
+            >
+              Bán nhà / Thế chấp
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

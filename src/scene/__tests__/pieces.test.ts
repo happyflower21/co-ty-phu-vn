@@ -1,16 +1,18 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three'
+import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3, type MeshBasicMaterial, type Object3D } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, edit, newGame, own, roll, seededRng, setPlayer } from '../../engine/__tests__/helpers'
+import { act, draw, edit, newGame, own, roll, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
 import { OWNABLE_TILES } from '../../engine/boardData'
 import type { DiceSet, GameState } from '../../engine/types'
 import { nextAutoMove } from '../../network/autopilot'
 import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
 import { DICE_SETS } from '../../network/protocol'
 import { RAIL_Y, SEA_Y } from '../boardBuilder'
-import { BANDS, BOARD_YAW, CLOCK, DIE_FACES, onTile, SEA_HALF, spotOf, standingSpot, TILE_DEPTH, tileAt, walkOf } from '../layout'
+import { AIM_MS, BANDS, BOARD_YAW, CLOCK, DIE_FACES, onTile, SEA_HALF, spotOf, standingSpot, TILE_DEPTH, tileAt, walkOf } from '../layout'
 import { buildClock } from '../modelsBuilder'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
+import { WARNING_INK, type Picks } from '../print'
+import { lightIn } from '../sellPropertyHighlight'
 import { VIEWS } from '../stage'
 
 /** Whether there is a file for every model. Each holds a block that fills all of the room it can get. */
@@ -120,14 +122,125 @@ describe('figures and dice', () => {
     const { hopMs } = walkOf(s)!
     const pieces = open(s)
     expect(tileOf(pieces, 0)).toBe(0)
-    wait(pieces, DICE_MS + 2 * hopMs)
+    wait(pieces, DICE_MS + AIM_MS + 2 * hopMs)
     expect(tileOf(pieces, 0)).toBe(2)
     pieces.sync(edit(s, (d) => void (d.players[1].cash += 1)))
     wait(pieces, 3 * hopMs)
-    expect([wait(pieces, 500), shown(pieces), tileOf(pieces, 0)]).toEqual([false, [2, 3], 5])
+    // The dust below a figure takes a little longer to settle.
+    expect([wait(pieces, 700), shown(pieces), tileOf(pieces, 0)]).toEqual([false, [2, 3], 5])
 
     const later = open(act(s, { type: 'FINISH_MOVE', playerId: 'a' }))
     expect([wait(later, 0), shown(later), tileOf(later, 0)]).toEqual([false, [2, 3], 5])
+  })
+})
+
+describe('the ghost of a landing', () => {
+  const rolled = (s: GameState, ...pips: number[]) => act(s, { type: 'ROLL_DICE', playerId: 'a' }, () => (pips.shift()! - 0.5) / 6)
+  /** The tiles with a ghost on them, and whether it is a red one. */
+  const seen = (pieces: Pieces) =>
+    pieces['landings'].flatMap(({ ghost }) => {
+      const [{ root }, ring] = [ghost, ghost['ring']]
+      if (!ring.visible) return []
+      root.updateWorldMatrix(true, true)
+      const { color } = ring.material as MeshBasicMaterial
+      return [[tileAt(ring.getWorldPosition(new Vector3())), color.equals(new Color(WARNING_INK))]]
+    })
+
+  it('shows from the moment that the dice lie still until the figure stands there', () => {
+    const [start, moving] = [newGame(2), rolled(newGame(2), 2, 3)]
+    const { totalMs } = walkOf(moving)!
+    const pieces = open(start)
+    pieces.sync(moving)
+    expect([wait(pieces, DICE_MS - 1), seen(pieces)]).toEqual([true, []])
+    wait(pieces, AIM_MS / 2)
+    // Nobody has set off yet.
+    expect([tileOf(pieces, 0), seen(pieces)]).toEqual([0, [[5, false]]])
+    pieces.sync(edit(moving, (d) => void (d.players[1].cash += 1)))
+    expect(pieces['landings']).toHaveLength(1)
+    wait(pieces, totalMs - DICE_MS - AIM_MS / 2 - 100)
+    expect(seen(pieces)).toEqual([[5, false]])
+    const [{ ghost }] = pieces['landings']
+    pieces.sync(act(moving, { type: 'FINISH_MOVE', playerId: 'a' }))
+    wait(pieces, 500)
+    expect([wait(pieces, 500), seen(pieces), pieces['landings'], ghost.root.parent]).toEqual([false, [], [], null])
+  })
+
+  it.each<[string, GameState, [tile: number, isRed: boolean][]]>([
+    ['nobody who stays in jail', rolled(setPlayer(newGame(2), 'a', { position: 10, inJail: true }), 1, 2), []],
+    ['the way out of jail', rolled(setPlayer(newGame(2), 'a', { position: 10, inJail: true }), 3, 3), [[16, false]]],
+    ['the third double', rolled(edit(newGame(2), (d) => void (d.doublesCount = 2)), 2, 2), [[10, true]]],
+    ['the way to Vào Tù', rolled(setPlayer(newGame(2), 'a', { position: 25 }), 2, 3), [[30, true]]],
+    ['a card that sends back', draw(newGame(2), 'CHANCE', ({ kind }) => kind === 'MOVE_BY'), [[19, false]]],
+    ['a card that sends to jail', draw(newGame(2), 'CHANCE', ({ kind }) => kind === 'GO_TO_JAIL'), [[10, true]]],
+  ])('marks where it leads: %s', (_, state, expected) => {
+    // Whoever draws a card has walked there before.
+    const before = edit(state, (d) => {
+      Object.assign(d, { pendingSteps: null, lastCard: null, news: [] })
+      d.players[0].position = 22
+    })
+    const pieces = open(state.lastCard ? before : newGame(2))
+    pieces.sync(state)
+    wait(pieces, (state.lastCard ? SPOTLIGHT_MS : DICE_MS) + AIM_MS)
+    expect(seen(pieces)).toEqual(expected)
+  })
+
+  it('is gone as soon as somebody else is on turn', () => {
+    const moving = rolled(newGame(2), 2, 3)
+    const pieces = open(newGame(2))
+    pieces.sync(moving)
+    wait(pieces, DICE_MS + AIM_MS)
+    pieces.sync(edit(skipTurn(newGame(2)), (d) => void (d.players[0].position = 5)))
+    wait(pieces, 300)
+    expect([seen(pieces), pieces['landings']]).toEqual([[], []])
+  })
+})
+
+describe('tiles to choose from', () => {
+  const PICKS: Picks = new Map([[6, { action: 'Bán nhà', gain: '+110k' }], [8, { action: 'Thế chấp', gain: '+50k' }]])
+  const table = edit(own(newGame(2), 'a', [6, 8, 9]), (d) => void (d.properties[6].level = 1))
+  const marked = ({ highlight }: Pieces) => [...highlight['marks'].keys()]
+  const paintOf = (pieces: Pieces, tile: number) => {
+    const paints: string[] = []
+    pieces['tiles'].get(tile)!.group.traverse((part) => part instanceof Mesh && paints.push(part.material.uuid))
+    return paints.join()
+  }
+  const glow = (pieces: Pieces, ms: number) => {
+    for (let at = 0; at < ms; at += 50) {
+      vi.advanceTimersByTime(50)
+      pieces.highlight.animate(performance.now())
+    }
+  }
+
+  it('stand out within half a second, and nothing is left of that afterwards', () => {
+    const pieces = open(table)
+    const [house, land] = [6, 9].map((tile) => paintOf(pieces, tile))
+    pieces.pick(PICKS, false)
+    glow(pieces, 500)
+    expect([marked(pieces), pieces.highlight.shade, lightIn(1) < 0.5]).toEqual([[6, 8], 1, true])
+    expect([paintOf(pieces, 6) === house, paintOf(pieces, 9) === land]).toEqual([false, true])
+    expect([6, 9, null].map((tile) => pieces.highlight.hover(tile))).toEqual([true, false, false])
+    // Whatever has been sold in the meantime is no longer one of them.
+    pieces.pick(new Map([...PICKS].slice(1)), false)
+    expect([marked(pieces), paintOf(pieces, 6) === house]).toEqual([[8], true])
+    pieces.pick(null, false)
+    glow(pieces, 500)
+    expect([marked(pieces), pieces.highlight.shade, pieces.highlight['lit'].size]).toEqual([[], 0, 0])
+    expect([6, 9].map((tile) => paintOf(pieces, tile))).toEqual([house, land])
+  })
+
+  it('send off what gets sold or pawned, once', () => {
+    let s = edit(table, (d) => void Object.assign(d, { phase: 'END_TURN', canRoll: false }))
+    const pieces = open(s)
+    const leaving = () => pieces.highlight['farewells'].length
+    for (const [type, tile] of [['SELL_HOUSE', 6], ['MORTGAGE', 8]] as const) {
+      s = act(s, { type, tile, playerId: 'a' })
+      pieces.sync(s)
+      pieces.sync(edit(s, (d) => void (d.players[1].cash += 1)))
+      expect(leaving(), type).toBe(1)
+      glow(pieces, 1300)
+      expect(leaving(), type).toBe(0)
+    }
+    expect(open(s).highlight['farewells']).toEqual([])
   })
 })
 
@@ -178,6 +291,17 @@ describe('a throw of the dice', () => {
     // From its middle to the rail around the sea, which lies diagonally in front of whoever throws.
     const room = SEA_HALF - (Math.abs(x) + Math.abs(z)) / Math.SQRT2
     expect(cup['ground'].mat / 2).toBeLessThan(room)
+  })
+
+  it('keeps a shadow on the ground right below each die, from the hand to the end', () => {
+    const pieces = thrown([3, 4], 'WOOD')
+    for (let at = 0; at <= DICE_MS + 200; at += 100) {
+      wait(pieces, at ? 100 : 0)
+      for (const { mesh, shadow } of diceOf(pieces)) {
+        expect([shadow.position.x, shadow.position.z]).toEqual([mesh.position.x, mesh.position.z])
+        expect((shadow.material as MeshBasicMaterial).opacity).toBeGreaterThan(0.1)
+      }
+    }
   })
 
   it('shakes the table for a moment when the first die comes down', () => {

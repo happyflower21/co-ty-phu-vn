@@ -26,9 +26,10 @@ import { Kit } from './kit'
 import { BOARD_YAW, CLOCK, frameBoard, tileAt, type Framing } from './layout'
 import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
-import type { Arena } from './print'
+import type { Arena, Picks } from './print'
 import { Pieces } from './pieces'
 import { buildRiver, buildScenery, skyGradient, type Scenery } from './sceneryBuilder'
+import { lightIn } from './sellPropertyHighlight'
 import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
 
 export type View = 'diamond' | 'close' | 'flat'
@@ -78,6 +79,8 @@ const LINGER_MS = 900
 const RETURN_MS = 1200
 /** Pixels: just enough to feel the weight of the dice. */
 const JOLT = 5
+/** Up to this many pixels on its shorter side, a screen has no room for long signs on the tiles. */
+const SMALL_SCREEN = 560
 /** The river and the clouds are slow enough for half the usual frames. */
 const DRIFT_FRAME_MS = 30
 const DRIFT_SHADOW_MS = 300
@@ -130,6 +133,12 @@ export class Stage {
   /** Glides after the figure to look at. */
   private readonly focus = new Vector3()
   private seat = 0
+  private light: Light = 'day'
+  /** How far the light is down, for a choice between tiles. */
+  private shade = 0
+  private isPicking = false
+  /** Where the mouse is and has not been looked at yet. */
+  private pointedAt: { x: number; y: number } | null = null
 
   private hasAutoCamera = true
   /** CHASE: along with `walker`, away from the chosen view. LOOSE: the viewer has cut a flight or a chase short. */
@@ -247,6 +256,15 @@ export class Stage {
     this.redraw()
   }
 
+  /** Turns the light down on everything but these tiles. To be told after every `sync`. */
+  pick(picks: Picks | null): void {
+    const { clientWidth, clientHeight } = this.host
+    this.isPicking = picks !== null
+    this.pieces.pick(picks, Math.min(clientWidth, clientHeight) < SMALL_SCREEN)
+    this.renderer.domElement.style.cursor = ''
+    this.redraw()
+  }
+
   /** Without a start, the clock stands still. */
   setClock(startedAt: number | null, limitSec: number | null): void {
     this.match = { startedAt, limitSec }
@@ -280,11 +298,11 @@ export class Stage {
   }
 
   setLight(light: Light): void {
-    const { sun, power, from, room, sky } = LIGHTS[light]
+    const { sun, from, sky } = LIGHTS[light]
+    this.light = light
     this.sun.color.set(sun)
-    this.sun.intensity = power
     this.sun.position.set(...from).setLength(24)
-    this.scene.environmentIntensity = room
+    this.dim()
     // The haze ends in the color that the sky begins with.
     this.scene.fog!.color.set(sky[0])
     const { material } = this.sky
@@ -292,6 +310,15 @@ export class Stage {
     material.map = skyGradient(sky)
     material.needsUpdate = true
     this.redraw()
+  }
+
+  private dim(): void {
+    const { power, room } = LIGHTS[this.light]
+    const left = lightIn(this.shade)
+    this.sun.intensity = power * left
+    this.scene.environmentIntensity = room * left
+    this.sky.material.color.setScalar(left)
+    this.isDirty = true
   }
 
   /** The cities are only built when they are wanted for the first time. */
@@ -331,6 +358,18 @@ export class Stage {
     // Including the frame in which something has come to rest.
     if (isMoving || this.wasMoving) this.redraw()
     this.wasMoving = isMoving
+    const { highlight } = this.pieces
+    // None of it throws a shadow.
+    if (highlight.animate(now)) this.isDirty = true
+    if (highlight.shade !== this.shade) {
+      this.shade = highlight.shade
+      this.dim()
+    }
+    if (this.isPicking && this.pointedAt) {
+      const { x, y } = this.pointedAt
+      this.renderer.domElement.style.cursor = highlight.hover(this.tileUnder(x, y)) ? 'pointer' : ''
+      this.pointedAt = null
+    }
     const jolt = isCalm() ? 0 : this.pieces.cup.joltAt(now) * JOLT
     if (jolt !== this.jolt) {
       this.jolt = jolt
@@ -445,7 +484,8 @@ export class Stage {
       // Everybody gets to read the sum first.
       return this.flyTo('chase', Math.max(now, this.pieces.cup.readAt))
     }
-    if (this.mode === 'CHASE' && !this.isOnSpot && departure === Infinity) {
+    // Whoever looks for a tile has to see all of them.
+    if (this.mode === 'CHASE' && (!this.isOnSpot || this.isPicking) && departure === Infinity) {
       this.homeAt = Math.min(this.homeAt, now + LINGER_MS)
     }
     if (this.mode !== 'HOME' && now >= this.homeAt) this.look(this.view!)
@@ -550,6 +590,13 @@ export class Stage {
     }
     canvas.addEventListener('pointerup', lift)
     canvas.addEventListener('pointercancel', lift)
+    canvas.addEventListener('pointermove', ({ pointerType, buttons, x, y }) => {
+      if (pointerType === 'mouse' && buttons === 0) this.pointedAt = { x, y }
+    })
+    canvas.addEventListener('pointerleave', () => {
+      this.pointedAt = null
+      this.pieces.highlight.hover(null)
+    })
     canvas.addEventListener('wheel', () => {
       this.takeOver()
       if (fingers.size === 0) this.letGo()
@@ -565,7 +612,8 @@ export class Stage {
     this.board.traverseVisible((object) => {
       if (object.userData.tile !== undefined) standing.push(object)
     })
-    const [hit] = raycaster.intersectObjects(standing)
+    // The signs are drawn on top of everything.
+    const [hit] = [...raycaster.intersectObjects(this.pieces.highlight.signs), ...raycaster.intersectObjects(standing)]
     for (let object: Object3D | null = hit?.object; object; object = object.parent) {
       if (object.userData.tile !== undefined) return object.userData.tile
     }

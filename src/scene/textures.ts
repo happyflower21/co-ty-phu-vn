@@ -11,10 +11,12 @@ export type Painter = CanvasRenderingContext2D
 type RGB = readonly [r: number, g: number, b: number]
 
 const FONT = '"Be Vietnam Pro", sans-serif'
-const INK = '#2f2018'
+export const INK = '#2f2018'
 const INK_SOFT = '#67503d'
 const PAPER = '#fbf4e2'
 const TILE_PAPER = '#fffdf7'
+/** Of the small signs above the board. */
+export const PAPER_WHITE = '#fffaf0'
 const BRICK = '#a8321f'
 
 /** Canvas text silently falls back to another font unless the web font is there first. */
@@ -236,6 +238,12 @@ function fitText(g: Painter, text: string, width: number, height: number, larges
     const isFitting = lines.length * size * 1.14 <= height && lines.every((line) => g.measureText(line).width <= width)
     if (isFitting || size < 6) return { size, lines }
   }
+}
+
+/** Of a single line. */
+export function textWidth(g: Painter, text: string, size: number, weight = 800): number {
+  g.font = `${weight} ${size}px ${FONT}`
+  return g.measureText(text).width
 }
 
 export function printText(
@@ -1081,6 +1089,37 @@ export function softSpot(): Texture {
       g.fillRect(0, 0, 128, 128)
     }),
   )
+}
+
+/** What leads to the place where a figure is about to come down, stamped in white, so that materials can tint it. */
+export function footprints(): Record<'ring' | 'step', Texture> {
+  const stamp = (paint: (g: Painter) => void) =>
+    picture(
+      canvas(256, 256, (g) => {
+        g.translate(128, 128)
+        g.strokeStyle = g.fillStyle = '#ffffff'
+        paint(g)
+      }),
+    )
+  return {
+    /** A broken circle with four arrows that point at its middle. */
+    ring: stamp((g) => {
+      for (let i = 0; i < 4; i++) {
+        g.rotate(Math.PI / 2)
+        g.lineWidth = 15
+        g.beginPath()
+        g.arc(0, 0, 100, 0.2, Math.PI / 2 - 0.2)
+        g.stroke()
+        fill(g, 'M-19-124L19-124L0-86z', '#ffffff')
+      }
+      g.lineWidth = 4
+      g.beginPath()
+      g.arc(0, 0, 80, 0, 7)
+      g.stroke()
+    }),
+    /** An arrowhead, pointing up. */
+    step: stamp((g) => fill(g, 'M0-84L92 34L56 72L0 0L-56 72L-92 34z', '#ffffff')),
+  }
 }
 
 /** A painted signboard, `aspect` times as wide as it is high. */

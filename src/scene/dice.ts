@@ -8,19 +8,17 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
-  Sprite,
-  SpriteMaterial,
   Vector3,
   type Mesh,
   type MeshBasicMaterial,
-  type PerspectiveCamera,
 } from 'three'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
-import { ringMarks, sumTag } from './diceTextures'
+import { ringMarks } from './diceTextures'
 import { DIE_TURNS, type Point } from './layout'
 import { buildDecal, buildDice, DIE_ROUNDING, DIE_SIZE, dressDice, groundShadow, type DieModel } from './modelsBuilder'
 import { isCalm } from './studio'
+import { Tag } from './tags'
 import type { softSpot } from './textures'
 
 // A throw of the dice, from the hand to the sum that comes up above them. Where everything is at any moment
@@ -95,6 +93,7 @@ const VERMILION = new Color('#d5331f')
 /** The most that can be in the air at a time: a double with the dragon dice. */
 const MOST_BITS = 260
 
+const SUM_LOOK = { edge: '#5b3417', line: '#c89b54' }
 const TAG_MS = 1350
 const FADE_MS = 330
 /** From then on, the sum has been read, and the camera may look at something else. */
@@ -112,8 +111,9 @@ export class DiceCup {
   private readonly rings: Ring[]
   private bits: Bit[] = []
   private readonly swarm: InstancedMesh
-  private readonly tag = sumTag()
-  private readonly label: Sprite
+  /** The sum that comes up above them. */
+  private readonly tag = new Tag((unit) => clamp(unit * 1.6, 46, 64))
+  private readonly label = this.tag.sprite
   /** When both dice lie still. */
   private restsAt = -Infinity
   private endsAt = -Infinity
@@ -140,19 +140,7 @@ export class DiceCup {
     // From the start, because a mesh without colors needs another shader.
     this.swarm.setColorAt(0, VERMILION)
     this.swarm.frustumCulled = false
-    this.label = new Sprite(
-      new SpriteMaterial({ map: this.tag.map, sizeAttenuation: false, depthTest: false, fog: false, toneMapped: false }),
-    )
-    this.label.center.set(0.5, 0)
-    this.label.renderOrder = 9
     this.label.position.y = ground.y + DIE_SIZE * (1 + ground.size)
-    this.label.onBeforeRender = (renderer, _, camera) => {
-      // 64 pixels high on every screen, whatever lens the camera uses at the moment.
-      const { fov } = camera as PerspectiveCamera
-      const height = (2 * Math.tan(MathUtils.degToRad(fov / 2)) * 64) / renderer.domElement.clientHeight
-      this.label.scale.set(height * 4, height, 1).multiplyScalar(this.label.userData.pop)
-      this.label.updateMatrixWorld()
-    }
     this.root.add(...this.rings.map(({ mesh }) => mesh), this.swarm, this.label)
     this.animate(0)
   }
@@ -177,7 +165,9 @@ export class DiceCup {
     }
     this.restsAt = thrownAt + DICE_MS
     this.endsAt = this.restsAt + TAG_MS
-    this.tag.write(values)
+    const sum = values[0] + values[1]
+    if (values[0] === values[1]) this.tag.write(`${sum} · ĐỔ ĐÔI!`, { ...SUM_LOOK, ink: '#a8321f', size: 56 })
+    else this.tag.write(`${sum}`, { ...SUM_LOOK, size: 74 })
     this.label.position.x = (this.dice[0].rest.x + this.dice[1].rest.x) / 2
     this.label.position.z = (this.dice[0].rest.z + this.dice[1].rest.z) / 2
     for (const ring of this.rings) ring.startsAt = -Infinity
@@ -197,7 +187,7 @@ export class DiceCup {
     label.material.opacity = clamp((TAG_MS - since) / FADE_MS, 0, 1)
     // Jumps up a little too far, and settles.
     const t = this.isPlain ? 1 : clamp(since / 260, 0, 1)
-    label.userData.pop = 1 + 0.45 * Math.sin(t * Math.PI) * (1 - t) - 0.5 * (1 - t) ** 3
+    this.tag.pop = 1 + 0.45 * Math.sin(t * Math.PI) * (1 - t) - 0.5 * (1 - t) ** 3
     return now < this.endsAt
   }
 

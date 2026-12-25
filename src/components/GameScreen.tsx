@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BOARD, deedAt } from '../engine/boardData'
 import type { GameEvent, GameState } from '../engine/types'
 import { useDueNews, useShown } from '../hooks/useClock'
@@ -26,7 +26,7 @@ import PurchaseRibbon from './PurchaseRibbon'
 import SettingsMenu from './SettingsMenu'
 import SpotlightArt from './SpotlightArt'
 import StartBanner from './StartBanner'
-import { decisionFor, needsPanel, offersFor, situation, tileOffers, type Decision } from './tableTalk'
+import { decisionFor, needsPanel, offersFor, picksFor, situation, tileOffers, type Decision } from './tableTalk'
 import TileDeedPopover from './TileDeedPopover'
 import TopBar from './TopBar'
 import TurnPrompt from './TurnPrompt'
@@ -117,6 +117,12 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
   const [foldedKey, setFoldedKey] = useState<string | null>(null)
   const isDeciding = !isShowing && decision !== null && foldedKey !== decisionKey
   const hasPanel = !isShowing && needsPanel(state, myId)
+  /** For how long somebody who wants to sell or pawn picks from the board: until they are done, or the game goes on. */
+  const raisingKey = `${state.turn} ${state.phase} ${state.doublesCount}`
+  const [raisedAt, setRaisedAt] = useState<string | null>(null)
+  const isRaising = raisedAt === raisingKey && !isDeciding
+  const picks = useMemo(() => (isShowing ? null : picksFor(state, myId, isRaising)), [state, myId, isRaising, isShowing])
+  const canRaise = useMemo(() => picksFor(state, myId, true) !== null, [state, myId])
   const pictureOf = (tile: number, level: number) =>
     deedAt(tile).kind === 'STREET' ? portraits[lookOf(tile, level)] : tilePicture(tile)
 
@@ -144,6 +150,7 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
         light={light}
         hasScenery={hasScenery}
         selectedTile={selectedTile}
+        picks={picks}
         clearing={clearing}
         onSelectTile={setSelectedTile}
         onMoveShown={game.finishMove}
@@ -197,6 +204,7 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
               game={game}
               state={state}
               folded={folded || null}
+              raising={canRaise ? { isOn: isRaising, onFlip: () => setRaisedAt(isRaising ? null : raisingKey) } : null}
               isCrowded={selectedTile !== null}
             />
           )}

@@ -20,6 +20,7 @@ import {
   TorusGeometry,
   ZeroFactor,
   type BufferGeometry,
+  type Material,
   type Texture,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -752,9 +753,9 @@ export function buildClock(paints: Paints): { root: Group; write: ReturnType<typ
   return { root: root.add(face), write }
 }
 
-/** A bright line around the chosen tile. */
-export function buildSelection(isCorner: boolean): Mesh {
-  const [w, d] = [(isCorner ? TILE_DEPTH : 1) / 2 + 0.03, TILE_DEPTH / 2 + 0.03]
+/** A bright line around the chosen tile, `grow` outside of its edge. */
+export function buildSelection(isCorner: boolean, grow = 0.03): Mesh {
+  const [w, d] = [(isCorner ? TILE_DEPTH : 1) / 2 + grow, TILE_DEPTH / 2 + grow]
   const outline = (inset: number, radius: number) => {
     const [x, y] = [w - inset, d - inset]
     const path = new Path()
@@ -808,6 +809,14 @@ export function buildDust(): Mesh {
     return new SphereGeometry(size, 10, 7).translate(Math.cos(angle) * 0.34, size * 0.7, Math.sin(angle) * 0.34)
   })
   return new Mesh(mergeGeometries(puffs), new MeshStandardMaterial({ color: '#dcc394', roughness: 1, transparent: true }))
+}
+
+/** Lets such a cloud spread and fade. `since` goes from 0 to 1, when it is gone. */
+export function puff(dust: Mesh, since: number, reach: number): void {
+  const spread = (0.5 + 0.8 * Math.sqrt(since)) * reach
+  dust.visible = since < 1
+  dust.scale.set(spread, 1 - since * 0.8, spread)
+  ;(dust.material as Material).opacity = 1 - since * since
 }
 
 /** A flat picture lying just above the ground, and only there: beyond the edge of a turntable, nothing of it is seen. */

@@ -3,7 +3,7 @@ import { act, draw, edit, landOn, newGame, own, seededRng, setPlayer, skipTurn }
 import { BOARD, OWNABLE_TILES } from '../../engine/boardData'
 import { activePlayerId } from '../../engine/reducer'
 import type { EndReason, GameAction, GameState } from '../../engine/types'
-import { decisionFor, doingOf, needsPanel, offersFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
+import { decisionFor, doingOf, needsPanel, offersFor, picksFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
 
 function allOffers(s: GameState, id: string) {
   const decision = decisionFor(s, id)
@@ -160,6 +160,34 @@ describe('who has to look at the bottom of the screen', () => {
     ],
   ])('%s', (_, s, expected) => {
     expect(s.players.map(({ id }) => id).filter((id) => needsPanel(s, id))).toEqual(expected)
+  })
+})
+
+describe('the tiles that can be picked on the board', () => {
+  const land = own(own(newGame(), 'a', [6, 8, 11]), 'b', [9])
+  const table = edit(land, (d) => {
+    d.properties[6].level = 2
+    d.properties[11].mortgaged = true
+  })
+  const mine = (s: GameState, id = 'a', isRaising = false) => {
+    const picks = picksFor(s, id, isRaising)
+    return picks && [...picks].map(([tile, pick]) => [tile, pick?.action ?? null, pick?.gain ?? null])
+  }
+  const MONEY = [[6, 'Bán nhà', '+50k'], [8, 'Thế chấp', '+50k']]
+
+  it('raise money for a debt, or whenever their owner wants to', () => {
+    const broke = landOn(setPlayer(own(table, 'b', [39], { level: 3 }), 'a', { cash: 10 }), 39)
+    expect(broke.phase).toBe('DEBT_RESOLUTION')
+    expect([mine(broke), mine(broke, 'b'), mine(broke, 'b', true)]).toEqual([MONEY, null, null])
+    const idle = edit(table, (d) => void Object.assign(d, { phase: 'END_TURN', canRoll: false }))
+    expect([mine(idle), mine(idle, 'a', true), mine(idle, 'b', true)]).toEqual([null, MONEY, null])
+  })
+
+  it('are those that a card can do something to', () => {
+    const festival = draw(table, 'CHANCE', ({ kind }) => kind === 'FESTIVAL')
+    const blackout = draw(table, 'CHANCE', ({ kind }) => kind === 'BLACKOUT')
+    expect([mine(festival), mine(festival, 'b')]).toEqual([[[6, null, null], [8, null, null]], null])
+    expect([mine(blackout), mine(blackout, 'b')]).toEqual([[[9, null, null]], null])
   })
 })
 

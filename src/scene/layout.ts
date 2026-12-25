@@ -1,5 +1,6 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three'
 import { BOARD, JAIL_TILE } from '../engine/boardData'
+import { getRent } from '../engine/reducer'
 import type { GameState, Player } from '../engine/types'
 import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 
@@ -125,12 +126,15 @@ export function standingSpot(players: readonly Seated[], seat: number): Point {
 // ---------- Moving ----------
 
 const HOP_MS = 290
+/** Between the end of a throw or a card and the first hop: time to see where it leads. */
+export const AIM_MS = 250
 /** A card can send a figure almost once around the board, which must not take forever. */
 const LONGEST_WALK_MS = 4200
 
 export interface Walk {
   /** Only a roll throws the dice. The walk that a card asks for follows once everybody has read the card. */
   hasDice: boolean
+  /** Until the first hop. */
   startMs: number
   /** The tiles stepped on, in order. */
   tiles: number[]
@@ -151,7 +155,7 @@ export function walkOf(state: GameState): Walk | null {
   const hopMs = Math.min(HOP_MS, LONGEST_WALK_MS / Math.max(count, 1))
   // The engine clears the last card on every roll, so a card on the table means that it moves us.
   const hasDice = lastCard === null
-  const startMs = hasDice ? DICE_MS : SPOTLIGHT_MS
+  const startMs = (hasDice ? DICE_MS : SPOTLIGHT_MS) + AIM_MS
   return { hasDice, startMs, tiles, hopMs, totalMs: startMs + count * hopMs }
 }
 
@@ -159,6 +163,22 @@ export function walkOf(state: GameState): Walk | null {
 export function walkKey(state: GameState): string | null {
   const { position } = state.players[state.currentPlayerIndex]
   return walkOf(state) && `${rollKey(state)} ${position} ${state.pendingSteps}`
+}
+
+/** From this level on, the rent for somebody else's building hurts. */
+const STEEP_LEVEL = 2
+
+/** What the sign says above the place where the player on turn is about to come down, on foot or straight in jail. */
+export function landingSign(state: GameState): { text: string; isPerilous: boolean; leadsToJail: boolean } {
+  const { pendingSteps, properties } = state
+  const { id } = state.players[state.currentPlayerIndex]
+  const tile = walkOf(state)?.tiles.at(-1)
+  if (tile === undefined) return { text: 'Vào Tù', isPerilous: true, leadsToJail: true }
+  const leadsToJail = BOARD[tile].kind === 'GO_TO_JAIL'
+  const { ownerId, level } = properties[tile] ?? {}
+  const isSteep = !!ownerId && ownerId !== id && level >= STEEP_LEVEL && getRent(state, tile) > 0
+  const place = tile === JAIL_TILE ? 'Thăm Tù' : BOARD[tile].name
+  return { text: `${pendingSteps! < 0 ? '−' : '+'}${Math.abs(pendingSteps!)} · ${place}`, isPerilous: leadsToJail || isSteep, leadsToJail }
 }
 
 /**

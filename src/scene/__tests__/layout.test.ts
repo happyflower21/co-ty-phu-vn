@@ -5,6 +5,7 @@ import { BOARD, JAIL_TILE } from '../../engine/boardData'
 import type { GameState } from '../../engine/types'
 import { DICE_MS } from '../../network/pace'
 import {
+  AIM_MS,
   BOARD_HALF,
   BOARD_YAW,
   CELL,
@@ -12,6 +13,7 @@ import {
   DIE_FACES,
   DIE_TURNS,
   frameBoard,
+  landingSign,
   onTile,
   rollKey,
   SEA_HALF,
@@ -144,7 +146,7 @@ describe('walks', () => {
       expect(walk.hasDice).toBe(true)
       expect(walk.tiles).toHaveLength(dice[0] + dice[1])
       expect(walk.tiles[0]).toBe((position + 1) % 40)
-      expect(walk.totalMs).toBeCloseTo(DICE_MS + walk.tiles.length * walk.hopMs)
+      expect(walk.totalMs).toBeCloseTo(DICE_MS + AIM_MS + walk.tiles.length * walk.hopMs)
       const arrived = walk.tiles.at(-1)!
       if (BOARD[arrived].kind === 'STREET') {
         expect(act(moving, { type: 'FINISH_MOVE', playerId: 'a' }).players[0].position).toBe(arrived)
@@ -174,6 +176,28 @@ describe('walks', () => {
     const second = draw(newGame(2), 'CHANCE', (effect) => effect.kind === 'MOVE_BY')
     expect(rollKey(second)).toBe(rollKey(first))
     expect(walkKey(second)).not.toBe(walkKey(first))
+  })
+})
+
+describe('the sign above a landing', () => {
+  const heading = (tile: number, steps: number, change: (d: GameState) => void = () => {}) =>
+    landingSign(edit(newGame(2), (d) => {
+      Object.assign(d, { phase: 'MOVING', pendingSteps: steps, dice: [1, 2] })
+      d.players[0].position = (tile - steps + 40) % 40
+      change(d)
+    }))
+
+  it.each<[string, ReturnType<typeof heading>, text: string, isPerilous: boolean, leadsToJail: boolean]>([
+    ['a street', heading(13, 8), '+8 · Hội An', false, false],
+    ['a visit to the jail', heading(10, 3), '+3 · Thăm Tù', false, false],
+    ['Vào Tù', heading(30, 5), '+5 · Vào Tù', true, true],
+    ['three steps back', heading(19, -3), '−3 · Đà Lạt', false, false],
+    ['a hotel of somebody else', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'b', level: 3 })), '+8 · Hội An', true, false],
+    ['a hotel without power', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'b', level: 3, blackoutUntil: 99 })), '+8 · Hội An', false, false],
+    ['a hotel of your own', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'a', level: 3 })), '+8 · Hội An', false, false],
+    ['no walk at all', landingSign(newGame(2)), 'Vào Tù', true, true],
+  ])('warns of %s when it should', (_, sign, text, isPerilous, leadsToJail) => {
+    expect(sign).toEqual({ text, isPerilous, leadsToJail })
   })
 })
 

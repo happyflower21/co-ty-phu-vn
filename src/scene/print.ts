@@ -30,6 +30,9 @@ export const GROUP_INK: Record<ColorGroup, string> = {
 /** Backs of the two decks. Dark enough for small print in paper color. */
 export const DECK_INK: Record<DeckKind, string> = { CHANCE: '#bb4723', FORTUNE: '#2c7a68' }
 
+/** For signs that nobody likes to see. */
+export const WARNING_INK = '#b8311f'
+
 /** Tiles that belong to no color get one from their drawing: iron for the stations, zinc for the companies. */
 export function inkOf(index: number): string {
   const tile = BOARD[index]
@@ -118,6 +121,9 @@ export const ARENAS = Object.keys(ARENA_NAMES) as Arena[]
 
 /** 600 -> 600k, 1500 -> 1.5M */
 export const money = (amount: number): string => (amount >= 1000 ? `${amount / 1000}M` : `${amount}k`)
+
+/** The tiles that a player can pick on the board now, with what that does and brings in, if it is money. */
+export type Picks = ReadonlyMap<number, { action: string; gain: string } | null>
 
 /** How a tile is printed once it belongs to somebody. */
 export interface Face {

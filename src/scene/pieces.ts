@@ -5,8 +5,11 @@ import type { GameState } from '../engine/types'
 import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 import { RAIL_Y, SEA_Y } from './boardBuilder'
 import { DiceCup } from './dice'
+import { LandingGhost } from './landingGhost'
 import {
+  AIM_MS,
   BOARD_YAW,
+  landingSign,
   lookOf,
   rollKey,
   spotOf,
@@ -30,10 +33,12 @@ import {
   buildSelection,
   buildVilla,
   groundShadow,
+  puff,
 } from './modelsBuilder'
 import type { Paints } from './paints'
-import { faceOf, TOKEN_INK, type TokenInk } from './print'
-import { paperGrain, printedFace, randomFrom, softSpot } from './textures'
+import { faceOf, money, TOKEN_INK, type Picks, type TokenInk } from './print'
+import { SellPropertyHighlight } from './sellPropertyHighlight'
+import { footprints, paperGrain, printedFace, randomFrom, softSpot } from './textures'
 
 const { clamp, damp, lerp } = MathUtils
 
@@ -47,6 +52,7 @@ interface Leg {
 }
 
 interface Figure {
+  primary: string
   root: Group
   body: Group
   shadow: Mesh
@@ -78,6 +84,9 @@ export class Pieces {
   private readonly faces = new Map<number, ReturnType<typeof buildFace>>()
   private readonly tiles = new Map<number, { key: string; group: Group }>()
   private drops: Drop[] = []
+  /** Where a figure is about to come down. The one before may still be fading when the next one shows up. */
+  private landings: { ghost: LandingGhost; turn: number }[] = []
+  readonly highlight = new SellPropertyHighlight()
 
   private isFirst = true
   private roll: string | null = null
@@ -89,7 +98,8 @@ export class Pieces {
     this.pixelsPerTile = pixelsPerTile
     this.models = castModels(paints, state.players.map(({ token }) => TOKEN_INK[token]))
     // Out of sight, yet cleaned up with everything else in the scene.
-    const store = new Group().add(...Object.values(this.models).flat(2))
+    const { landing: _, ...models } = this.models
+    const store = new Group().add(...Object.values(models).flat(2))
     store.visible = false
 
     const contact = softSpot()
@@ -98,13 +108,18 @@ export class Pieces {
       const shadow = groundShadow(contact, 0.84)
       root.add(body, shadow)
       root.rotation.y = -BOARD_YAW
-      return { root, body, shadow, legs: [] }
+      return { primary: TOKEN_INK[token].primary, root, body, shadow, legs: [] }
     })
+    // Ready to be shown at once: the first one of each kind would otherwise hold up the frame that needs it.
+    const steps = [{ at: { x: 0, z: 0 }, yaw: 0, landsAt: 0 }]
+    for (const { body: model, primary } of this.figures) {
+      store.add(new LandingGhost(this.models.landing, { model, primary, steps, startsAt: 0, text: '', isPerilous: false, leadsToJail: false }).root)
+    }
 
     // The dice are thrown by the viewer, so they live in the viewer's coordinates.
     this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1, mat: 2.08 })
     this.cup.root.rotation.y = -BOARD_YAW
-    this.root.add(store, this.cup.root, ...this.figures.map(({ root }) => root))
+    this.root.add(store, this.cup.root, this.highlight.root, ...this.figures.map(({ root }) => root))
   }
 
   /** Where the figure of `players[seat]` is right now, in world coordinates. */
@@ -131,6 +146,7 @@ export class Pieces {
 
     // Everybody reads the card first, and then sees what it does.
     const hasCard = state.news.some(({ kind }) => kind === 'CARD')
+    for (const { ghost, turn } of this.landings) if (turn !== state.turn) ghost.callOff(now)
     this.moveFigures(state, now + (isThrown ? DICE_MS : hasCard ? SPOTLIGHT_MS : 0))
     for (const index of OWNABLE_TILES) {
       this.print(index, state)
@@ -144,8 +160,19 @@ export class Pieces {
     return this.models.sites[seat].map((site) => site.clone())
   }
 
+  /** Leaves only the tiles in the light that can be picked. To be told after every `sync`. */
+  pick(picks: Picks | null, isSmall: boolean): void {
+    const placeOf = (tile: number) => {
+      const { group } = this.tiles.get(tile)!
+      const { building, seat } = group.userData
+      return { group, building, card: this.faces.get(tile)!, primary: this.figures[seat].primary }
+    }
+    this.highlight.show(picks, placeOf, isSmall)
+  }
+
   /** Draws a bright line around a tile. */
   select(tile: number | null): void {
+    this.highlight.select(tile)
     this.ring?.removeFromParent()
     this.ring = null
     if (tile === null) return
@@ -163,13 +190,18 @@ export class Pieces {
     this.animatedAt = now
     const moving = [...this.figures.map((figure) => stepFigure(figure, now, seconds)), this.cup.animate(now)]
     this.drops = this.drops.filter((drop) => stepDrop(drop, now))
-    return moving.includes(true) || this.drops.length > 0
+    this.landings = this.landings.filter(({ ghost }) => {
+      const isThere = ghost.animate(now)
+      if (!isThere) ghost.dispose()
+      return isThere
+    })
+    return moving.includes(true) || this.drops.length > 0 || this.landings.length > 0
   }
 
   // ---------- Figures ----------
 
   private moveFigures(state: GameState, startsAt: number): void {
-    const { players, currentPlayerIndex } = state
+    const { players, currentPlayerIndex, news } = state
     const walk = walkOf(state)
     const key = walkKey(state)
     const isNewWalk = key !== this.walk
@@ -187,17 +219,36 @@ export class Pieces {
         for (const tile of walk.tiles) {
           // As if stopping there: where others already stand, it comes down next to them.
           const spot = standingSpot(players.with(seat, { ...player, position: tile }), seat)
-          send(figure, spot, startsAt, walk.hopMs, 0.52)
+          send(figure, spot, startsAt + AIM_MS, walk.hopMs, 0.52)
         }
+        this.foresee(state, figure, figure.legs.slice(-walk.tiles.length))
         continue
       }
       const spot = standingSpot(players, seat)
       const goal = figure.legs.at(-1)?.to ?? figure.root.position
       const distance = Math.hypot(spot.x - goal.x, spot.z - goal.z)
-      // Off to jail in one long arc; otherwise just making room for somebody.
-      if (distance > 1.8) send(figure, spot, startsAt, 850, 2.4)
-      else if (distance > 0.001) send(figure, spot, startsAt, 240, 0.12)
+      if (distance < 0.001) continue
+      // Off to jail in one long arc, even for a visitor; otherwise just making room for somebody.
+      if (news.some(({ kind, playerId }) => kind === 'JAIL' && playerId === player.id)) {
+        send(figure, spot, startsAt + AIM_MS, 850, 2.4)
+        this.foresee(state, figure, figure.legs.slice(-1))
+      } else if (distance > 1.8) send(figure, spot, startsAt, 850, 2.4)
+      else send(figure, spot, startsAt, 240, 0.12)
     }
+  }
+
+  /** Shows from `AIM_MS` before the first of these legs on where the last one ends. */
+  private foresee(state: GameState, { body, primary }: Figure, legs: readonly Leg[]): void {
+    for (const { ghost } of this.landings) ghost.callOff(performance.now())
+    const steps = legs.map((leg, i) => {
+      const next = legs.at(i + 1)
+      const yaw = next ? Math.atan2(next.from.x - next.to.x, next.from.z - next.to.z) : facing(leg)
+      return { at: leg.to, yaw, landsAt: leg.startsAt + LANDS_AT * leg.ms }
+    })
+    const startsAt = legs[0].startsAt - AIM_MS
+    const ghost = new LandingGhost(this.models.landing, { model: body, primary, steps, startsAt, ...landingSign(state) })
+    this.landings.push({ ghost, turn: state.turn })
+    this.root.add(ghost.root)
   }
 
   private throwDice(state: GameState, thrownAt: number): void {
@@ -248,7 +299,7 @@ export class Pieces {
     const group = new Group()
     group.position.set(x, 0, z)
     group.rotation.y = yaw
-    group.userData = { tile: index, seat, level, hasMonopoly }
+    group.userData = { tile: index, seat, level, mortgaged, hasMonopoly, building: null }
     /** By the distance from the middle of the tile towards the outer edge of the board. */
     const put = (model: Object3D, outwards: number, y = 0): Object3D => {
       const copy = model.clone()
@@ -262,8 +313,13 @@ export class Pieces {
     const isStreet = BOARD[index].kind === 'STREET'
     if (seat >= 0 && !(isStreet && mortgaged)) {
       const site = isStreet ? put(sites[seat][lookOf(index, level)], SITE) : put(marks[seat], 0.735)
+      if (isStreet && level > 0) group.userData.building = site
       const isNew = seat !== last?.seat || level > last.level
       if (!this.isFirst && isNew) this.drop(site, group, now)
+    }
+    const sale = state.news.find((event) => (event.kind === 'SELL' || event.kind === 'MORTGAGE') && event.tile === index)
+    if (!this.isFirst && sale && 'amount' in sale && seat === last?.seat && (level < last.level || mortgaged > last.mortgaged)) {
+      this.highlight.sendOff(index, last.building, this.figures[seat].primary, `+${money(sale.amount)}`, now)
     }
     if (hasMonopoly) {
       const trim = put(trims[openSides(index)], 0)
@@ -311,7 +367,7 @@ function openSides(index: number): number {
 }
 
 /** One of each; the board gets copies, which share shapes and paints with these. `inks` are those of the seats. */
-const castModels = (paints: Paints, inks: readonly TokenInk[]) => ({
+const castModels = (paints: Paints, inks: readonly TokenInk[], dust = buildDust()) => ({
   /** By seat and look. */
   sites: inks.map((ink) => [buildLot, buildHouse, buildVilla, buildHotel, buildLandmarkHotel].map((build) => build(paints, ink))),
   marks: inks.map((ink) => buildOwnerMark(paints, ink)),
@@ -319,8 +375,10 @@ const castModels = (paints: Paints, inks: readonly TokenInk[]) => ({
   face: buildFace(paperGrain()),
   festival: buildFestival(paints),
   blackout: buildBlackout(paints),
-  dust: buildDust(),
-  selections: [false, true].map(buildSelection),
+  dust,
+  /** For `LandingGhost`. */
+  landing: { ...footprints(), dust },
+  selections: [false, true].map((isCorner) => buildSelection(isCorner)),
 })
 
 /** Adds a leg after those that are still to come. */
@@ -337,6 +395,9 @@ function facing({ from, to }: Leg): number {
   return clamp(turn, -0.95, 0.95) - BOARD_YAW
 }
 
+/** When a figure is back on the ground, as a share of the time for a leg. */
+const LANDS_AT = 0.88
+
 function stepFigure({ root, body, shadow, legs }: Figure, now: number, seconds: number): boolean {
   while (legs.length > 0 && now >= legs[0].startsAt + legs[0].ms) {
     const [{ to }] = legs.splice(0, 1)
@@ -348,7 +409,7 @@ function stepFigure({ root, body, shadow, legs }: Figure, now: number, seconds: 
   let stretch = 1
   if (leg && t > 0) {
     // On the ground for a moment at both ends: crouching to jump, and giving way on landing.
-    const air = clamp((t - 0.12) / 0.76, 0, 1)
+    const air = clamp((t - (1 - LANDS_AT)) / (2 * LANDS_AT - 1), 0, 1)
     const lift = 4 * air * (1 - air)
     root.position.set(lerp(leg.from.x, leg.to.x, air), 0, lerp(leg.from.z, leg.to.z, air))
     root.rotation.y = damp(root.rotation.y, facing(leg), 16, seconds)
@@ -372,13 +433,9 @@ function stepDrop({ model, dust, reach, startsAt }: Drop, now: number): boolean 
   model.position.y = Math.max(1 - t * t, 0) * 1.7
   // Gives a little when it hits the card: "cộp".
   model.scale.y = t < 1 ? 1.04 : 1 - 0.2 * Math.max(1 - since * 4, 0)
-  dust.visible = t >= 1 && since < 1
-  const spread = (0.5 + 0.8 * Math.sqrt(since)) * reach
-  dust.scale.set(spread, 1 - since * 0.8, spread)
-  const material = dust.material as Material
-  material.opacity = 1 - since * since
+  puff(dust, t < 1 ? 1 : since, reach)
   if (since < 1) return true
   dust.removeFromParent()
-  material.dispose()
+  ;(dust.material as Material).dispose()
   return false
 }

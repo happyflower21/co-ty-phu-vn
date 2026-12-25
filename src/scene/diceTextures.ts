@@ -1,9 +1,9 @@
 import type { Texture } from 'three'
 import type { DiceSet } from '../engine/types'
 import { DICE_LOOKS } from './print'
-import { brush, canvas, fill, picture, printText, randomFrom, relief, roundRect, type Painter, type Surface } from './textures'
+import { brush, canvas, fill, picture, randomFrom, relief, type Painter, type Surface } from './textures'
 
-// The faces of the four sets of dice, and what a throw of them leaves on the table and above it.
+// The faces of the four sets of dice, and what a throw of them leaves on the table.
 
 const CELL = 256
 /** Around each face, as a share of its cell. Without it, neighbors would show as hairlines along the edges of a die. */
@@ -257,30 +257,3 @@ export const ringMarks = () => ({
     circle(g, MIDDLE, 100, 3, 'rgb(255 246 218 / 0.8)')
   }),
 })
-
-/** The tag that comes up above the dice. `write` puts the outcome of a throw on it. */
-export function sumTag(): { map: Texture; write: (dice: readonly [number, number]) => void } {
-  const [width, height] = [512, 128]
-  const sheet = canvas(width, height, () => {})
-  const map = picture(sheet)
-  const write = ([a, b]: readonly [number, number]) => {
-    const g = sheet.getContext('2d')!
-    g.clearRect(0, 0, width, height)
-    const [text, wide] = a === b ? [`${a + b} · ĐỔ ĐÔI!`, 420] : [`${a + b}`, 150]
-    const [x, y] = [(width - wide) / 2, 8]
-    roundRect(g, x, y, wide, height - 2 * y, 26)
-    g.fillStyle = '#5b3417'
-    g.fill()
-    roundRect(g, x + 5, y + 5, wide - 10, height - 2 * y - 10, 22)
-    g.fillStyle = '#fffaf0'
-    g.fill()
-    g.strokeStyle = '#c89b54'
-    g.lineWidth = 4
-    roundRect(g, x + 13, y + 13, wide - 26, height - 2 * y - 26, 15)
-    g.stroke()
-    // The marks above the capitals need room, too.
-    printText(g, text, [width / 2, height / 2 + 9], [wide - 44, 120], { largest: a === b ? 56 : 74, color: a === b ? '#a8321f' : '#2f2018' })
-    map.needsUpdate = true
-  }
-  return { map, write }
-}
