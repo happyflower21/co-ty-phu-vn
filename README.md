@@ -72,7 +72,7 @@ Mỗi linh vật có bộ màu riêng đồng bộ cả **mặt ô đất**, **m
 
 ```bash
 # 1. Clone dự án
-git clone https://github.com/trandaoanhvu04-sudo/co-ty-phu-vn.git
+git clone https://github.com/happyflower21/co-ty-phu-vn.git
 cd co-ty-phu-vn
 
 # 2. Cài đặt thư viện
