@@ -69,6 +69,9 @@ interface DiceLook {
   name: string
   /** What sets it apart from the others in the wardrobe. */
   badge?: string
+  /** What it is made of, and what a throw of it stirs up and sounds like. */
+  made: string
+  effects: string
   face: string
   pip: string
   rim?: string
@@ -76,10 +79,31 @@ interface DiceLook {
 
 /** The four sets of dice that players can choose from. */
 export const DICE_LOOKS: Record<DiceSet, DiceLook> = {
-  CREAM: { name: 'Ngà Cổ Điển', face: '#fbf1d9', pip: '#231812' },
-  CERAMIC: { name: 'Gốm Lam Bát Tràng', face: '#f4f7f4', pip: '#1d4790' },
-  WOOD: { name: 'Gỗ Trắc Sơn Mài', face: '#6b2817', pip: '#f7e7bd', rim: '#dfb055' },
-  DRAGON: { name: '★ Rồng Vàng Hoàng Gia', badge: '★ Đặc biệt · Full hiệu ứng', face: '#cf9b3f', pip: '#c81f1a', rim: '#f7da8e' },
+  CREAM: {
+    name: 'Ngà Cổ Điển',
+    made: 'Sứ ngà mờ, chấm mực, mặt 1 đỏ viền hoa.',
+    effects: 'vòng bụi mịn, tiếng gỗ quen tai.',
+    ...{ face: '#fbf1d9', pip: '#231812' },
+  },
+  CERAMIC: {
+    name: 'Gốm Lam Bát Tràng',
+    made: 'Sứ trắng men bóng nhẹ, viền và chấm vẽ lam cổ.',
+    effects: 'gợn sóng xanh ngọc, tiếng gốm trong.',
+    ...{ face: '#f4f7f4', pip: '#1d4790' },
+  },
+  WOOD: {
+    name: 'Gỗ Trắc Sơn Mài',
+    made: 'Gỗ đỏ nâu rõ vân, cạnh khảm vàng, chấm kem.',
+    effects: 'vụn vàng bắn lên, tiếng gỗ trầm chắc.',
+    ...{ face: '#6b2817', pip: '#f7e7bd', rim: '#dfb055' },
+  },
+  DRAGON: {
+    name: '★ Rồng Vàng Hoàng Gia',
+    badge: '★ Đặc biệt · Full hiệu ứng',
+    made: 'Vàng đồng cổ vân vảy rồng, góc đỏ son, chấm hồng ngọc, mặt 1 trống đồng.',
+    effects: 'vệt kim sa, sóng đồng, mặt trống đồng xoay, tiếng kim loại ấm. Đổ đôi hoặc từ 10 điểm có trống hội.',
+    ...{ face: '#cf9b3f', pip: '#c81f1a', rim: '#f7da8e' },
+  },
 }
 
 /** The table and the frame of the board, which everyone chooses for their own screen only. */

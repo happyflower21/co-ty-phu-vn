@@ -200,9 +200,10 @@ export function diceFaces(): Surface & { metalnessMap: Texture } {
 }
 
 const RING_SIZE = 256
-const ring = (paint: (g: Painter) => void): Texture =>
+const ring = (paint: (g: Painter) => void, sharpness = 1): Texture =>
   picture(
-    canvas(RING_SIZE, RING_SIZE, (g) => {
+    canvas(RING_SIZE * sharpness, RING_SIZE * sharpness, (g) => {
+      g.scale(sharpness, sharpness)
       g.translate(RING_SIZE / 2, RING_SIZE / 2)
       paint(g)
     }),
@@ -238,6 +239,17 @@ export const ringMarks = () => ({
     circle(g, MIDDLE, 73, 3.5, red)
     around(g, 14, () => fill(g, 'M-7-46L0-68L7-46z', 'rgb(240 198 92 / 0.75)'))
   }),
+  /** The whole top of such a drum in old bronze, with the Lạc birds flying around the sun. */
+  DRUM: ring((g) => {
+    const [bronze, ground] = ['#d9a950', '#6f4a22']
+    disc(g, MIDDLE, 124, bronze)
+    disc(g, MIDDLE, 119, ground)
+    around(g, 48, () => fill(g, 'M-5-118L0-109L5-118z', bronze))
+    circle(g, MIDDLE, 107, 1.8, bronze)
+    around(g, 10, () => fill(g, 'M-25-90L-10-95C-8-99-3-99-1-95L6-105L11-93L25-99L18-91L26-85L6-86C-1-82-8-85-11-90z', bronze))
+    circle(g, MIDDLE, 78, 1.8, bronze)
+    drum(g, 75, bronze, ground)
+  }, 2),
   /** A wave with its crest. */
   DOUBLE: ring((g) => {
     circle(g, MIDDLE, 120, 6, '#fff6da')

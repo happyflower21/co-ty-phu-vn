@@ -101,7 +101,7 @@ export class Showcase {
       figure.scale.setScalar(1.25)
       model.add(figure)
     } else if (exhibit.kind === 'DICE') {
-      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5 })
+      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5, mat: 1.96 })
       model.add(cup.root)
       this.shown.dice = { cup, set: null }
     }

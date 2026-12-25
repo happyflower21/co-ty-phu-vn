@@ -13,7 +13,12 @@ export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [
   switch (event.kind) {
     case 'ROLL': {
       const [a, b] = event.dice
-      return [[`DICE_${set}`, -DICE_MS], ...(a === b ? [['BELL', 0] as [Sound, number]] : [])]
+      const isFeast = set === 'DRAGON' && (a === b || a + b >= 10)
+      return [
+        [`DICE_${set}`, -DICE_MS],
+        ...(a === b ? [['BELL', 0] as [Sound, number]] : []),
+        ...(isFeast ? [['DRUM', 0] as [Sound, number]] : []),
+      ]
     }
     case 'GO':
     case 'JACKPOT':

@@ -102,7 +102,7 @@ export class Pieces {
     })
 
     // The dice are thrown by the viewer, so they live in the viewer's coordinates.
-    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1 })
+    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1, mat: 2.08 })
     this.cup.root.rotation.y = -BOARD_YAW
     this.root.add(store, this.cup.root, ...this.figures.map(({ root }) => root))
   }
@@ -292,11 +292,11 @@ const SITE = 0.62
 
 /**
  * On the water southwest of the map: far enough from the cards, the coast and each other for any turn of a die, and
- * as far to the left as possible, away from the buttons in the middle.
+ * as far to the left as possible, away from the buttons in the middle. What lies under them must not reach the prices.
  */
 const DICE_REST: readonly Point[] = [
-  { x: -3.95, z: 1.62 },
-  { x: -3.2, z: 2.36 },
+  { x: -4, z: 1.2 },
+  { x: -2.98, z: 1.28 },
 ]
 
 /** Bit 1: the neighbor to the left is of the same color. Bit 2: the one to the right is. */

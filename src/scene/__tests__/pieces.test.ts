@@ -153,7 +153,19 @@ describe('a throw of the dice', () => {
     expect([seen(plain).rings > 0, seen(plain).bits > 0]).toEqual([set !== 'WOOD', set === 'WOOD' || set === 'DRAGON'])
     wait(plain, DICE_MS)
     wait(double, 0)
-    expect([seen(plain).rings, seen(double).rings]).toEqual([0, 2])
+    // Under the royal dice lies the top of a bronze drum as well.
+    const drum = set === 'DRAGON' ? 1 : 0
+    expect([seen(plain).rings, seen(double).rings]).toEqual([drum, 2 + drum])
+    for (const pieces of [plain, double]) wait(pieces, 1400)
+    expect([seen(plain).rings, seen(double).rings]).toEqual([0, 0])
+  })
+
+  it('never hides a price under the drum of the royal dice', () => {
+    const { cup } = thrown([5, 5], 'DRAGON')
+    const { x, z } = cup['label'].position
+    // From its middle to the rail around the sea, which lies diagonally in front of whoever throws.
+    const room = SEA_HALF - (Math.abs(x) + Math.abs(z)) / Math.SQRT2
+    expect(cup['ground'].mat / 2).toBeLessThan(room)
   })
 
   it('shakes the table for a moment when the first die comes down', () => {

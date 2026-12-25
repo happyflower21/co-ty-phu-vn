@@ -48,6 +48,8 @@ interface Ring {
   ms: number
   width: number
   opacity: number
+  /** Radians that it turns in that time. Such a one does not spread: it lies there like a mat. */
+  turn: number
 }
 
 /** A shaving of wood, a flake of gold, a speck of its dust. */
@@ -74,6 +76,8 @@ export interface Ground {
   flight: number
   /** How high they bounce and how much they stir up, compared to the same. */
   size: number
+  /** How wide something can be that lies under both of them. */
+  mat: number
 }
 
 const RINGS: Record<Exclude<DiceSet, 'WOOD'>, { width: number; ms: number; opacity: number }> = {
@@ -81,6 +85,8 @@ const RINGS: Record<Exclude<DiceSet, 'WOOD'>, { width: number; ms: number; opaci
   CERAMIC: { width: 2.4, ms: 860, opacity: 1 },
   DRAGON: { width: 2.5, ms: 780, opacity: 1 },
 }
+/** The top of a bronze drum, which turns under the royal dice for as long as their sum is up. */
+const DRUM = { ms: 1350, opacity: 1, turn: 0.8 }
 /** How hard each bounce hits, compared to the first. The last one is hardly there. */
 const FORCES = [1, 0.62, 0.36]
 const SHAVINGS = ['#f0c465', '#e0a445', '#f7dfa0'].map((color) => new Color(color))
@@ -123,11 +129,11 @@ export class DiceCup {
       const rest = ground.rests[i]
       return { mesh, shadow, from: rest, rest, axis: X.clone(), roll: 0, final: new Quaternion(), landsAt: -Infinity }
     })
-    this.rings = Array.from({ length: 2 * FORCES.length + 2 }, (_, i) => {
+    this.rings = Array.from({ length: 2 * FORCES.length + 3 }, (_, i) => {
       const mesh = buildDecal(this.marks.DOUBLE, '#ffffff', 0, 1)
       // One above the other, all of them below the shadows.
       mesh.position.y = this.floor + i * 0.0004
-      return { mesh, startsAt: -Infinity, ms: 1, width: 1, opacity: 1 }
+      return { mesh, startsAt: -Infinity, ms: 1, width: 1, opacity: 1, turn: 0 }
     })
     const flake = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.42, metalness: 0.35 })
     this.swarm = new InstancedMesh(new PlaneGeometry(1, 1), flake, MOST_BITS)
@@ -240,12 +246,13 @@ export class DiceCup {
   // ---------- What a throw stirs up ----------
 
   private stirUp(set: DiceSet, isDouble: boolean, thrownAt: number, random: () => number): void {
-    const { y, size: whole } = this.ground
+    const { y, size: whole, mat } = this.ground
+    // Never so small that the dice hide it.
+    const wide = Math.max(whole, 0.65)
     const [pool, ways] = [[...this.rings], () => random() - 0.5]
-    const spread = (mark: keyof typeof this.marks, at: Point, startsAt: number, look: Pick<Ring, 'width' | 'ms' | 'opacity'>) => {
+    const spread = (mark: keyof typeof this.marks, at: Point, startsAt: number, look: Pick<Ring, 'width' | 'ms' | 'opacity'> & Partial<Ring>) => {
       const ring = pool.shift()!
-      // Never so small that the dice hide it.
-      Object.assign(ring, { startsAt, ...look, width: look.width * Math.max(whole, 0.65) })
+      Object.assign(ring, { startsAt, turn: 0, ...look })
       ring.mesh.position.set(at.x, ring.mesh.position.y, at.z)
       ;(ring.mesh.material as MeshBasicMaterial).map = this.marks[mark]
     }
@@ -262,6 +269,9 @@ export class DiceCup {
         ...bit,
       })
     const pick = (colors: readonly Color[]) => colors[Math.floor(random() * colors.length)]
+    const middle = this.label.position.clone().setY(y + 0.02)
+    // First, so that it lies below all the others.
+    if (set === 'DRAGON') spread('DRUM', middle, this.restsAt, { ...DRUM, width: mat })
 
     for (const die of this.dice) {
       for (const [i, force] of FORCES.entries()) {
@@ -269,7 +279,7 @@ export class DiceCup {
         const { x, z } = this.placeAt(die, bornAt)
         if (set !== 'WOOD') {
           const { width, ms, opacity } = RINGS[set]
-          spread(set, { x, z }, bornAt, { width: width * (0.45 + 0.55 * force), ms: ms * (0.6 + 0.4 * force), opacity: opacity * (0.4 + 0.6 * force) })
+          spread(set, { x, z }, bornAt, { width: wide * width * (0.45 + 0.55 * force), ms: ms * (0.6 + 0.4 * force), opacity: opacity * (0.4 + 0.6 * force) })
         }
         const count = set === 'WOOD' ? 20 * force : set === 'DRAGON' ? 14 * force : 0
         for (let k = 0; k < count; k++) {
@@ -284,9 +294,8 @@ export class DiceCup {
         }
       }
     }
-    const middle = this.label.position.clone().setY(y + 0.02)
     if (isDouble) {
-      for (const [i, width] of [3.6, 4.6].entries()) spread('DOUBLE', middle, this.restsAt + i * 170, { width, ms: 900, opacity: 0.95 })
+      for (const [i, width] of [3.6, 4.6].entries()) spread('DOUBLE', middle, this.restsAt + i * 170, { width: wide * width, ms: 900, opacity: 0.95 })
     }
     if (set !== 'DRAGON') return
 
@@ -364,10 +373,11 @@ function bounce(t: number): number {
   return 0
 }
 
-function stepRing({ mesh, startsAt, ms, width, opacity }: Ring, now: number): void {
+function stepRing({ mesh, startsAt, ms, width, opacity, turn }: Ring, now: number): void {
   const t = (now - startsAt) / ms
   mesh.visible = t > 0 && t < 1
   if (!mesh.visible) return
-  mesh.scale.setScalar(width * (1 - 0.75 * (1 - t) ** 2.6))
-  ;(mesh.material as MeshBasicMaterial).opacity = opacity * (1 - t) ** 1.3
+  mesh.rotation.y = turn * t
+  mesh.scale.setScalar(width * (turn ? 1 : 1 - 0.75 * (1 - t) ** 2.6))
+  ;(mesh.material as MeshBasicMaterial).opacity = opacity * (turn ? Math.min(t / 0.08, 1, (1 - t) / 0.2) : (1 - t) ** 1.3)
 }

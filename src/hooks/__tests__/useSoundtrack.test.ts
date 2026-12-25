@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GameEvent } from '../../engine/types'
+import type { DiceSet, GameEvent } from '../../engine/types'
 import { DICE_MS } from '../../network/pace'
 import { soundsOf } from '../useSoundtrack'
 
@@ -26,6 +26,13 @@ describe('the sound of an event', () => {
 
   it('has a bell for a double, but not before the dice lie still', () => {
     const double: GameEvent = { kind: 'ROLL', playerId: 'b', dice: [4, 4] }
-    expect(soundsOf(double, 'a', 'DRAGON')).toEqual([['DICE_DRAGON', -DICE_MS], ['BELL', 0]])
+    expect(soundsOf(double, 'a', 'WOOD')).toEqual([['DICE_WOOD', -DICE_MS], ['BELL', 0]])
+  })
+
+  it('beats the drum for a double or a ten with the royal dice, and with no others', () => {
+    const drums = (dice: [number, number], set: DiceSet) =>
+      soundsOf({ kind: 'ROLL', playerId: 'b', dice }, 'a', set).some(([sound]) => sound === 'DRUM')
+    expect([[1, 1], [4, 6], [5, 6], [4, 5]].map((dice) => drums(dice as [number, number], 'DRAGON'))).toEqual([true, true, true, false])
+    expect(drums([6, 6], 'CREAM')).toBe(false)
   })
 })

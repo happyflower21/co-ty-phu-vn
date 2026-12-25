@@ -21,7 +21,7 @@
   - `Ngà Cổ Điển`: sứ ngà mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Vòng bụi mịn, tiếng gỗ.
   - `Gốm Lam Bát Tràng`: sứ trắng bóng nhẹ, viền hoa văn lam. Gợn sóng xanh ngọc, tiếng gốm thanh.
   - `Gỗ Trắc Sơn Mài`: gỗ đỏ nâu có vân, cạnh khảm vàng. Tia vụn vàng, tiếng gỗ trầm chắc.
-  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "★ Đặc biệt · Full hiệu ứng"): kim loại vàng vân vảy rồng, góc đỏ son, mặt 1 là trống đồng. Vệt bụi vàng khi bay, vòng hoa văn trống đồng khi chạm bàn, tiếng trống đồng trầm.
+  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "★ Đặc biệt · Full hiệu ứng"): kim loại vàng vân vảy rồng, góc đỏ son, mặt 1 là trống đồng. Vệt kim sa đỏ vàng khi bay, vòng hoa văn trống đồng khi chạm bàn, mặt trống đồng (chim Lạc quanh mặt trời) xoay chậm dưới 2 viên khi dừng rồi tan, tiếng trống đồng trầm. Đổ đôi hoặc tổng từ 10 trở lên có thêm một nhịp trống hội.
   - Chung cho mọi cú tung: camera rung rất nhẹ ở cú nảy đầu; dừng hẳn thì hiện tổng điểm (`8`, `10 · ĐỔ ĐÔI!`) rồi mờ dần, camera đợi đọc xong mới bám quân. Đổ đôi có thêm vòng sóng đôi và tiếng chuông.
 - **Bố cục 3 tầng của một ô đất,** để nhà không bao giờ che chữ:
   - Tầng ngoài (sát khung gỗ, khoảng 35% chiều sâu): công trình.
@@ -116,7 +116,7 @@
 
 ## 6. Màn hình
 - **Sảnh chính:** hồ sơ (tên, đã chơi, thắng, tỉ lệ thắng) và 4 nút `Tạo phòng mới`, `Vào phòng bằng mã`, `Chơi với máy`, `Tủ đồ`.
-- **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay.
+- **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay. Mỗi bộ xúc xắc ghi rõ chất liệu và hiệu ứng, nút `Tung thử` nằm ngay trong khung xem trước.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.
 - **Tâm bàn cờ:** tới lượt mình là nút `Đổ xúc xắc (15s)` hoặc `Kết thúc lượt (20s)`; lượt người khác là thẻ `"[Tên] đang đổ xúc xắc 3"`.
 - **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s, rồi tiền và huy hiệu trên thẻ góc mới đổi. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.

@@ -20,7 +20,7 @@ interface Tab {
   /** What is on show, which is also what has been chosen. */
   exhibit: Exhibit
   picture: ReactNode
-  options: { id: string; name: string; badge?: string; picture: ReactNode; onPick: () => void }[]
+  options: { id: string; name: string; badge?: string; about?: readonly string[]; picture: ReactNode; onPick: () => void }[]
 }
 
 const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
@@ -63,7 +63,8 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
         id: dice,
         name: DICE_LOOKS[dice].name,
         badge: DICE_LOOKS[dice].badge,
-        picture: pair(dice, 'w-11 sm:w-12'),
+        about: [DICE_LOOKS[dice].made, `Khi tung: ${DICE_LOOKS[dice].effects}`],
+        picture: pair(dice, 'w-9 sm:w-11'),
         onPick: () => game.updateProfile({ ...profile, dice }),
       })),
     },
@@ -127,7 +128,7 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
       }
       tray={
         // As high as the tallest drawer, so that nothing jumps from tab to tab.
-        <div className="grid items-center wide:max-lg:sticky wide:max-lg:top-2 lg:min-h-[38.75rem]">
+        <div className="grid items-center wide:max-lg:sticky wide:max-lg:top-2 lg:min-h-[45.25rem]">
           <div className="relative h-[min(20rem,42dvh)] wide:max-lg:h-[min(20rem,85dvh)] lg:h-[34rem]">
             <ShowcaseCanvas exhibit={exhibit} throws={throws} onThrow={hearThrow}>
               {picture}
@@ -143,13 +144,17 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
       }
       bottom={
         <div role="tabpanel" id="drawer" aria-labelledby={`tab-${open}`}>
-          <fieldset className="min-w-0">
+          <fieldset className="@container min-w-0">
             <legend className="sr-only">{title}</legend>
-            <div className={`grid gap-2.5 ${options.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-              {options.map(({ id, name, badge, picture: small, onPick }) => (
+            <div className={`grid gap-2.5 ${options[0].about ? '' : options.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {options.map(({ id, name, badge, about, picture: small, onPick }) => (
                 <label
                   key={id}
-                  className="grid cursor-pointer content-start gap-1.5 rounded-lg border-2 border-print bg-[#fffdf8] px-2 pt-3 pb-2.5 text-center has-checked:border-brick has-checked:bg-[#fbeee0] has-checked:text-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2"
+                  className={`grid cursor-pointer gap-1.5 rounded-lg border-2 px-2 pt-3 pb-2.5 has-checked:border-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2 ${
+                    badge
+                      ? 'border-[#a27a3a] bg-[#f9e9bf] shadow-[inset_0_0_0_3px_#fffdf6,inset_0_0_0_4px_#b98b3e]'
+                      : 'border-print bg-[#fffdf8] has-checked:bg-[#fbeee0]'
+                  } ${about ? 'grid-cols-[auto_1fr] items-center gap-x-3 gap-y-0.5 px-3 py-2' : 'content-start text-center has-checked:text-brick'}`}
                 >
                   <input
                     type="radio"
@@ -158,13 +163,20 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
                     checked={id === exhibit.choice}
                     onChange={onPick}
                   />
-                  {small}
-                  <span className="text-[15px] leading-tight font-bold text-balance">{name}</span>
-                  {badge && (
-                    <span className="mx-auto rounded-md bg-brick px-2 py-1 text-[13px] leading-tight font-bold text-balance text-[#fff3cf]">
-                      {badge}
+                  {about ? <span className="@min-[24rem]:row-span-3">{small}</span> : small}
+                  <span className="grid gap-1">
+                    <span className={`leading-tight font-bold text-balance ${about ? 'text-[17px]' : 'text-[15px]'}`}>{name}</span>
+                    {badge && (
+                      <span className="justify-self-start rounded-md bg-brick px-2 py-1 text-[13px] leading-tight font-bold text-[#fff3cf]">
+                        {badge}
+                      </span>
+                    )}
+                  </span>
+                  {about?.map((line) => (
+                    <span key={line} className="col-span-2 text-sm leading-snug @min-[24rem]:col-span-1 @min-[24rem]:col-start-2">
+                      {line}
                     </span>
-                  )}
+                  ))}
                 </label>
               ))}
             </div>

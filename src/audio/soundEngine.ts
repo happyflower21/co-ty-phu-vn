@@ -4,7 +4,7 @@ import { DICE_BOUNCES, DICE_MS } from '../network/pace'
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
 
-export type Sound = `DICE_${DiceSet}` | 'BELL' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
+export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
 
 let context: AudioContext | null = null
 let output: GainNode
@@ -129,6 +129,18 @@ const RECIPES: Record<Sound, (at: number) => void> = {
       for (const [partial, volume, seconds] of [[1, 0.2, 0.9], [2, 0.1, 0.6], [3.01, 0.06, 0.4], [4.2, 0.03, 0.25]]) {
         tone(at + i * 0.11, [pitch * partial, pitch * partial], seconds, volume)
       }
+    }
+  },
+  /** The big drum of a village feast: "tùng, cắc cắc, tùng". */
+  DRUM(at) {
+    for (const [start, volume] of [[0, 0.65], [0.46, 0.85]]) {
+      tone(at + start, [158, 66], 0.62, volume * 0.85)
+      tone(at + start, [236, 118], 0.24, volume * 0.35)
+      hiss(at + start, [420, 180], 0.07, volume * 0.6, 0.8)
+    }
+    for (const start of [0.2, 0.32]) {
+      tone(at + start, [1150, 820], 0.05, 0.3, 'triangle')
+      hiss(at + start, [2300, 1700], 0.03, 0.35, 2)
     }
   },
   COIN(at) {
