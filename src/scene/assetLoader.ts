@@ -1,24 +1,11 @@
 import { Box3, Group, Mesh, Vector3, type MeshStandardMaterial, type Object3D } from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { dropIn } from '../assets/dropIns'
-import type { Token } from '../engine/types'
+import { dropIn, MODEL_NAMES } from '../assets/dropIns'
 import type { Vec } from './kit'
 
 // Models from public/models/. Each one takes the place of a model that is made here by hand, and none has to be there.
 
-const MODELS = [
-  ...['robot', 'cub', 'pho', 'phin', 'dragon', 'cyclo'],
-  ...['go-gate', 'parking-pavilion', 'landmark81', 'house-lv1', 'house-lv2', 'hotel-lv3', 'for-sale-sign'],
-]
-export type ModelName =
-  | Lowercase<Token>
-  | 'go-gate'
-  | 'parking-pavilion'
-  | 'landmark81'
-  | 'house-lv1'
-  | 'house-lv2'
-  | 'hotel-lv3'
-  | 'for-sale-sign'
+export type ModelName = (typeof MODEL_NAMES)[number]
 
 /** After that, the game starts without the models that are still on their way. */
 const PATIENCE_MS = 8000
@@ -59,7 +46,7 @@ export function loadModel(name: string): Promise<Group | null> {
 
 /** To be awaited before anything is built. Never fails. */
 export async function loadModels(): Promise<void> {
-  await Promise.race([Promise.all(MODELS.map(loadModel)), new Promise((done) => setTimeout(done, PATIENCE_MS))])
+  await Promise.race([Promise.all(MODEL_NAMES.map(loadModel)), new Promise((done) => setTimeout(done, PATIENCE_MS))])
 }
 
 /** A copy of a model as large as fits into `size`, or null when there is no such file. See `fitted`. */

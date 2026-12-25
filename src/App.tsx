@@ -1,8 +1,10 @@
 import { X } from 'lucide-react'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import Curtain from './components/Curtain'
+import type { TilePicker } from './components/GameScreen'
 import HomeScreen from './components/HomeScreen'
 import LobbyScreen from './components/LobbyScreen'
+import { useAdminAccess } from './hooks/useAdminAccess'
 import { useTension } from './hooks/useClock'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
 import { useSound } from './hooks/useSound'
@@ -11,6 +13,7 @@ import { useSound } from './hooks/useSound'
 const loadGameScreen = () => import('./components/GameScreen')
 const GameScreen = lazy(loadGameScreen)
 const WardrobeScreen = lazy(() => import('./components/WardrobeScreen'))
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'))
 
 export default function App() {
   const game = useMultiplayerGame()
@@ -18,7 +21,9 @@ export default function App() {
   const isPlaying = state !== null && state.phase !== 'LOBBY'
   const isAtHome = state === null && status !== 'RECONNECTING'
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false)
-  const sound = useSound(isPlaying ? 'match' : 'lobby', useTension(state, game.matchStartedAt))
+  const sound = useSound(isPlaying ? 'match' : 'lobby', useTension(state, game.matchStartedAt, game.clocksStoppedAt))
+  const access = useAdminAccess()
+  const [picker, setPicker] = useState<TilePicker | null>(null)
   useEffect(() => void loadGameScreen().catch(() => {}), [])
   return (
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center safe-page">
@@ -52,7 +57,7 @@ export default function App() {
       {isPlaying ? (
         <SafetyNet>
           <Suspense fallback={<Curtain />}>
-            <GameScreen game={game} state={state} sound={sound} />
+            <GameScreen game={game} state={state} sound={sound} picker={picker} />
           </Suspense>
         </SafetyNet>
       ) : !isAtHome ? (
@@ -65,6 +70,13 @@ export default function App() {
         </SafetyNet>
       ) : (
         <HomeScreen game={game} sound={sound} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
+      )}
+      {access.isOpen && (
+        <SafetyNet>
+          <Suspense>
+            <AdminDashboard game={game} access={access} sound={sound} onPicker={setPicker} />
+          </Suspense>
+        </SafetyNet>
       )}
     </main>
   )

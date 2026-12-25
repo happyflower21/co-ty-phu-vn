@@ -35,7 +35,7 @@ export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Mult
       top={
         <>
           <div className="flex justify-between">
-            <h1 className="text-[2.5rem] leading-[1.18] font-extrabold text-brick lg:text-5xl lg:leading-[1.18]">
+            <h1 data-admin-door className="text-[2.5rem] leading-[1.18] font-extrabold text-brick lg:text-5xl lg:leading-[1.18]">
               Cờ Tỷ Phú
               <br />
               Việt Nam

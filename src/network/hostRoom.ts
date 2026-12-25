@@ -1,5 +1,6 @@
+import { applyAdminAction, getAdminError } from '../engine/adminActions'
 import { applyAction, createLobby, getActionError } from '../engine/reducer'
-import type { BotPersonality, DiceSet, GameAction, GameState, HouseRules, Seat, Token } from '../engine/types'
+import type { AdminAction, BotPersonality, DiceSet, GameAction, GameState, HouseRules, Seat, Token } from '../engine/types'
 import { nextAutoMove, timeoutMove } from './autopilot'
 import { INTRO_MS, paceOf, TURN_SEC } from './pace'
 import {
@@ -35,7 +36,6 @@ const BOT_DICE: Record<BotPersonality, DiceSet> = { AGGRESSIVE: 'DRAGON', TRADER
 type Timer = ReturnType<typeof setTimeout>
 
 const msUntil = (time: number | null): number | null => (time === null ? null : Math.max(0, time - Date.now()))
-const msSince = (time: number | null): number | null => time && Date.now() - time
 const toSec = (ms: number | null): number | null => ms && ms / 1000
 
 interface Human {
@@ -109,6 +109,9 @@ export class HostRoom {
   private matchStartedAt: number | null
   private matchTimer?: Timer
   private pausedAt: number | null = null
+  /** Since when all clocks stand still because the host wants it so. Everything else goes on. */
+  private clocksStoppedAt: number | null = null
+  private hasTurnLimit = true
 
   /** What the automatic move that is on its way will respond to. */
   private autoKey: string | null = null
@@ -183,7 +186,7 @@ export class HostRoom {
       this.pausedAt = Date.now()
       return
     }
-    if (this.matchStartedAt !== null) this.matchStartedAt += Date.now() - this.pausedAt!
+    if (this.matchStartedAt !== null && this.clocksStoppedAt === null) this.matchStartedAt += Date.now() - this.pausedAt!
     this.pausedAt = null
     this.timedBid = null
     this.autoKey = null
@@ -266,6 +269,41 @@ export class HostRoom {
     this.commit(createLobby(this.state.hostId, seats, rules))
   }
 
+  // ---------- Dashboard ----------
+  // For the host's own hands only. What comes over a connection ends up in `receive`, from where nothing leads here.
+
+  /** Returns why it cannot be done, or null once every screen has been told. */
+  admin(action: AdminAction): string | null {
+    const error = getAdminError(this.state, action)
+    if (!error) this.commit(applyAdminAction(this.state, action, Math.random), null, true)
+    return error
+  }
+
+  /** The match, the turns and auctions wait. Bots and people do not. */
+  pauseTimers(isStopped: boolean): void {
+    if (isStopped === (this.clocksStoppedAt !== null)) return
+    if (!isStopped && this.matchStartedAt !== null) this.matchStartedAt += Date.now() - this.clocksStoppedAt!
+    this.clocksStoppedAt = isStopped ? Date.now() : null
+    this.commit(this.state)
+  }
+
+  /** Whether time runs out for whoever has to decide. */
+  setTurnLimit(isOn: boolean): void {
+    this.hasTurnLimit = isOn
+    this.commit(this.state)
+  }
+
+  /** Does nothing for a game without a limit. */
+  setMatchRemainingSec(sec: number): void {
+    const { matchDurationSec } = this.state.rules
+    if (matchDurationSec === null || this.matchStartedAt === null) return
+    this.matchStartedAt = this.now() - (matchDurationSec - sec) * 1000
+    this.commit(this.state)
+  }
+
+  /** On the clocks of the game. */
+  private readonly now = (): number => this.clocksStoppedAt ?? Date.now()
+
   // ---------- Game ----------
 
   private play(playerId: string, { id, move }: Extract<GuestMessage, { type: 'PLAYER_ACTION' }>): void {
@@ -292,7 +330,7 @@ export class HostRoom {
   }
 
   /** Every change of the game itself goes through here. */
-  private commit(next: GameState, action: GameAction | null = null): void {
+  private commit(next: GameState, action: GameAction | null = null, isEdited = false): void {
     this.state = next
     this.rev++
     // A walk can still end while paused, because the screen tells so. Nothing else happens then.
@@ -306,10 +344,10 @@ export class HostRoom {
       rev: this.rev,
       state: next,
       secrets: Object.fromEntries([...this.humans].map(([id, human]) => [id, human.secret])),
-      matchMs: msSince(this.matchStartedAt),
+      matchMs: this.matchMs(),
       savedAt: Date.now(),
     })
-    this.syncAll(action)
+    this.syncAll(action, isEdited)
     this.wakeBots()
   }
 
@@ -321,7 +359,7 @@ export class HostRoom {
 
   /** The opening of an auction and every new bid get the full countdown; passing does not. */
   private timeAuction(): void {
-    const bidCount = this.state.auction?.bidCount ?? null
+    const bidCount = this.clocksStoppedAt === null ? (this.state.auction?.bidCount ?? null) : null
     if (bidCount === this.timedBid) return
     this.timedBid = bidCount
     clearTimeout(this.auctionTimer)
@@ -338,7 +376,7 @@ export class HostRoom {
     clearTimeout(this.turnTimer)
     const sec = TURN_SEC[this.state.phase]
     this.turnEndsAt = null
-    if (sec === undefined) return
+    if (sec === undefined || !this.hasTurnLimit || this.clocksStoppedAt !== null) return
     const ms = paceOf(this.state.news).endMs + sec * 1000
     this.turnEndsAt = Date.now() + ms
     this.turnTimer = setTimeout(() => this.apply(timeoutMove(this.state)), ms)
@@ -352,12 +390,16 @@ export class HostRoom {
       this.matchStartedAt = null
       return
     }
-    this.matchStartedAt ??= Date.now() + INTRO_MS
-    if (rules.matchDurationSec === null) return
+    this.matchStartedAt ??= this.now() + INTRO_MS
+    if (rules.matchDurationSec === null || this.clocksStoppedAt !== null) return
     this.matchTimer = setTimeout(
       () => this.apply({ type: 'END_BY_TIMEOUT', playerId: hostId }),
       msUntil(this.matchStartedAt + rules.matchDurationSec * 1000)!,
     )
+  }
+
+  private matchMs(): number | null {
+    return this.matchStartedAt && this.now() - this.matchStartedAt
   }
 
   /** Keeps one automatic move on its way for as long as the game is waiting for one. */
@@ -397,11 +439,11 @@ export class HostRoom {
     for (const { link } of this.humans.values()) link?.send(message)
   }
 
-  private syncAll(action: GameAction | null): void {
-    for (const id of this.humans.keys()) this.sync(id, action)
+  private syncAll(action: GameAction | null, isEdited = false): void {
+    for (const id of this.humans.keys()) this.sync(id, action, isEdited)
   }
 
-  private sync(id: string, action: GameAction | null = null): void {
+  private sync(id: string, action: GameAction | null = null, isEdited = false): void {
     const { link, answer } = this.humans.get(id)!
     link?.send({
       type: 'STATE_SYNC',
@@ -409,10 +451,12 @@ export class HostRoom {
       rev: this.rev,
       state: this.state,
       action,
+      isEdited,
       presence: this.presence(),
       auctionMsLeft: this.timedBid === null ? null : msUntil(this.auctionEndsAt),
       turnRemainingSec: toSec(msUntil(this.turnEndsAt)),
-      matchElapsedSec: toSec(msSince(this.matchStartedAt)),
+      matchElapsedSec: toSec(this.matchMs()),
+      isClockStopped: this.clocksStoppedAt !== null,
       answer,
     })
   }

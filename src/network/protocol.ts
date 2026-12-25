@@ -52,6 +52,8 @@ export interface StateSync {
   state: GameState
   /** What led to this state; null for lobby changes, refusals and people coming or going. */
   action: GameAction | null
+  /** The host has changed it from the dashboard instead. */
+  isEdited: boolean
   /** Humans only. */
   presence: Record<string, Presence>
   // All of these are relative, because the clocks of two computers never agree. Null while not running.
@@ -60,6 +62,8 @@ export interface StateSync {
   turnRemainingSec: number | null
   /** Since the curtain opened: below zero until then. */
   matchElapsedSec: number | null
+  /** The host has stopped every clock, and they show the same for as long as that lasts. */
+  isClockStopped: boolean
   /** The host's reply to the receiver's latest move. */
   answer: { id: number; error: string | null } | null
 }
@@ -132,6 +136,9 @@ export function parseGuestMessage(raw: unknown): GuestMessage | null {
     case 'PLAYER_ACTION': {
       const { id, move } = raw
       if (!Number.isInteger(id) || !isRecord(move)) return null
+      // Only the host's own dashboard may do that, and it does not talk through a connection. The engine
+      // would refuse these as well, but nobody else has any business sending them in the first place.
+      if (typeof move.type !== 'string' || move.type.startsWith('ADMIN_')) return null
       return { type: 'PLAYER_ACTION', id: id as number, move: move as unknown as Move }
     }
     case 'CHAT_MSG': {

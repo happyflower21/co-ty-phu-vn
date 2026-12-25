@@ -7,7 +7,7 @@ import { barSeconds, notesOf, strike, type Music } from './folkTunes'
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
 // So is the music, unless somebody has put files into public/audio/.
 
-export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
+export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE' | 'RUIN'
 
 let context: AudioContext | null = null
 let output: GainNode
@@ -78,8 +78,8 @@ const players = new Map<Music, Player>()
 let track: Music | null = null
 let isTense = false
 
-/** Goes over to another piece, or starts as soon as the page has been touched. */
-export function playMusic(wanted: Music): void {
+/** Goes over to another piece, or to none, or starts as soon as the page has been touched. */
+export function playMusic(wanted: Music | null): void {
   track = wanted
   followMusic()
 }
@@ -302,6 +302,12 @@ const RECIPES: Record<Sound, (at: number) => void> = {
     for (const [i, pitch] of [...STRINGS, 1319, 1568].entries()) pluck(at + i * 0.09, pitch)
     // The gong at the end of the feast.
     for (const [pitch, volume] of [[98, 0.5], [147, 0.3], [235, 0.2], [312, 0.12]]) tone(at + 0.95, [pitch * 1.01, pitch], 2.4, volume)
+  },
+  /** The last coins roll away, each lower than the one before, and the lid of the box falls shut. */
+  RUIN(at) {
+    for (const [i, pitch] of [1319, 1047, 880, 659].entries()) tone(at + i * 0.14, [pitch, pitch * 0.93], 0.32, 0.2, 'triangle')
+    tone(at + 0.62, [150, 58], 0.9, 0.8)
+    hiss(at + 0.62, [700, 260], 0.12, 0.45, 0.9)
   },
 }
 

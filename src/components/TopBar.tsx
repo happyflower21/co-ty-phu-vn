@@ -18,6 +18,7 @@ import {
   Timer,
   TrendingDown,
   WalletCards,
+  Wrench,
   ZapOff,
   type LucideIcon,
 } from 'lucide-react'
@@ -52,6 +53,7 @@ const ICONS: Record<GameEvent['kind'], LucideIcon> = {
   JAIL: Lock,
   FREED: LockOpen,
   BANKRUPT: TrendingDown,
+  ADMIN: Wrench,
 }
 
 interface Props {
@@ -66,8 +68,8 @@ interface Props {
 export default function TopBar({ game, state, due, children }: Props) {
   return (
     <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 landscape:max-[44rem]:w-[calc(100%-21.5rem)] lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
-      <div className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] landscape:max-lg:gap-2 landscape:max-lg:px-4 portrait:flex-none portrait:basis-full">
-        <MatchClock startedAt={game.matchStartedAt} limitSec={state.rules.matchDurationSec} />
+      <div data-admin-door className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] landscape:max-lg:gap-2 landscape:max-lg:px-4 portrait:flex-none portrait:basis-full">
+        <MatchClock startedAt={game.matchStartedAt} limitSec={state.rules.matchDurationSec} stoppedAt={game.clocksStoppedAt} />
         <Headline item={useTicker(due)} state={state} myId={game.myId!} />
       </div>
       <div className="flex flex-none gap-1.5">{children}</div>
@@ -76,8 +78,8 @@ export default function TopBar({ game, state, due, children }: Props) {
 }
 
 /** Large screens show it on the board, where it is easy to read; there, this one is only for screen readers. */
-function MatchClock({ startedAt, limitSec }: { startedAt: number | null; limitSec: number | null }) {
-  const seconds = useMatchSeconds(startedAt, limitSec)
+function MatchClock({ startedAt, limitSec, stoppedAt }: { startedAt: number | null; limitSec: number | null; stoppedAt: number | null }) {
+  const seconds = useMatchSeconds(startedAt, limitSec, stoppedAt)
   if (seconds === null) return null
   const isEnding = limitSec !== null && seconds < ENDING_SEC
   return (

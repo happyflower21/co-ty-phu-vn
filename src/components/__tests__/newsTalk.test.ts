@@ -47,8 +47,14 @@ describe('the bar at the top', () => {
     ['Hải Phòng Cấp 2 -310k', { playerId, kind: 'BUY', tile: 9, level: 2, amount: 310 }],
     ['Mua lại Hội An -510k', { playerId, kind: 'BUYOUT', tile: 13, toId: 'b', amount: 510 }],
     ['Hội An chưa ai mua', { playerId, kind: 'UNSOLD', tile: 13 }],
+    ['chỉnh tiền của B', { playerId, kind: 'ADMIN', action: 'ADMIN_SET_CASH' }],
   ])('keeps it short: %s', (expected, event) => {
     expect(headlineOf(event, table, 'a')).toBe(expected)
+  })
+
+  it('never passes off what the host has done from the dashboard as a move of the player', () => {
+    const event: GameEvent = { playerId, kind: 'ADMIN', action: 'ADMIN_SET_CASH' }
+    expect(`${whoseNews(event, table, 'b')} ${headlineOf(event, table, 'b')}`).toBe('Admin chỉnh tiền của bạn')
   })
 })
 
@@ -65,6 +71,7 @@ describe('the card in the middle', () => {
   it('knows why somebody goes to jail', () => {
     const reason = (before: GameEvent | undefined, myId: string) => spotlightOf({ playerId, kind: 'JAIL' }, before, table, myId)!.who
     expect(reason({ playerId, kind: 'ROLL', dice: [2, 2] }, 'b')).toBe('Bạn đổ đôi 3 lần liên tiếp')
+    expect(reason({ playerId, kind: 'ADMIN', action: 'ADMIN_SET_JAIL' }, 'b')).toBe('Admin tống bạn vào tù')
     expect(reason(undefined, 'a')).toBe('B dừng đúng ô Vào Tù')
   })
 })

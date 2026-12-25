@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActionError } from '../../engine/reducer'
-import type { GameAction, GameState, HouseRules, Token } from '../../engine/types'
+import type { AdminAction, GameAction, GameState, HouseRules, Token } from '../../engine/types'
 import { draw, landOn, NO_RULES, own, player, seededRng, setPlayer, skipTurn, SURVIVAL } from '../../engine/__tests__/helpers'
 import {
   AUCTION_MS,
@@ -509,6 +509,135 @@ describe('clock of the game', () => {
     expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
     vi.advanceTimersByTime(1200)
     expect(host.sync.action!.type).toBe('PLACE_BID')
+  })
+})
+
+describe('dashboard', () => {
+  const CASH: AdminAction = { type: 'ADMIN_SET_CASH', playerId: '', amount: 5 }
+
+  it('changes the game for every screen at once', () => {
+    const { room, host, b, c, ids } = table()
+    const { rev } = host.sync
+    expect(room.admin({ ...CASH, playerId: ids.b } as AdminAction)).toBeNull()
+    for (const phone of [host, b, c]) {
+      expect(phone.sync).toMatchObject({ rev: rev + 1, action: null, isEdited: true })
+      expect(player(phone.sync.state, ids.b).cash).toBe(5)
+      expect(phone.sync.state.news).toEqual([{ kind: 'ADMIN', action: 'ADMIN_SET_CASH', playerId: ids.b }])
+    }
+    room.admin({ ...CASH, playerId: ids.b, silent: true } as AdminAction)
+    expect(b.sync.state.news).toEqual([])
+    const before = host.inbox.length
+    expect(room.admin(CASH)).toBe('Không có người chơi này trong ván.')
+    expect(host.inbox).toHaveLength(before)
+  })
+
+  it('is closed to everything that comes over a connection, from guests and strangers alike', () => {
+    const { room, host, b, ids } = table()
+    const { rev, state } = host.sync
+    const stranger = new Phone()
+    const edits = [
+      { type: 'ADMIN_SET_CASH', playerId: ids.b, amount: 99_999 },
+      { type: 'ADMIN_SET_PROPERTY', tileId: LANDMARK, ownerId: ids.b, level: 3 },
+      { type: 'ADMIN_RIG_DICE', dice: [6, 6], lock: true },
+      { type: 'ADMIN_GRANT_MONOPOLY', playerId: ids.b, groups: ['RED', 'PINK', 'BROWN'] },
+      { type: 'ADMIN_FORCE_BANKRUPT', playerId: ids.a },
+      { type: 'ADMIN_LOAD_STATE', state: {} },
+      { type: 'ADMIN_WHATEVER_COMES_NEXT' },
+      { type: ['ADMIN_FORCE_NEXT_TURN'] },
+    ]
+    let id = 100
+    for (const move of edits) {
+      for (const phone of [b, stranger, host]) {
+        for (const claim of [{}, { playerId: ids.a }]) {
+          room.receive(phone, { type: 'PLAYER_ACTION', id: ++id, move: { ...move, ...claim } })
+          room.receive(phone, { ...move, ...claim })
+        }
+      }
+    }
+    expect(host.sync).toMatchObject({ rev, state })
+    // And the engine would not have known what to do with them either.
+    expect(getActionError(state, { ...edits[0], playerId: ids.a } as unknown as GameAction)).toBe('Thao tác không hợp lệ.')
+    expect(b.play(room, { type: 'ROLL_DICE' }, ++id)).toBe('Chưa tới lượt bạn.')
+  })
+
+  it('stops the clocks of the match and of the turn, and lets them go on from there', () => {
+    const { room, host, b } = table()
+    vi.advanceTimersByTime(5000)
+    const { matchElapsedSec } = host.sync
+    room.pauseTimers(true)
+    expect(b.sync).toMatchObject({ isClockStopped: true, turnRemainingSec: null })
+    const { rev, matchElapsedSec: at } = host.sync
+    expect(at).toBeCloseTo(matchElapsedSec! + 5, 5)
+    vi.advanceTimersByTime(3_600_000)
+    expect(host.sync.rev).toBe(rev)
+    // Whoever is on turn can play, but still nobody is in a hurry.
+    host.play(room, { type: 'ROLL_DICE' })
+    expect(host.sync).toMatchObject({ state: { phase: 'MOVING' }, matchElapsedSec: at })
+
+    room.pauseTimers(false)
+    expect(b.sync).toMatchObject({ isClockStopped: false, matchElapsedSec: at })
+    host.play(room, { type: 'FINISH_MOVE' })
+    expect(host.sync.turnRemainingSec).toBeGreaterThan(0)
+  })
+
+  it('stops an auction as well, and gives it the full time afterwards', () => {
+    const { room, host } = table((s) => ({ ...landOn(s, LANDMARK), news: [] }))
+    host.play(room, { type: 'DECLINE_BUY' })
+    vi.advanceTimersByTime(AUCTION_MS - 1000)
+    room.pauseTimers(true)
+    expect(host.sync.auctionMsLeft).toBeNull()
+    vi.advanceTimersByTime(60_000)
+    expect(host.sync.state.phase).toBe('AUCTION')
+    room.pauseTimers(false)
+    expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
+    vi.advanceTimersByTime(AUCTION_MS)
+    expect(host.sync.state.phase).toBe('END_TURN')
+  })
+
+  it('keeps clocks that it has stopped where they are while the only player looks away', () => {
+    const { room, host } = open()
+    room.addBot('TRADER')
+    room.pauseTimers(true)
+    vi.advanceTimersByTime(20_000)
+    host.play(room, { type: 'START_GAME' })
+    expect(host.sync.matchElapsedSec).toBe(-INTRO_MS / 1000)
+    room.setPaused(true)
+    vi.advanceTimersByTime(20_000)
+    room.setPaused(false)
+    expect(host.sync).toMatchObject({ isClockStopped: true, matchElapsedSec: -INTRO_MS / 1000 })
+    room.pauseTimers(false)
+    expect(host.sync).toMatchObject({ isClockStopped: false, matchElapsedSec: -INTRO_MS / 1000 })
+  })
+
+  it('jumps to the last seconds of the match, stopped or not', () => {
+    const { room, host } = table()
+    room.setTurnLimit(false)
+    room.setMatchRemainingSec(115)
+    expect(host.sync.matchElapsedSec).toBe(900 - 115)
+    room.pauseTimers(true)
+    vi.advanceTimersByTime(60_000)
+    room.setMatchRemainingSec(10)
+    expect(host.sync.matchElapsedSec).toBe(890)
+    room.pauseTimers(false)
+    vi.advanceTimersByTime(9999)
+    expect(host.sync.state.phase).toBe('ROLL')
+    vi.advanceTimersByTime(1)
+    expect(host.sync.state).toMatchObject({ phase: 'GAME_OVER', endReason: 'TIME_UP' })
+
+    const survival = table((s) => ({ ...s, rules: { ...s.rules, ...SURVIVAL } }))
+    const { rev } = survival.host.sync
+    survival.room.setMatchRemainingSec(10)
+    expect(survival.host.sync.rev).toBe(rev)
+  })
+
+  it('takes the limit off the turns, and puts it back', () => {
+    const { room, host } = table()
+    room.setTurnLimit(false)
+    const { rev } = host.sync
+    vi.advanceTimersByTime(120_000)
+    expect(host.sync).toMatchObject({ rev, turnRemainingSec: null, isClockStopped: false })
+    room.setTurnLimit(true)
+    expect(host.sync.turnRemainingSec).toBe(15)
   })
 })
 

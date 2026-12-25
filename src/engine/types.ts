@@ -184,6 +184,8 @@ export type GameEvent = { playerId: string } & (
   | { kind: 'UNSOLD' | 'FESTIVAL' | 'BLACKOUT'; tile: number }
   | { kind: 'TRADE'; toId: string }
   | { kind: 'MONOPOLY'; group: ColorGroup }
+  /** The host has changed the game from the dashboard. */
+  | { kind: 'ADMIN'; action: AdminAction['type'] }
 )
 
 export interface GameState {
@@ -220,6 +222,12 @@ export interface GameState {
   endReason: EndReason | null
   /** What the latest action led to, in order. */
   news: GameEvent[]
+  /** What the next roll is going to show, whoever makes it. */
+  riggedDice?: [number, number] | null
+  /** Keeps it that way for every roll from now on. */
+  riggedDiceLock?: boolean
+  /** Without the lock: for how many rolls. */
+  riggedRolls?: number
 }
 
 export type GameAction = { playerId: string } & (
@@ -257,4 +265,43 @@ export type GameAction = { playerId: string } & (
   | { type: 'PROPOSE_TRADE'; toId: string; give: TradeSide; receive: TradeSide }
   /** `tradeId` is the offer the player actually saw. The proposer may send accept: false to withdraw. */
   | { type: 'RESPOND_TRADE'; tradeId: string; accept: boolean }
+)
+
+export type AdminPreset = 'MID_GAME' | 'RESET_BOARD'
+
+/**
+ * What the host may do to the game from the dashboard. Kept apart from `GameAction`, the moves that
+ * arrive from other computers: `applyAction` does not know any of these. See adminActions.ts.
+ */
+export type AdminAction = {
+  /** Leaves out the line that tells the table about it. What follows from it is still news. */
+  silent?: boolean
+} & (
+  | { type: 'ADMIN_RIG_DICE'; dice: [number, number] | null; lock?: boolean; rolls?: number }
+  /** Either the exact amount, or what to add to it. */
+  | { type: 'ADMIN_SET_CASH'; playerId: string; amount?: number; delta?: number }
+  /** `triggerLanding` also gives them the turn, because only the player on turn can decide about a tile. */
+  | { type: 'ADMIN_TELEPORT'; playerId: string; tileId: number; triggerLanding: boolean }
+  /** Whatever is left out stays the way it is. */
+  | {
+      type: 'ADMIN_SET_PROPERTY'
+      tileId: number
+      ownerId?: string | null
+      level?: Level
+      mortgaged?: boolean
+      festival?: boolean
+      blackout?: boolean
+    }
+  | { type: 'ADMIN_GRANT_MONOPOLY'; playerId: string; groups: ColorGroup[] }
+  | { type: 'ADMIN_SET_JAIL'; playerId: string; inJail?: boolean; getOutOfJailCards?: number }
+  /** Gives them the turn as well. */
+  | { type: 'ADMIN_TRIGGER_CARD'; playerId: string; deck: DeckKind; cardId: string }
+  /** Takes the cash of whoever could simply pay. */
+  | { type: 'ADMIN_FORCE_DEBT'; playerId: string; amount: number }
+  | { type: 'ADMIN_FORCE_BANKRUPT'; playerId: string }
+  /** To the next player unless somebody is named. */
+  | { type: 'ADMIN_FORCE_NEXT_TURN'; targetPlayerId?: string }
+  | { type: 'ADMIN_APPLY_PRESET'; preset: AdminPreset }
+  /** Straight from a text that somebody has pasted, so it can be anything. */
+  | { type: 'ADMIN_LOAD_STATE'; state: unknown }
 )

@@ -42,6 +42,8 @@ export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [
     case 'START':
     case 'MONOPOLY':
       return [['CHIME', 0]]
+    case 'BANKRUPT':
+      return [['RUIN', 0]]
     case 'TRADE':
       return [['PAPER', 0]]
     default:

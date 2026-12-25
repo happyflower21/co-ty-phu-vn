@@ -113,6 +113,7 @@
   - `turnRemainingSec`: `ROLL` 15s; `ACTION`, `END_TURN` và `DEBT_RESOLUTION` 20s, tính từ lúc màn hình chiếu xong diễn biến trước đó. Hết giờ thì Host tự tung xúc xắc / bỏ qua mua / kết thúc lượt; nợ và thẻ chờ chọn ô thì xử lý như Bot.
   - Chơi với máy thì các đồng hồ dừng khi tab bị ẩn.
 - **Diễn biến** (`GameState.news`): mỗi bước đi kèm danh sách việc vừa xảy ra. Host và mọi màn hình chiếu theo cùng một nhịp (`src/network/pace.ts`): xúc xắc lăn xong mới hô điểm, thẻ sự kiện hiện 2,5s rồi mới tới việc kế tiếp.
+- **Bảng Quản Trị** (`AdminDashboard`, tải riêng khi mở): mở bằng `Ctrl+Shift+A`, `F9`, `?admin=1` hoặc chạm nhanh 5 lần vào tên game ở trang chủ hay thanh diễn biến trong trận. Bản chạy thật hỏi mã PIN một lần mỗi phiên (`VITE_ADMIN_PIN`, mặc định `8888`). Mã này nằm trong bundle nên chỉ ngăn người tò mò; thứ bảo vệ ván đấu là chỉ Host (hoặc người chơi với máy) sửa được state, mọi `ADMIN_*` từ khách đều bị từ chối. Việc Admin làm hiện trên thanh diễn biến của cả phòng, trừ khi bật `Im lặng`.
 - **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera.
 
 ## 6. Màn hình

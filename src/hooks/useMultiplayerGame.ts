@@ -51,6 +51,7 @@ export function useMultiplayerGame() {
     setRules: game.setRules,
     addBot: game.addBot,
     removeSeat: game.removeSeat,
+    admin: game.admin,
     play: game.play,
     finishMove: game.finishMove,
     sendChat: game.sendChat,

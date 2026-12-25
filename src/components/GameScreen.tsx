@@ -58,6 +58,12 @@ const CLEARING = {
     'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-42 portrait:bottom-[33.5rem] low:top-45 low:bottom-47',
 }
 
+/** While the dashboard picks tiles from the board, a click goes to it instead of to the deed. */
+export interface TilePicker {
+  tile: number
+  onPick: (tile: number) => void
+}
+
 const isPurchase = (event: GameEvent): event is GameEvent & { kind: 'BUY' | 'BUYOUT' } =>
   event.kind === 'BUY' || event.kind === 'BUYOUT'
 
@@ -66,7 +72,8 @@ const isPurchase = (event: GameEvent): event is GameEvent & { kind: 'BUY' | 'BUY
  * turn it is in the middle. What needs more room than a button comes up at the bottom or beside
  * the tile that it is about.
  */
-export default function GameScreen({ game, state, sound }: { game: Multiplayer; state: GameState; sound: SoundSettings }) {
+export default function GameScreen(props: { game: Multiplayer; state: GameState; sound: SoundSettings; picker: TilePicker | null }) {
+  const { game, state, sound, picker } = props
   const myId = game.myId!
   const mySeat = state.players.findIndex((p) => p.id === myId)
 
@@ -146,18 +153,19 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
       <Board3DCanvas
         state={state}
         matchStartedAt={game.matchStartedAt}
+        clocksStoppedAt={game.clocksStoppedAt}
         seat={mySeat}
         view={view}
         hasAutoCamera={hasAutoCamera}
         arena={arena}
         light={light}
         hasScenery={hasScenery}
-        selectedTile={selectedTile}
+        selectedTile={picker ? picker.tile : selectedTile}
         picks={picks}
         clearing={clearing}
         isBlocked={game.isBlocked}
         onDeal={(tile) => game.play({ type: picks?.get(tile)?.isSale ? 'SELL_HOUSE' : 'MORTGAGE', tile })}
-        onSelectTile={setSelectedTile}
+        onSelectTile={(tile) => (picker ? tile !== null && picker.onPick(tile) : setSelectedTile(tile))}
         onMoveShown={game.finishMove}
         onPortraits={setPortraits}
         onReady={() => setCurtain('OPENING')}

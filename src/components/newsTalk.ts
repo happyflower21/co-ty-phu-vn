@@ -1,6 +1,6 @@
 import { BOARD } from '../engine/boardData'
 import { cardById } from '../engine/cardsData'
-import type { Card, GameEvent, GameState } from '../engine/types'
+import type { AdminAction, Card, GameEvent, GameState } from '../engine/types'
 import { DECK_INK, GROUP_INK, GROUP_NAMES, money } from '../scene/print'
 import { nameFor, upperFirst } from './tableTalk'
 
@@ -34,9 +34,27 @@ function outcomeOf({ effect }: Card, amount: number): string {
   }
 }
 
+/** What the host has done from the dashboard, and to whom. */
+const ADMIN_DEEDS: Record<AdminAction['type'], (name: string) => string> = {
+  ADMIN_RIG_DICE: () => 'chỉnh xúc xắc',
+  ADMIN_SET_CASH: (name) => `chỉnh tiền của ${name}`,
+  ADMIN_TELEPORT: (name) => `dời quân của ${name}`,
+  ADMIN_SET_PROPERTY: () => 'sửa một ô đất',
+  ADMIN_GRANT_MONOPOLY: (name) => `tặng đất cho ${name}`,
+  ADMIN_SET_JAIL: (name) => `đổi chuyện tù tội của ${name}`,
+  ADMIN_TRIGGER_CARD: (name) => `đưa một lá bài cho ${name}`,
+  ADMIN_FORCE_DEBT: (name) => `bắt ${name} trả nợ`,
+  ADMIN_FORCE_BANKRUPT: (name) => `cho ${name} phá sản`,
+  ADMIN_FORCE_NEXT_TURN: (name) => `chuyển lượt cho ${name}`,
+  ADMIN_APPLY_PRESET: () => 'xếp lại đất trên bàn',
+  ADMIN_LOAD_STATE: () => 'nạp một thế cờ khác',
+}
+
 /** Whose news it is, unless that goes without saying. */
-export const whoseNews = (event: GameEvent, state: GameState, myId: string): string | null =>
-  event.kind === 'START' || event.kind === 'UNSOLD' ? null : upperFirst(nameFor(state, myId, event.playerId))
+export const whoseNews = (event: GameEvent, state: GameState, myId: string): string | null => {
+  if (event.kind === 'ADMIN') return 'Admin'
+  return event.kind === 'START' || event.kind === 'UNSOLD' ? null : upperFirst(nameFor(state, myId, event.playerId))
+}
 
 /** An event in a few words, to be read after the name. */
 export function headlineOf(event: GameEvent, state: GameState, myId: string): string {
@@ -86,6 +104,8 @@ export function headlineOf(event: GameEvent, state: GameState, myId: string): st
       return 'Ra tù'
     case 'BANKRUPT':
       return 'Phá sản'
+    case 'ADMIN':
+      return ADMIN_DEEDS[event.action](nameFor(state, myId, event.playerId))
   }
 }
 
@@ -162,7 +182,12 @@ export function spotlightOf(event: GameEvent, before: GameEvent | undefined, sta
         art: 'JAIL',
         story: null,
         result: 'Vào tù!',
-        who: before?.kind === 'ROLL' ? `${who} đổ đôi 3 lần liên tiếp` : `${who} dừng đúng ô Vào Tù`,
+        who:
+          before?.kind === 'ROLL'
+            ? `${who} đổ đôi 3 lần liên tiếp`
+            : before?.kind === 'ADMIN' && before.action === 'ADMIN_SET_JAIL'
+              ? `Admin tống ${nameFor(state, myId, event.playerId)} vào tù`
+              : `${who} dừng đúng ô Vào Tù`,
       }
     case 'JACKPOT':
       return {

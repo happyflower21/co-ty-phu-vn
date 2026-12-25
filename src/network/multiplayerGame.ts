@@ -1,5 +1,5 @@
 import { activePlayerId } from '../engine/reducer'
-import type { BotPersonality, GameEvent, GameState, HouseRules } from '../engine/types'
+import type { AdminAction, BotPersonality, GameEvent, GameState, HouseRules } from '../engine/types'
 import { HostRoom, newRoom, SNAPSHOT_VERSION, type RoomSnapshot } from './hostRoom'
 import { isSpotlight, paceOf } from './pace'
 import { dialRoom, openRoom, type Failure, type HangUp } from './peerManager'
@@ -92,6 +92,10 @@ export interface MultiplayerView {
   turnEndsAt: number | null
   /** When the curtain of the running game opened, or will. */
   matchStartedAt: number | null
+  /** The moment at which the host has stopped all clocks. Null while they are running. */
+  clocksStoppedAt: number | null
+  /** Host only: whether time runs out for whoever has to decide. */
+  hasTurnLimit: boolean
   /** The host has not answered the last move yet, and no other can be sent until it does. */
   isBusy: boolean
   /** Why something did not work, worded for the player. */
@@ -117,6 +121,8 @@ const HOME: Omit<MultiplayerView, 'profile' | 'stats'> = {
   auctionEndsAt: null,
   turnEndsAt: null,
   matchStartedAt: null,
+  clocksStoppedAt: null,
+  hasTurnLimit: true,
   isBusy: false,
   notice: null,
   pingMs: null,
@@ -371,6 +377,19 @@ export class MultiplayerGame {
   addBot = (bot: BotPersonality): void => this.room?.addBot(bot)
   removeSeat = (id: string): void => this.room?.removeSeat(id)
 
+  /** For the dashboard. The same goes for it: a guest who opens it has nothing in their hands. */
+  readonly admin = {
+    /** Returns why it cannot be done, or null. */
+    act: (action: AdminAction): string | null =>
+      this.room ? this.room.admin(action) : 'Chỉ chủ phòng, hoặc người chơi với máy, mới chỉnh được ván đấu.',
+    pauseTimers: (isStopped: boolean): void => this.room?.pauseTimers(isStopped),
+    setMatchRemainingSec: (sec: number): void => this.room?.setMatchRemainingSec(sec),
+    setTurnLimit: (isOn: boolean): void => {
+      this.room?.setTurnLimit(isOn)
+      if (this.room) this.set({ hasTurnLimit: isOn })
+    },
+  }
+
   dismissNotice = (): void => this.set({ notice: null })
 
   // ---------- Hearing from the host ----------
@@ -400,7 +419,7 @@ export class MultiplayerGame {
   }
 
   private takeState(sync: StateSync): void {
-    const { you, rev, state, action, presence, answer } = sync
+    const { you, rev, state, action, isEdited, presence, answer } = sync
     const session = this.session!
     if (session.playerId !== you) {
       session.playerId = you
@@ -411,8 +430,8 @@ export class MultiplayerGame {
     const { status, isHost, notice, news } = this.view
     const now = Date.now()
     const { startMs } = paceOf(state.news)
-    // Without an action, this is the same state once more, and its news are old.
-    const latest = action
+    // If nobody has done anything, this is the same state once more, and its news are old.
+    const latest = action || isEdited
       ? state.news.map((event, i) => ({
           id: ++this.lastLineId,
           event,
@@ -430,6 +449,7 @@ export class MultiplayerGame {
       auctionEndsAt: sync.auctionMsLeft === null ? null : now + sync.auctionMsLeft,
       turnEndsAt: sync.turnRemainingSec === null ? null : now + sync.turnRemainingSec * 1000,
       matchStartedAt: sync.matchElapsedSec === null ? null : now - sync.matchElapsedSec * 1000,
+      clocksStoppedAt: sync.isClockStopped ? now : null,
       isBusy: this.pendingMoveId !== null,
       notice: isAnswered ? answer.error : notice,
       news: [...news, ...latest].slice(-NEWS_LINES),

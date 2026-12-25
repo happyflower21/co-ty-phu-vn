@@ -19,9 +19,9 @@ export function useSecondsLeft(endsAt: number | null): number | null {
   return useSyncExternalStore(everyTick, () => endsAt && Math.max(Math.ceil((endsAt - Date.now()) / 1000), 0))
 }
 
-/** The same for the clock of the match. */
-export function useMatchSeconds(startedAt: number | null, limitSec: number | null): number | null {
-  return useSyncExternalStore(everyTick, () => startedAt && matchSeconds(startedAt, limitSec, Date.now()))
+/** The same for the clock of the match, which stands still from `stoppedAt` on. */
+export function useMatchSeconds(startedAt: number | null, limitSec: number | null, stoppedAt: number | null): number | null {
+  return useSyncExternalStore(everyTick, () => startedAt && matchSeconds(startedAt, limitSec, stoppedAt ?? Date.now()))
 }
 
 /** Whether the match may be over soon: the time is running out, or somebody is one color short of winning. */
@@ -33,8 +33,8 @@ export function isTense({ phase, rules, players }: GameState, startedAt: number 
 }
 
 /** Only renders anew when that changes. */
-export function useTension(state: GameState | null, startedAt: number | null): boolean {
-  return useSyncExternalStore(everyTick, () => state !== null && isTense(state, startedAt, Date.now(), (id) => completeColors(state, id).length))
+export function useTension(state: GameState | null, startedAt: number | null, stoppedAt: number | null): boolean {
+  return useSyncExternalStore(everyTick, () => state !== null && isTense(state, startedAt, stoppedAt ?? Date.now(), (id) => completeColors(state, id).length))
 }
 
 /** The news whose time has come, oldest first. */

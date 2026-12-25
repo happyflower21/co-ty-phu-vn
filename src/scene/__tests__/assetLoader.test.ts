@@ -4,7 +4,10 @@ import { fitted, loadModel, loadModels, modelOf } from '../assetLoader'
 
 /** What the server has, and how often it has been asked. */
 const server = vi.hoisted(() => ({ files: new Map<string, unknown>(), asked: [] as string[] }))
-vi.mock('../../assets/dropIns', () => ({ dropIn: (path: string) => (server.files.has(path) ? path : null) }))
+vi.mock(import('../../assets/dropIns'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  dropIn: (path) => (server.files.has(path) ? path : null),
+}))
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({
   GLTFLoader: class {
     setDRACOLoader = () => this

@@ -29,6 +29,7 @@ import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena, Picks } from './print'
 import { Pieces } from './pieces'
+import { renderStats } from './renderStats'
 import { buildRiver, buildScenery, skyGradient, type Scenery } from './sceneryBuilder'
 import { lightIn } from './sellPropertyHighlight'
 import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
@@ -115,7 +116,7 @@ export class Stage {
   private readonly board: Group
   private readonly pieces: Pieces
   private readonly clock: ReturnType<typeof buildClock>
-  private match: { startedAt: number | null; limitSec: number | null } = { startedAt: null, limitSec: null }
+  private match: Record<'startedAt' | 'limitSec' | 'stoppedAt', number | null> = { startedAt: null, limitSec: null, stoppedAt: null }
   private secondsShown = -1
   private readonly river = buildRiver()
   private scenery: Scenery | null = null
@@ -168,6 +169,10 @@ export class Stage {
     const isHandheld = matchMedia('(pointer: coarse)').matches
     this.finest = isHandheld ? 1.5 : 2
     this.renderer = makeRenderer()
+    renderStats.read = () => {
+      const { render, memory } = this.renderer.info
+      return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures }
+    }
     const { domElement: canvas, shadowMap } = this.renderer
     shadowMap.autoUpdate = false
 
@@ -274,9 +279,9 @@ export class Stage {
     return this.pieces.callouts
   }
 
-  /** Without a start, the clock stands still. */
-  setClock(startedAt: number | null, limitSec: number | null): void {
-    this.match = { startedAt, limitSec }
+  /** Without a start, the clock stands still, and from `stoppedAt` on. */
+  setClock(startedAt: number | null, limitSec: number | null, stoppedAt: number | null): void {
+    this.match = { startedAt, limitSec, stoppedAt }
     if (this.secondsShown < 0) this.showTime(limitSec ?? 0)
   }
 
@@ -348,6 +353,7 @@ export class Stage {
 
   /** Hands back everything that was taken from the graphics card. */
   dispose(): void {
+    renderStats.read = null
     this.observer.disconnect()
     this.controls.dispose()
     release(this.scene)
@@ -384,7 +390,8 @@ export class Stage {
       this.jolt = jolt
       this.applyLens()
     }
-    if (this.match.startedAt !== null) this.showTime(matchSeconds(this.match.startedAt, this.match.limitSec, Date.now()))
+    const { startedAt, limitSec, stoppedAt } = this.match
+    if (startedAt !== null) this.showTime(matchSeconds(startedAt, limitSec, stoppedAt ?? Date.now()))
     this.focus.lerp(this.whereToLook(), 1 - Math.exp(-3.2 * seconds))
     this.steer(now)
     if (this.flight) this.fly(this.flight, now)

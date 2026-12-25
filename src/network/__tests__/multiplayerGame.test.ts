@@ -370,6 +370,26 @@ describe('playing', () => {
     expect(c.view.news.length).toBeLessThan(30) // only the latest ones
   })
 
+  it('lets the host change the game from the dashboard, and nobody else', () => {
+    const { host, b } = game()
+    const { rev } = host.view
+    const cash = (tab: Tab) => tab.view.state!.players.map((p) => p.cash)
+    expect(b.game.admin.act({ type: 'ADMIN_SET_CASH', playerId: b.view.myId!, amount: 9000 })).toMatch('Chỉ chủ phòng')
+    b.game.admin.pauseTimers(true)
+    b.game.admin.setTurnLimit(false)
+    b.play({ type: 'ADMIN_SET_CASH', playerId: b.view.myId, amount: 9000 } as unknown as Move)
+    wait(SOON)
+    expect([host.view.rev, host.view.clocksStoppedAt, b.view.hasTurnLimit, cash(host)]).toEqual([rev, null, true, [2000, 2000]])
+
+    expect(host.game.admin.act({ type: 'ADMIN_SET_CASH', playerId: b.view.myId!, delta: 500 })).toBeNull()
+    wait(SOON)
+    expect([cash(host), cash(b)]).toEqual([[2000, 2500], [2000, 2500]])
+    expect(b.view.news.at(-1)!.event).toMatchObject({ kind: 'ADMIN', playerId: b.view.myId })
+    host.game.admin.pauseTimers(true)
+    wait(SOON)
+    expect([host.view.clocksStoppedAt, b.view.clocksStoppedAt].map((at) => typeof at)).toEqual(['number', 'number'])
+  })
+
   it('counts an auction down on every screen', () => {
     const { host, b } = game()
     rollOneAndTwo()

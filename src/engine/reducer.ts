@@ -28,8 +28,8 @@ const BUYOUT = 1.5
 /** This many colors in one hand, complete and free of mortgages, win the game on the spot, except in survival mode. */
 export const WINNING_COLORS = 3
 export const MAX_JAIL_TURNS = 3
-const FESTIVAL_ROUNDS = 3
-const BLACKOUT_ROUNDS = 1
+export const FESTIVAL_ROUNDS = 3
+export const BLACKOUT_ROUNDS = 1
 
 // ---------- Queries (also used by the bots and the UI) ----------
 
@@ -66,9 +66,9 @@ export const houseRefund = (index: number, level: number): number => round10(bui
 const buildingRefund = (index: number, { level }: PropertyState): number =>
   buildCosts(index).slice(0, level).reduce((sum, _, i) => sum + houseRefund(index, i + 1), 0)
 
-const playerById = (s: GameState, id: string): Player => s.players.find((p) => p.id === id)!
+export const playerById = (s: GameState, id: string): Player => s.players.find((p) => p.id === id)!
 
-const playersInGame = (s: GameState): Player[] => s.players.filter((p) => !p.bankrupt)
+export const playersInGame = (s: GameState): Player[] => s.players.filter((p) => !p.bankrupt)
 
 /** Who has to act next outside of auctions: the first debtor, otherwise whoever's turn it is. */
 export const activePlayerId = (s: GameState): string =>
@@ -185,7 +185,7 @@ const PERMISSIONS: Record<
 }
 
 const NO_CASH = 'Bạn không đủ tiền mặt.'
-const NOT_A_STREET = 'Chỉ xây được nhà trên ô đất có màu.'
+export const NOT_A_STREET = 'Chỉ xây được nhà trên ô đất có màu.'
 
 /**
  * Why the action is illegal right now, worded for the player, or null when it is legal.
@@ -324,7 +324,7 @@ function deedError(
 }
 
 /** A hotel protects its street from being taken over. */
-const canBuyOut = (s: GameState, index: number): boolean =>
+export const canBuyOut = (s: GameState, index: number): boolean =>
   deedAt(index).kind === 'STREET' && !s.properties[index].mortgaged && s.properties[index].level < 3
 
 /** Why no building on this tile can grow, wherever its owner stands and however rich they are. */
@@ -336,7 +336,7 @@ function upgradeError(s: GameState, index: number): string | null {
   return level < 2 || isMonopoly(s, index) ? null : 'Phải có đủ bộ màu mới xây được khách sạn.'
 }
 
-const canUpgrade = (s: GameState, owner: Player, index: number): boolean =>
+export const canUpgrade = (s: GameState, owner: Player, index: number): boolean =>
   !upgradeError(s, index) && owner.cash >= nextLevelCost(s, index)
 
 function tradeError(
@@ -386,8 +386,9 @@ function raisableCash(s: GameState, playerId: string): number {
 }
 
 // ---------- State machine ----------
+// What is exported from here on changes the state it is given. Only for adminActions.ts, on a copy of its own.
 
-const newProperty = (): PropertyState => ({
+export const newProperty = (): PropertyState => ({
   ownerId: null,
   level: 0,
   mortgaged: false,
@@ -429,6 +430,7 @@ export function createLobby(hostId: string, seats: Seat[], rules: HouseRules): G
     winnerId: null,
     endReason: null,
     news: [],
+    riggedDice: null,
   }
 }
 
@@ -593,12 +595,12 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
 
 type Unsigned<T> = T extends unknown ? Omit<T, 'playerId'> : never
 
-function tell(s: GameState, { id }: Player, event: Unsigned<GameEvent>): void {
+export function tell(s: GameState, { id }: Player, event: Unsigned<GameEvent>): void {
   s.news.push({ playerId: id, ...event } as GameEvent)
 }
 
 /** Colors that have come into one hand, whether bought, traded or taken over. */
-function announceMonopolies(before: GameState, s: GameState): void {
+export function announceMonopolies(before: GameState, s: GameState): void {
   for (const i of OWNABLE_TILES) {
     const deed = deedAt(i)
     const { ownerId } = s.properties[i]
@@ -613,7 +615,7 @@ function endGame(s: GameState, { id }: Player, endReason: EndReason): void {
 }
 
 /** Looks for a winner, pays every debt that can be paid, then derives the phase from what the game is waiting for. */
-function settle(s: GameState): void {
+export function settle(s: GameState): void {
   // From the player on turn onwards, because a trade can give both sides their last color at once.
   const order = [...s.players.slice(s.currentPlayerIndex), ...s.players.slice(0, s.currentPlayerIndex)]
   const collector = order.find(({ id }) => completeColors(s, id).length >= WINNING_COLORS)
@@ -660,9 +662,20 @@ function dealStreets(s: GameState, rng: Rng): void {
   }
 }
 
+export const isRoll = (dice: unknown): dice is [number, number] =>
+  Array.isArray(dice) && dice.length === 2 && dice.every((die) => [1, 2, 3, 4, 5, 6].includes(die))
+
+/** What the host has rigged this roll to show, if anything. Used up by it, unless it is meant to last. */
+function takeRiggedDice(s: GameState): [number, number] | null {
+  const { riggedDice, riggedDiceLock, riggedRolls = 1 } = s
+  if (!riggedDice) return null
+  if (!riggedDiceLock) Object.assign(s, { riggedDice: riggedRolls > 1 ? riggedDice : null, riggedRolls: riggedRolls - 1 })
+  return isRoll(riggedDice) ? riggedDice : null
+}
+
 function rollDice(s: GameState, player: Player, rng: Rng): void {
   const die = () => 1 + Math.floor(rng() * 6)
-  const dice: [number, number] = [die(), die()]
+  const dice = takeRiggedDice(s) ?? ([die(), die()] satisfies [number, number])
   const isDouble = dice[0] === dice[1]
   s.dice = dice
   s.lastCard = null
@@ -685,7 +698,7 @@ function rollDice(s: GameState, player: Player, rng: Rng): void {
   s.pendingSteps = dice[0] + dice[1]
 }
 
-function finishMove(s: GameState, player: Player, rng: Rng): void {
+export function finishMove(s: GameState, player: Player, rng: Rng): void {
   const target = player.position + s.pendingSteps!
   s.pendingSteps = null
   player.position = (target + BOARD.length) % BOARD.length
@@ -737,7 +750,10 @@ function drawCard(s: GameState, player: Player, deck: DeckKind, rng: Rng): void 
     const held = s.players.flatMap((p) => p.jailCards)
     s.decks[deck] = CARDS.filter((c) => c.deck === deck && !held.includes(c.id)).map((c) => c.id)
   }
-  const cardId = takeRandom(s.decks[deck], rng)
+  playCard(s, player, takeRandom(s.decks[deck], rng))
+}
+
+export function playCard(s: GameState, player: Player, cardId: string): void {
   s.lastCard = { playerId: player.id, cardId }
   const news = { kind: 'CARD', playerId: player.id, cardId, amount: 0 } satisfies GameEvent
   s.news.push(news)
@@ -794,14 +810,14 @@ function drawCard(s: GameState, player: Player, deck: DeckKind, rng: Rng): void 
   }
 }
 
-function sendToJail(s: GameState, player: Player): void {
+export function sendToJail(s: GameState, player: Player): void {
   player.position = JAIL_TILE
   player.inJail = true
   s.canRoll = false
   tell(s, player, { kind: 'JAIL' })
 }
 
-function releaseFromJail(s: GameState, player: Player): void {
+export function releaseFromJail(s: GameState, player: Player): void {
   Object.assign(player, { inJail: false, jailTurns: 0 })
   tell(s, player, { kind: 'FREED' })
 }
@@ -831,7 +847,7 @@ function handOver(s: GameState, from: Player, to: Player, side: TradeSide): void
   for (const i of side.tiles) s.properties[i].ownerId = to.id
 }
 
-function goBankrupt(s: GameState, player: Player): void {
+export function goBankrupt(s: GameState, player: Player): void {
   const { creditorId } = s.debts[0]
   let cash = player.cash
   for (const i of OWNABLE_TILES) {
@@ -859,7 +875,7 @@ function goBankrupt(s: GameState, player: Player): void {
   else if (s.players[s.currentPlayerIndex] === player) nextTurn(s)
 }
 
-function nextTurn(s: GameState): void {
+export function nextTurn(s: GameState): void {
   do {
     s.currentPlayerIndex = (s.currentPlayerIndex + 1) % s.players.length
   } while (s.players[s.currentPlayerIndex].bankrupt)
