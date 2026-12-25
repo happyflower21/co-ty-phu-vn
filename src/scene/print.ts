@@ -122,8 +122,8 @@ export const ARENAS = Object.keys(ARENA_NAMES) as Arena[]
 /** 600 -> 600k, 1500 -> 1.5M */
 export const money = (amount: number): string => (amount >= 1000 ? `${amount / 1000}M` : `${amount}k`)
 
-/** The tiles that a player can pick on the board now, with what that does and brings in, if it is money. */
-export type Picks = ReadonlyMap<number, { action: string; gain: string } | null>
+/** The tiles that a player can pick on the board now. If it is for money: whether a house goes, or the whole tile. */
+export type Picks = ReadonlyMap<number, { isSale: boolean; gain: string } | null>
 
 /** How a tile is printed once it belongs to somebody. */
 export interface Face {

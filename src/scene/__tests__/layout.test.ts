@@ -190,9 +190,11 @@ describe('the sign above a landing', () => {
   it.each<[string, ReturnType<typeof heading>, text: string, isPerilous: boolean, leadsToJail: boolean]>([
     ['a street', heading(13, 8), '+8 · Hội An', false, false],
     ['a visit to the jail', heading(10, 3), '+3 · Thăm Tù', false, false],
-    ['Vào Tù', heading(30, 5), '+5 · Vào Tù', true, true],
+    ['Vào Tù', heading(30, 5), 'Vào Tù', true, true],
     ['three steps back', heading(19, -3), '−3 · Đà Lạt', false, false],
-    ['a hotel of somebody else', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'b', level: 3 })), '+8 · Hội An', true, false],
+    ['a hotel of somebody else', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'b', level: 3 })), 'Hội An · -460k', true, false],
+    ['a cheap plot of somebody else', heading(13, 8, (d) => void (d.properties[13].ownerId = 'b')), '+8 · Hội An', false, false],
+    ['a tax', heading(4, 3), 'Thuế Thu Nhập · -200k', true, false],
     ['a hotel without power', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'b', level: 3, blackoutUntil: 99 })), '+8 · Hội An', false, false],
     ['a hotel of your own', heading(13, 8, (d) => void Object.assign(d.properties[13], { ownerId: 'a', level: 3 })), '+8 · Hội An', false, false],
     ['no walk at all', landingSign(newGame(2)), 'Vào Tù', true, true],

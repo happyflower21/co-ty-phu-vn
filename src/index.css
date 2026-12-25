@@ -6,6 +6,9 @@
 /* A phone held upright, less what the browser takes for itself: too low for sheets above the lower two cards. */
 @custom-variant low (@media (orientation: portrait) and (height < 50rem));
 
+/* A phone, whichever way it is held: no room for much on the board itself. */
+@custom-variant tight (@media (width < 40rem) or (height < 35rem));
+
 /* For what a button explains. Unlike `hover`, it also counts on touch screens, where a tap has to do. */
 @custom-variant asked (button:is(:hover, :focus) > &);
 
@@ -28,6 +31,10 @@
   --color-brick-deep: #741e12;
   --color-enamel: #1f4f86;
   --color-leaf: #2f7d3b;
+  /* Price tags on the board: a sale, a pledge, and the money for it. */
+  --color-terracotta: #b8422c;
+  --color-bronze: #8b5e2a;
+  --color-emerald: #1b7a4a;
 
   /* A card lying on the wood: tight, and to the lower right, away from the light. */
   --shadow-card: 2px 3px 3px rgb(47 25 8 / 0.42);
@@ -158,6 +165,17 @@
     }
     to {
       clip-path: inset(0 0);
+    }
+  }
+
+  /* A tag that is stuck onto the board swings a little too far, and settles. */
+  --ease-spring: cubic-bezier(0.25, 1.45, 0.32, 1);
+  --animate-spring-up: spring-up 420ms var(--ease-spring) backwards;
+  @keyframes spring-up {
+    from {
+      opacity: 0;
+      scale: 0.5;
+      translate: 0 10px;
     }
   }
 
@@ -411,4 +429,162 @@
   &:checked::before {
     translate: 24px 0;
   }
+}
+
+/* What is written above the board, see BoardCalloutOverlay. `--tip` is where its tip is, from its left side. */
+
+/* A price tag on an oak board: stands on a hard edge, and gives way when it is pressed. */
+@utility price-tag {
+  position: relative;
+  display: flex;
+  margin-bottom: 9px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--color-paper);
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-bronze),
+    inset 0 0 0 3px var(--color-paper),
+    0 2.5px 0 #7c4d27,
+    0 6px 14px rgb(44 33 25 / 0.22);
+  transform-origin: var(--tip) 100%;
+  transition:
+    scale 220ms var(--ease-spring),
+    translate 120ms ease-out,
+    box-shadow 120ms ease-out;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: var(--animate-spring-up);
+  }
+  /* The tip, cut from the same card. */
+  &::after {
+    content: "";
+    position: absolute;
+    bottom: -4.5px;
+    left: var(--tip);
+    width: 10px;
+    height: 10px;
+    border: solid var(--color-bronze);
+    border-width: 0 1.5px 1.5px 0;
+    border-radius: 0 0 2px;
+    background: var(--color-paper);
+    box-shadow: 1.8px 1.8px 0 #7c4d27;
+    transform: translateX(-50%) rotate(45deg);
+  }
+  /* A brass pin, for a tag that has to stand higher than its neighbors. */
+  &::before {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: var(--tip);
+    width: 3px;
+    height: calc(var(--stem) + 9px);
+    border-radius: 0 0 2px 2px;
+    background: linear-gradient(90deg, #e3bd73 40%, #8b5e2a 40%);
+    transform: translateX(-50%);
+  }
+  [data-raised] > & {
+    scale: 1.08;
+  }
+  :focus-visible > & {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  :active > & {
+    translate: 0 2px;
+    box-shadow:
+      inset 0 0 0 1.5px var(--color-bronze),
+      inset 0 0 0 3px var(--color-paper),
+      0 0.5px 0 #7c4d27,
+      0 2px 5px rgb(44 33 25 / 0.28);
+  }
+  :disabled > & {
+    filter: saturate(0.55);
+  }
+}
+@utility price-tag-tray {
+  display: grid;
+  place-items: center;
+  padding: 2px 3px;
+  border-radius: 6px 0 0 6px;
+  background: #d9b184 url(./assets/wood.svg);
+  @variant tight {
+    :not([data-raised]) > * > & {
+      padding: 0 0 0 2px;
+      background: none;
+    }
+  }
+}
+
+/* A note pinned above the tile where a figure is going to stand. */
+@utility landing-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 9px;
+  padding: 5px 12px 5px 9px;
+  border-radius: 8px;
+  background: var(--color-paper);
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-bronze),
+    0 2.5px 0 #7c4d27,
+    0 6px 14px rgb(44 33 25 / 0.22);
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 800;
+  white-space: nowrap;
+  transform-origin: var(--tip) 100%;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: var(--animate-spring-up);
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    bottom: -4.5px;
+    left: var(--tip);
+    width: 10px;
+    height: 10px;
+    border: solid var(--color-bronze);
+    border-width: 0 1.5px 1.5px 0;
+    border-radius: 0 0 2px;
+    background: var(--color-paper);
+    box-shadow: 1.8px 1.8px 0 #7c4d27;
+    transform: translateX(-50%) rotate(45deg);
+  }
+}
+
+/* The same as a warning: vermilion ink from a rubber stamp, never quite straight. */
+@utility landing-stamp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 5px 12px 5px 8px;
+  border: 2.5px solid var(--color-brick);
+  border-radius: 7px;
+  outline: 1px solid var(--color-brick);
+  outline-offset: -6px;
+  background: var(--color-paper);
+  box-shadow:
+    0 2.5px 0 var(--color-brick-deep),
+    0 6px 14px rgb(44 33 25 / 0.22);
+  color: var(--color-brick);
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 800;
+  white-space: nowrap;
+  rotate: -2.5deg;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: var(--animate-spring-up);
+  }
+}
+
+/* Letters cut out along a thick border of the paper that they are printed on. */
+@utility die-cut {
+  padding: 0 6px 4px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 9px var(--color-paper);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 rgb(124 77 39 / 0.75);
 }

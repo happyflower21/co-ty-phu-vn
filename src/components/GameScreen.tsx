@@ -49,6 +49,9 @@ const UNFOLD: Record<Decision['kind'], string> = { BUY: 'Xem giá mua', UPGRADE:
 /** The part of the screen for the board. Upright, there is always room for a panel below it. */
 const CLEARING = {
   WHOLE: 'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-45 portrait:bottom-47 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-60',
+  // The prices on the far tiles need some room below the buttons at the top.
+  PICK: 'inset-x-3 landscape:top-18 landscape:bottom-2 landscape:lg:top-24 landscape:lg:bottom-4 portrait:top-56 portrait:bottom-58 portrait:min-[472px]:top-66 portrait:min-[472px]:bottom-68',
+  PICK_PANEL: 'inset-x-3 landscape:top-18 landscape:bottom-26 landscape:lg:top-24 landscape:lg:bottom-32 portrait:top-56 portrait:bottom-80 portrait:min-[472px]:top-66 portrait:min-[472px]:bottom-90 low:bottom-42',
   PANEL: 'inset-x-3 landscape:top-16 landscape:bottom-26 landscape:lg:top-18 landscape:lg:bottom-32 portrait:top-45 portrait:bottom-80 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-90 low:bottom-60',
   // Just the tile that it is about, above the sheet that asks. On a low screen, the sheet leaves no room for that.
   DECISION:
@@ -135,7 +138,7 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
   const hasAutoCamera = camera === 'AUTO'
   /** Whether there is a deed or a panel, which on a low screen lie over the lower two cards. */
   const isCovered = selectedTile !== null || hasPanel
-  const clearing = CLEARING[isDeciding && hasAutoCamera ? 'DECISION' : hasPanel ? 'PANEL' : 'WHOLE']
+  const clearing = CLEARING[isDeciding && hasAutoCamera ? 'DECISION' : picks ? (hasPanel ? 'PICK_PANEL' : 'PICK') : hasPanel ? 'PANEL' : 'WHOLE']
 
   return (
     <div className="fixed inset-0 overflow-hidden">
@@ -152,6 +155,8 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
         selectedTile={selectedTile}
         picks={picks}
         clearing={clearing}
+        isBlocked={game.isBlocked}
+        onDeal={(tile) => game.play({ type: picks?.get(tile)?.isSale ? 'SELL_HOUSE' : 'MORTGAGE', tile })}
         onSelectTile={setSelectedTile}
         onMoveShown={game.finishMove}
         onPortraits={setPortraits}

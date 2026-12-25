@@ -66,7 +66,7 @@ export default function TurnPrompt({ game, state, folded, raising, isCrowded }: 
         <p
           className={`max-w-64 rounded-md bg-paper px-3 py-1.5 text-sm leading-snug font-bold shadow-card lg:max-w-72 lg:text-[15px] portrait:-order-1 portrait:max-w-full ${isCrowded ? 'max-lg:hidden' : ''}`}
         >
-          {raising?.isOn ? 'Bấm vào ô đang sáng để bán nhà hoặc thế chấp.' : situation(state, myId)}
+          {raising?.isOn ? 'Bấm bảng giá trên ô để bán nhà hoặc thế chấp.' : situation(state, myId)}
         </p>
       )}
       {!raising?.isOn && (

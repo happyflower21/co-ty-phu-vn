@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import BoardCalloutOverlay from '../components/BoardCalloutOverlay'
 import type { GameState } from '../engine/types'
 import { loadModels } from './assetLoader'
 import { walkKey, walkOf } from './layout'
@@ -23,6 +24,10 @@ interface Props {
   selectedTile: number | null
   /** The tiles to choose from, or null. Only they stay in the light. */
   picks: Picks | null
+  /** Nothing can be sold or pawned at the moment. */
+  isBlocked: boolean
+  /** Somebody has clicked on the price above this tile. */
+  onDeal: (tile: number) => void
   /** Position classes for the part of the screen that no panel covers: the board has to fit in there. */
   clearing: string
   /** Null for a click next to the tiles. */
@@ -103,6 +108,14 @@ export default function Board3DCanvas(props: Props) {
   return (
     <>
       <div ref={hostRef} role="img" aria-label="Bàn cờ" className="absolute inset-0" />
+      {stage && (
+        <BoardCalloutOverlay
+          callouts={stage.callouts}
+          isBlocked={props.isBlocked}
+          onDeal={props.onDeal}
+          onPoint={(tile) => stage.point(tile)}
+        />
+      )}
       <div ref={clearingRef} className={`pointer-events-none absolute grid place-items-center text-center ${clearing}`}>
         {isBroken && (
           <p className="sheet max-w-md px-7 py-6 text-lg">

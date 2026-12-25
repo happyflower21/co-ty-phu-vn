@@ -1,8 +1,9 @@
 import { MathUtils, Vector3, type PerspectiveCamera } from 'three'
-import { BOARD, JAIL_TILE } from '../engine/boardData'
+import { BOARD, JAIL_TILE, OWNABLE_TILES } from '../engine/boardData'
 import { getRent } from '../engine/reducer'
 import type { GameState, Player } from '../engine/types'
 import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
+import { money } from './print'
 
 // Where things are and how they move, as plain numbers: nothing here needs a browser, so all of it is
 // covered by tests. One unit is the width of a side tile.
@@ -165,8 +166,8 @@ export function walkKey(state: GameState): string | null {
   return walkOf(state) && `${rollKey(state)} ${position} ${state.pendingSteps}`
 }
 
-/** From this level on, the rent for somebody else's building hurts. */
-const STEEP_LEVEL = 2
+/** From here on, the rent hurts. */
+const STEEP_RENT = 150
 
 /** What the sign says above the place where the player on turn is about to come down, on foot or straight in jail. */
 export function landingSign(state: GameState): { text: string; isPerilous: boolean; leadsToJail: boolean } {
@@ -174,11 +175,13 @@ export function landingSign(state: GameState): { text: string; isPerilous: boole
   const { id } = state.players[state.currentPlayerIndex]
   const tile = walkOf(state)?.tiles.at(-1)
   if (tile === undefined) return { text: 'Vào Tù', isPerilous: true, leadsToJail: true }
-  const leadsToJail = BOARD[tile].kind === 'GO_TO_JAIL'
-  const { ownerId, level } = properties[tile] ?? {}
-  const isSteep = !!ownerId && ownerId !== id && level >= STEEP_LEVEL && getRent(state, tile) > 0
-  const place = tile === JAIL_TILE ? 'Thăm Tù' : BOARD[tile].name
-  return { text: `${pendingSteps! < 0 ? '−' : '+'}${Math.abs(pendingSteps!)} · ${place}`, isPerilous: leadsToJail || isSteep, leadsToJail }
+  const place = BOARD[tile]
+  if (place.kind === 'GO_TO_JAIL') return { text: place.name, isPerilous: true, leadsToJail: true }
+  const isOthers = OWNABLE_TILES.includes(tile) && ![null, id].includes(properties[tile].ownerId)
+  const toll = place.kind === 'TAX' ? place.amount : isOthers ? getRent(state, tile) : 0
+  if (place.kind === 'TAX' || toll >= STEEP_RENT) return { text: `${place.name} · -${money(toll)}`, isPerilous: true, leadsToJail: false }
+  const name = tile === JAIL_TILE ? 'Thăm Tù' : place.name
+  return { text: `${pendingSteps! < 0 ? '−' : '+'}${Math.abs(pendingSteps!)} · ${name}`, isPerilous: false, leadsToJail: false }
 }
 
 /**

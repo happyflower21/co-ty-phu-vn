@@ -8,7 +8,7 @@ const PAPER = '#fbf4e2'
 const RED = '#c9301e'
 const GOLD = '#e6ae3c'
 
-const ICONS: Record<Status['icon'] | 'COIN' | 'LAND' | 'HOUSE' | 'CROWN', ReactNode> = {
+const ICONS: Record<Status['icon'] | 'COIN' | 'LAND' | 'HOUSE' | 'CROWN' | 'SALE' | 'SEAL', ReactNode> = {
   /** Old Vietnamese cash with its square hole, struck in relief. */
   COIN: (
     <>
@@ -29,6 +29,25 @@ const ICONS: Record<Status['icon'] | 'COIN' | 'LAND' | 'HOUSE' | 'CROWN', ReactN
       <path d="M5 11h14v10H5z" fill="#f6e3b4" />
       <path d="M12 2.6l10 9H2z" fill="#c4512f" />
       <path d="M10 15h4v6h-4z" fill="#8a5329" />
+    </>
+  ),
+  /** With a brass price tag. */
+  SALE: (
+    <>
+      <path d="M3.6 10.4h13.6v11H3.6z" fill="#f6e3b4" />
+      <path d="M10.4 2l9.6 9H.8z" fill="#c4512f" />
+      <path d="M7.4 14.6h4v6.8h-4z" fill="#8a5329" />
+      <path d="M17.8 10.4l3.6 3v8.2h-7.2v-8.2z" fill={GOLD} />
+      <path d="M17.8 14h.01" strokeWidth="2.2" />
+    </>
+  ),
+  /** A key pressed into wax. */
+  SEAL: (
+    <>
+      <path d="M12 1.8c2.2 0 2.6 1.6 4.6 2.2s3.8.6 4.8 2.6-.4 3.2-.2 5.4 1.4 3.6 0 5.6-3 1.6-4.8 2.6-2.2 2-4.4 2-2.8-1.2-4.6-2-3.6-.6-4.8-2.6.4-3.4.2-5.6-1.4-3.4-.2-5.4 2.8-2 4.8-2.6S9.8 1.8 12 1.8z" fill={RED} />
+      <circle cx="12" cy="12" r="6.8" fill="#a8241a" stroke="#7a150c" strokeWidth="1.2" />
+      <path d="M11 13l4.6-4.6M13.8 10.2l1.8 1.8" stroke={GOLD} strokeWidth="2.2" />
+      <circle cx="9.6" cy="14.4" r="2" fill="none" stroke={GOLD} strokeWidth="1.9" />
     </>
   ),
   CROWN: (

@@ -1,6 +1,7 @@
 import { DirectionalLight, Group, MathUtils, PerspectiveCamera, Scene, type WebGLRenderer, type WebGLRenderTarget } from 'three'
 import type { DiceSet, Token } from '../engine/types'
 import { buildBoard } from './boardBuilder'
+import { Callouts } from './callouts'
 import { DiceCup } from './dice'
 import { Kit } from './kit'
 import { buildFigure } from './modelsBuilder'
@@ -30,6 +31,8 @@ export class Showcase {
   private readonly observer: ResizeObserver
   /** For everything but arenas, which come with paints of their own. */
   private readonly paints: Paints = mixPaints()
+  /** What is written above the exhibit. */
+  readonly callouts = new Callouts()
   private shown: { model: Group; paints: Paints; since: number; dice?: { cup: DiceCup; set: DiceSet | null } } | null = null
   private turn = 0
 
@@ -101,7 +104,7 @@ export class Showcase {
       figure.scale.setScalar(1.25)
       model.add(figure)
     } else if (exhibit.kind === 'DICE') {
-      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5, mat: 1.96 })
+      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5, mat: 1.96 }, this.callouts)
       model.add(cup.root)
       this.shown.dice = { cup, set: null }
     }
@@ -151,6 +154,8 @@ export class Showcase {
     const start = model.userData.yaw ??= model.rotation.y
     model.rotation.y = start + swing + this.turn
     model.scale.setScalar(MathUtils.lerp(0.86, 1, 1 - (1 - t) ** 3))
+    const { clientWidth: width, clientHeight: height } = this.host
+    this.callouts.place(this.camera, { width, height, top: 0 })
     this.renderer.render(this.scene, this.camera)
   }
 

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import BoardCalloutOverlay from '../components/BoardCalloutOverlay'
 import { loadModels } from './assetLoader'
 import { Showcase, type Exhibit } from './showcase'
 import { loadFonts } from './textures'
@@ -49,6 +50,7 @@ export default function ShowcaseCanvas({ exhibit, throws, onThrow, children }: P
     <>
       {!showcase && <div className="absolute inset-0 grid place-items-center">{children}</div>}
       <div ref={hostRef} aria-hidden className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+      {showcase && <BoardCalloutOverlay callouts={showcase.callouts} />}
     </>
   )
 }

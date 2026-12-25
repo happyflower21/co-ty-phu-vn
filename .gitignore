@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Made by scripts/generate-assets.py on the way to public/
+.venv-assets/
+tmp_assets/

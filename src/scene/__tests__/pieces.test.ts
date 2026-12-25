@@ -68,6 +68,9 @@ function shapesOf(model: Object3D): string[] {
   return shapes
 }
 
+/** What is written above the board. */
+const said = ({ callouts }: Pieces) => callouts.list().map(({ look }) => look)
+
 const tileOf = (pieces: Pieces, seat: number) => tileAt(pieces.whereIs(seat))
 
 const diceOf = (pieces: Pieces) => pieces.cup['dice']
@@ -155,6 +158,7 @@ describe('the ghost of a landing', () => {
     wait(pieces, AIM_MS / 2)
     // Nobody has set off yet.
     expect([tileOf(pieces, 0), seen(pieces)]).toEqual([0, [[5, false]]])
+    expect(said(pieces)).toContainEqual({ kind: 'LANDING', text: '+5 · Ga Hà Nội', color: expect.any(String), isPerilous: false })
     pieces.sync(edit(moving, (d) => void (d.players[1].cash += 1)))
     expect(pieces['landings']).toHaveLength(1)
     wait(pieces, totalMs - DICE_MS - AIM_MS / 2 - 100)
@@ -191,12 +195,12 @@ describe('the ghost of a landing', () => {
     wait(pieces, DICE_MS + AIM_MS)
     pieces.sync(edit(skipTurn(newGame(2)), (d) => void (d.players[0].position = 5)))
     wait(pieces, 300)
-    expect([seen(pieces), pieces['landings']]).toEqual([[], []])
+    expect([seen(pieces), pieces['landings'], said(pieces)]).toEqual([[], [], [{ kind: 'SUM', sum: 5, isDouble: false }]])
   })
 })
 
 describe('tiles to choose from', () => {
-  const PICKS: Picks = new Map([[6, { action: 'Bán nhà', gain: '+110k' }], [8, { action: 'Thế chấp', gain: '+50k' }]])
+  const PICKS: Picks = new Map([[6, { isSale: true, gain: '+110k' }], [8, { isSale: false, gain: '+50k' }]])
   const table = edit(own(newGame(2), 'a', [6, 8, 9]), (d) => void (d.properties[6].level = 1))
   const marked = ({ highlight }: Pieces) => [...highlight['marks'].keys()]
   const paintOf = (pieces: Pieces, tile: number) => {
@@ -214,17 +218,25 @@ describe('tiles to choose from', () => {
   it('stand out within half a second, and nothing is left of that afterwards', () => {
     const pieces = open(table)
     const [house, land] = [6, 9].map((tile) => paintOf(pieces, tile))
-    pieces.pick(PICKS, false)
+    pieces.pick(PICKS)
+    // The same prices again are still the same tags, or a click on one could get lost.
+    const tags = pieces.callouts.list()
+    pieces.pick(new Map(PICKS))
+    expect(pieces.callouts.list()).toEqual(tags)
     glow(pieces, 500)
     expect([marked(pieces), pieces.highlight.shade, lightIn(1) < 0.5]).toEqual([[6, 8], 1, true])
+    expect(said(pieces)).toEqual([{ kind: 'DEAL', tile: 6, isSale: true, gain: '+110k' }, { kind: 'DEAL', tile: 8, isSale: false, gain: '+50k' }])
     expect([paintOf(pieces, 6) === house, paintOf(pieces, 9) === land]).toEqual([false, true])
     expect([6, 9, null].map((tile) => pieces.highlight.hover(tile))).toEqual([true, false, false])
+    pieces.highlight.hover(8)
+    glow(pieces, 50)
+    expect(pieces.callouts.list().map(({ isRaised }) => isRaised)).toEqual([false, true])
     // Whatever has been sold in the meantime is no longer one of them.
-    pieces.pick(new Map([...PICKS].slice(1)), false)
+    pieces.pick(new Map([...PICKS].slice(1)))
     expect([marked(pieces), paintOf(pieces, 6) === house]).toEqual([[8], true])
-    pieces.pick(null, false)
+    pieces.pick(null)
     glow(pieces, 500)
-    expect([marked(pieces), pieces.highlight.shade, pieces.highlight['lit'].size]).toEqual([[], 0, 0])
+    expect([marked(pieces), said(pieces), pieces.highlight.shade, pieces.highlight['lit'].size]).toEqual([[], [], 0, 0])
     expect([6, 9].map((tile) => paintOf(pieces, tile))).toEqual([house, land])
   })
 
@@ -236,9 +248,9 @@ describe('tiles to choose from', () => {
       s = act(s, { type, tile, playerId: 'a' })
       pieces.sync(s)
       pieces.sync(edit(s, (d) => void (d.players[1].cash += 1)))
-      expect(leaving(), type).toBe(1)
+      expect([leaving(), said(pieces)], type).toEqual([1, [{ kind: 'GAIN', text: expect.stringMatching(/^\+\d+k$/) }]])
       glow(pieces, 1300)
-      expect(leaving(), type).toBe(0)
+      expect([leaving(), said(pieces)], type).toEqual([0, []])
     }
     expect(open(s).highlight['farewells']).toEqual([])
   })
@@ -254,7 +266,7 @@ describe('a throw of the dice', () => {
   }
   /** What can be seen of it besides the dice. */
   const seen = ({ cup }: Pieces) => ({
-    sum: cup['label'].visible,
+    sum: cup['label'] !== null,
     rings: cup['rings'].filter(({ mesh }) => mesh.visible).length,
     bits: cup['swarm'].count,
   })
@@ -287,7 +299,7 @@ describe('a throw of the dice', () => {
 
   it('never hides a price under the drum of the royal dice', () => {
     const { cup } = thrown([5, 5], 'DRAGON')
-    const { x, z } = cup['label'].position
+    const { x, z } = cup['middle']
     // From its middle to the rail around the sea, which lies diagonally in front of whoever throws.
     const room = SEA_HALF - (Math.abs(x) + Math.abs(z)) / Math.SQRT2
     expect(cup['ground'].mat / 2).toBeLessThan(room)

@@ -8,7 +8,7 @@ import type { Vec } from './kit'
 
 const MODELS = [
   ...['robot', 'cub', 'pho', 'phin', 'dragon', 'cyclo'],
-  ...['go-gate', 'parking-pavilion', 'landmark81', 'house-lv1', 'house-lv2', 'hotel-lv3'],
+  ...['go-gate', 'parking-pavilion', 'landmark81', 'house-lv1', 'house-lv2', 'hotel-lv3', 'for-sale-sign'],
 ]
 export type ModelName =
   | Lowercase<Token>
@@ -18,6 +18,7 @@ export type ModelName =
   | 'house-lv1'
   | 'house-lv2'
   | 'hotel-lv3'
+  | 'for-sale-sign'
 
 /** After that, the game starts without the models that are still on their way. */
 const PATIENCE_MS = 8000

@@ -22,6 +22,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { GameState } from '../engine/types'
 import { clockText, ENDING_SEC, matchSeconds } from '../network/pace'
 import { buildBoard, FRAME_HALF, SEA_Y, TRAY_RADIUS } from './boardBuilder'
+import type { Callouts } from './callouts'
 import { Kit } from './kit'
 import { BOARD_YAW, CLOCK, frameBoard, tileAt, type Framing } from './layout'
 import { buildClock } from './modelsBuilder'
@@ -79,8 +80,6 @@ const LINGER_MS = 900
 const RETURN_MS = 1200
 /** Pixels: just enough to feel the weight of the dice. */
 const JOLT = 5
-/** Up to this many pixels on its shorter side, a screen has no room for long signs on the tiles. */
-const SMALL_SCREEN = 560
 /** The river and the clouds are slow enough for half the usual frames. */
 const DRIFT_FRAME_MS = 30
 const DRIFT_SHADOW_MS = 300
@@ -258,11 +257,21 @@ export class Stage {
 
   /** Turns the light down on everything but these tiles. To be told after every `sync`. */
   pick(picks: Picks | null): void {
-    const { clientWidth, clientHeight } = this.host
     this.isPicking = picks !== null
-    this.pieces.pick(picks, Math.min(clientWidth, clientHeight) < SMALL_SCREEN)
+    this.pieces.pick(picks)
     this.renderer.domElement.style.cursor = ''
     this.redraw()
+  }
+
+  /** The tile whose price is pointed at, for what lies above the canvas keeps the mouse from it. */
+  point(tile: number | null): void {
+    this.pointedAt = null
+    this.pieces.highlight.hover(tile)
+  }
+
+  /** What is to be written above the board. */
+  get callouts(): Callouts {
+    return this.pieces.callouts
   }
 
   /** Without a start, the clock stands still. */
@@ -383,6 +392,9 @@ export class Stage {
       if (this.mode === 'CHASE' || (this.view === 'close' && this.isUntouched)) this.follow()
       this.controls.update()
     }
+
+    const { clientWidth: width, clientHeight: height } = this.host
+    this.callouts.place(this.camera, { width, height, top: this.clearing.offsetTop - 10 })
 
     const isDrifting = this.scenery?.root.visible === true && !isCalm()
     if (!this.isDirty && !(isDrifting && now - this.drawnAt >= DRIFT_FRAME_MS)) return
@@ -612,8 +624,7 @@ export class Stage {
     this.board.traverseVisible((object) => {
       if (object.userData.tile !== undefined) standing.push(object)
     })
-    // The signs are drawn on top of everything.
-    const [hit] = [...raycaster.intersectObjects(this.pieces.highlight.signs), ...raycaster.intersectObjects(standing)]
+    const [hit] = raycaster.intersectObjects(standing)
     for (let object: Object3D | null = hit?.object; object; object = object.parent) {
       if (object.userData.tile !== undefined) return object.userData.tile
     }

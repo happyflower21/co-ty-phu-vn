@@ -3,7 +3,6 @@ import {
   NeutralToneMapping,
   PCFShadowMap,
   PMREMGenerator,
-  Sprite,
   Texture,
   WebGLRenderer,
   type Material,
@@ -42,8 +41,6 @@ export function releasePaint(material: Material): void {
 /** Hands back what a model took from the graphics card, except for the paints that are still needed. */
 export function release(model: Object3D, kept: readonly Material[] = []): void {
   model.traverse((part) => {
-    // All sprites share one shape.
-    if (part instanceof Sprite) releasePaint(part.material)
     if (!(part instanceof Mesh)) return
     part.geometry.dispose()
     if (!kept.includes(part.material)) releasePaint(part.material)

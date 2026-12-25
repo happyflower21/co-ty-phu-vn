@@ -4,6 +4,7 @@ import { isMonopoly } from '../engine/reducer'
 import type { GameState } from '../engine/types'
 import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 import { RAIL_Y, SEA_Y } from './boardBuilder'
+import { Callouts } from './callouts'
 import { DiceCup } from './dice'
 import { LandingGhost } from './landingGhost'
 import {
@@ -30,6 +31,7 @@ import {
   buildLot,
   buildMonopolyTrim,
   buildOwnerMark,
+  buildSalePost,
   buildSelection,
   buildVilla,
   groundShadow,
@@ -86,7 +88,9 @@ export class Pieces {
   private drops: Drop[] = []
   /** Where a figure is about to come down. The one before may still be fading when the next one shows up. */
   private landings: { ghost: LandingGhost; turn: number }[] = []
-  readonly highlight = new SellPropertyHighlight()
+  readonly highlight: SellPropertyHighlight
+  /** What is written above all of it. */
+  readonly callouts = new Callouts()
 
   private isFirst = true
   private roll: string | null = null
@@ -113,12 +117,14 @@ export class Pieces {
     // Ready to be shown at once: the first one of each kind would otherwise hold up the frame that needs it.
     const steps = [{ at: { x: 0, z: 0 }, yaw: 0, landsAt: 0 }]
     for (const { body: model, primary } of this.figures) {
-      store.add(new LandingGhost(this.models.landing, { model, primary, steps, startsAt: 0, text: '', isPerilous: false, leadsToJail: false }).root)
+      store.add(new LandingGhost(this.models.landing, new Callouts(), { model, primary, steps, startsAt: 0, text: '', isPerilous: false, leadsToJail: false }).root)
     }
 
     // The dice are thrown by the viewer, so they live in the viewer's coordinates.
-    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1, mat: 2.08 })
+    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1, mat: 2.08 }, this.callouts)
     this.cup.root.rotation.y = -BOARD_YAW
+    const post = new Group().add(buildSalePost(paints), groundShadow(contact, 0.34))
+    this.highlight = new SellPropertyHighlight(this.callouts, post)
     this.root.add(store, this.cup.root, this.highlight.root, ...this.figures.map(({ root }) => root))
   }
 
@@ -161,13 +167,13 @@ export class Pieces {
   }
 
   /** Leaves only the tiles in the light that can be picked. To be told after every `sync`. */
-  pick(picks: Picks | null, isSmall: boolean): void {
+  pick(picks: Picks | null): void {
     const placeOf = (tile: number) => {
       const { group } = this.tiles.get(tile)!
       const { building, seat } = group.userData
       return { group, building, card: this.faces.get(tile)!, primary: this.figures[seat].primary }
     }
-    this.highlight.show(picks, placeOf, isSmall)
+    this.highlight.show(picks, placeOf, performance.now())
   }
 
   /** Draws a bright line around a tile. */
@@ -246,7 +252,7 @@ export class Pieces {
       return { at: leg.to, yaw, landsAt: leg.startsAt + LANDS_AT * leg.ms }
     })
     const startsAt = legs[0].startsAt - AIM_MS
-    const ghost = new LandingGhost(this.models.landing, { model: body, primary, steps, startsAt, ...landingSign(state) })
+    const ghost = new LandingGhost(this.models.landing, this.callouts, { model: body, primary, steps, startsAt, ...landingSign(state) })
     this.landings.push({ ghost, turn: state.turn })
     this.root.add(ghost.root)
   }

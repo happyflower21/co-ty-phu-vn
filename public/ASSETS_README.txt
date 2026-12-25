@@ -26,6 +26,9 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     house-lv2.glb          Cấp 2: biệt thự
     hotel-lv3.glb          Cấp 3: khách sạn
 
+  Đạo cụ:
+    for-sale-sign.glb      Biển gỗ cắm ở góc ô đang bán được hoặc thế chấp được
+
   Cách xuất file:
     - Kích thước tùy ý, game tự co cho vừa chỗ và đặt đáy chạm đất.
     - Trục Y hướng lên, mặt trước quay về +Z (mặc định khi xuất glTF từ Blender).
@@ -43,11 +46,32 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     Nền trong suốt, khung dọc 160 x 190 (nên làm 480 x 570), chân chạm mép dưới.
 
 
-3. NHẠC NỀN: public/audio/
+3. ICON THỦ CÔNG: public/icons/
+
+    sell-house             Bảng giá Bán nhà
+    mortgage-seal          Bảng giá Thế chấp
+    gold-coin              Đồng xu cạnh số tiền
+    warning-pin            Con dấu báo ô nguy hiểm (thuê cao, Thuế, Vào Tù)
+    Đuôi .webp, vuông 512 x 512, nền trong suốt. Thiếu file thì game dùng hình vẽ sẵn.
+
+
+4. NHẠC NỀN: public/audio/
 
     bgm-lobby.mp3          Trang chủ, tủ đồ và phòng chờ
     bgm-match.mp3          Trong trận
     Nhạc lặp lại liên tục, nên cắt cho đầu và cuối khớp nhau.
+
+
+TỰ TẠO FILE BẰNG SCRIPT (tùy chọn, cần Python 3 và mạng)
+
+    py -m venv .venv-assets
+    .venv-assets\Scripts\python -m pip install gradio_client Pillow
+    .venv-assets\Scripts\python scripts\generate-assets.py
+
+    Chỉ tạo một loại: thêm music, avatars, icons hoặc models vào cuối lệnh.
+    File nào có rồi thì giữ nguyên, nên hết lượt miễn phí trong ngày thì hôm sau chạy lại lệnh cũ là làm tiếp.
+    Có token Hugging Face thì được nhiều lượt hơn: đặt vào biến môi trường HF_TOKEN trước khi chạy, đừng ghi vào file.
+    Nén riêng file .glb thô trong tmp_assets/raw_glb/: node scripts/optimize-glb.mjs
 
 
 Thư mục public/draco/ là bộ giải nén Draco của Three.js, đừng xóa hay sửa.

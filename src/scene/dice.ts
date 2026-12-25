@@ -14,11 +14,11 @@ import {
 } from 'three'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
+import type { Callout, Callouts } from './callouts'
 import { ringMarks } from './diceTextures'
 import { DIE_TURNS, type Point } from './layout'
 import { buildDecal, buildDice, DIE_ROUNDING, DIE_SIZE, dressDice, groundShadow, type DieModel } from './modelsBuilder'
 import { isCalm } from './studio'
-import { Tag } from './tags'
 import type { softSpot } from './textures'
 
 // A throw of the dice, from the hand to the sum that comes up above them. Where everything is at any moment
@@ -93,8 +93,7 @@ const VERMILION = new Color('#d5331f')
 /** The most that can be in the air at a time: a double with the dragon dice. */
 const MOST_BITS = 260
 
-const SUM_LOOK = { edge: '#5b3417', line: '#c89b54' }
-const TAG_MS = 1350
+const SUM_MS = 1350
 const FADE_MS = 330
 /** From then on, the sum has been read, and the camera may look at something else. */
 const READ_MS = 800
@@ -112,16 +111,20 @@ export class DiceCup {
   private bits: Bit[] = []
   private readonly swarm: InstancedMesh
   /** The sum that comes up above them. */
-  private readonly tag = new Tag((unit) => clamp(unit * 1.6, 46, 64))
-  private readonly label = this.tag.sprite
+  private label: Callout | null = null
+  private readonly callouts: Callouts
+  private values: readonly [number, number] = [1, 1]
+  /** Above the two of them. */
+  private readonly middle = new Vector3()
   /** When both dice lie still. */
   private restsAt = -Infinity
   private endsAt = -Infinity
   /** Nothing but the dice and their sum, for those who prefer less motion. */
   private isPlain = true
 
-  constructor(contact: ReturnType<typeof softSpot>, ground: Ground) {
+  constructor(contact: ReturnType<typeof softSpot>, ground: Ground, callouts: Callouts) {
     this.ground = ground
+    this.callouts = callouts
     this.floor = Math.max(ground.y, 0) + 0.004
     this.dice = buildDice().map((mesh, i) => {
       const shadow = groundShadow(contact, 1.05)
@@ -140,8 +143,7 @@ export class DiceCup {
     // From the start, because a mesh without colors needs another shader.
     this.swarm.setColorAt(0, VERMILION)
     this.swarm.frustumCulled = false
-    this.label.position.y = ground.y + DIE_SIZE * (1 + ground.size)
-    this.root.add(...this.rings.map(({ mesh }) => mesh), this.swarm, this.label)
+    this.root.add(...this.rings.map(({ mesh }) => mesh), this.swarm)
     this.animate(0)
   }
 
@@ -164,12 +166,12 @@ export class DiceCup {
       die.landsAt = thrownAt + DICE_MS - (1 - i) * 90
     }
     this.restsAt = thrownAt + DICE_MS
-    this.endsAt = this.restsAt + TAG_MS
-    const sum = values[0] + values[1]
-    if (values[0] === values[1]) this.tag.write(`${sum} · ĐỔ ĐÔI!`, { ...SUM_LOOK, ink: '#a8321f', size: 56 })
-    else this.tag.write(`${sum}`, { ...SUM_LOOK, size: 74 })
-    this.label.position.x = (this.dice[0].rest.x + this.dice[1].rest.x) / 2
-    this.label.position.z = (this.dice[0].rest.z + this.dice[1].rest.z) / 2
+    this.endsAt = this.restsAt + SUM_MS
+    this.values = values
+    const [{ rest: one }, { rest: other }] = this.dice
+    const { y, size } = this.ground
+    this.middle.set((one.x + other.x) / 2, y + DIE_SIZE * (1 + size), (one.z + other.z) / 2)
+    this.hush()
     for (const ring of this.rings) ring.startsAt = -Infinity
     this.bits = []
     this.isPlain = isCalm()
@@ -181,14 +183,19 @@ export class DiceCup {
     for (const die of this.dice) this.stepDie(die, now)
     for (const ring of this.rings) stepRing(ring, now)
     this.stepBits(now)
-    const since = now - this.restsAt
-    const { label } = this
-    label.visible = since >= 0 && since < TAG_MS
-    label.material.opacity = clamp((TAG_MS - since) / FADE_MS, 0, 1)
-    // Jumps up a little too far, and settles.
-    const t = this.isPlain ? 1 : clamp(since / 260, 0, 1)
-    this.tag.pop = 1 + 0.45 * Math.sin(t * Math.PI) * (1 - t) - 0.5 * (1 - t) ** 3
+    if (now < this.restsAt || now >= this.endsAt) this.hush()
+    else {
+      const [one, other] = this.values
+      this.label ??= this.callouts.hang({ kind: 'SUM', sum: one + other, isDouble: one === other }, this.root, this.middle)
+      this.label.opacity = clamp((this.endsAt - now) / FADE_MS, 0, 1)
+    }
     return now < this.endsAt
+  }
+
+  /** Takes the sum away. */
+  private hush(): void {
+    this.callouts.take(this.label)
+    this.label = null
   }
 
   get readAt(): number {
@@ -203,6 +210,7 @@ export class DiceCup {
 
   /** Hands back what `release` does not find, because no part of the model wears it at the moment. */
   dispose(): void {
+    this.hush()
     this.swarm.dispose()
     for (const mark of Object.values(this.marks)) mark.dispose()
   }
@@ -259,7 +267,7 @@ export class DiceCup {
         ...bit,
       })
     const pick = (colors: readonly Color[]) => colors[Math.floor(random() * colors.length)]
-    const middle = this.label.position.clone().setY(y + 0.02)
+    const middle = this.middle.clone().setY(y + 0.02)
     // First, so that it lies below all the others.
     if (set === 'DRAGON') spread('DRUM', middle, this.restsAt, { ...DRUM, width: mat })
 

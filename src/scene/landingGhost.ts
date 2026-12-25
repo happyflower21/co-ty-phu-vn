@@ -1,12 +1,11 @@
-import { Group, MathUtils, Mesh, MeshBasicMaterial, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import { Group, MathUtils, Mesh, MeshBasicMaterial, Vector3, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import type { Callout, Callouts } from './callouts'
 import { ghostOf, type Ghost } from './ghosts'
 import { mixed } from './kit'
 import { spotOf, tileAt, type Point } from './layout'
 import { buildDecal, buildSelection, puff } from './modelsBuilder'
 import { WARNING_INK } from './print'
 import { isCalm } from './studio'
-import { Tag } from './tags'
-import { INK } from './textures'
 
 // Where a figure is about to come down, from the moment that the dice lie still until it stands there.
 
@@ -35,7 +34,7 @@ export interface Journey {
   steps: readonly Step[]
   startsAt: number
   text: string
-  /** The sign has a red border. */
+  /** The sign is a warning. */
   isPerilous: boolean
   /** Everything is red. */
   leadsToJail: boolean
@@ -53,12 +52,13 @@ export class LandingGhost {
   private readonly frame: Mesh
   private readonly trail: { mark: Mesh; bornAt: number; passedAt: number }[]
   private readonly dust: Mesh
-  private readonly tag = new Tag((unit) => clamp(unit * 0.5, 27, 34), { width: 1024, isSmall: true })
+  private readonly callouts: Callouts
+  private readonly sign: Callout
   private readonly startsAt: number
   private landsAt: number
   private isCalledOff = false
 
-  constructor(stock: LandingStock, { model, primary, steps, startsAt, text, isPerilous, leadsToJail }: Journey) {
+  constructor(stock: LandingStock, callouts: Callouts, { model, primary, steps, startsAt, text, isPerilous, leadsToJail }: Journey) {
     const color = leadsToJail ? WARNING_INK : primary
     const { at, yaw, landsAt } = steps.at(-1)!
     this.startsAt = startsAt
@@ -72,11 +72,9 @@ export class LandingGhost {
     this.dust = stock.dust.clone()
     this.dust.material = (stock.dust.material as MeshStandardMaterial).clone()
     ;(this.dust.material as MeshStandardMaterial).color.set(mixed('#e6d2a6', color, 0.55))
-    this.tag.write(text, isPerilous || leadsToJail ? { edge: WARNING_INK, ink: WARNING_INK } : { edge: color, ink: INK })
-    this.tag.sprite.position.y = 0.92
-    // Above the sum of the dice.
-    this.tag.sprite.renderOrder = 10
-    spot.add(this.ghost.root, this.ring, this.dust, this.tag.sprite)
+    spot.add(this.ghost.root, this.ring, this.dust)
+    this.callouts = callouts
+    this.sign = callouts.hang({ kind: 'LANDING', text, color, isPerilous: isPerilous || leadsToJail }, spot, new Vector3(0, 0.92, 0))
 
     const tile = spotOf(tileAt(at)!)
     const paint = new MeshBasicMaterial({ color, transparent: true, depthWrite: false })
@@ -103,7 +101,7 @@ export class LandingGhost {
 
   /** Brings everything to where it is at `now`. Returns false once there is nothing left to show. */
   animate(now: number): boolean {
-    const { ghost, ring, frame, dust, tag, landsAt, startsAt } = this
+    const { ghost, ring, frame, dust, sign, landsAt, startsAt } = this
     const calm = isCalm()
     /** Comes up at the start, and goes when `until` has come. */
     const presence = (from: number, until: number) =>
@@ -120,8 +118,7 @@ export class LandingGhost {
     ring.rotation.y = seconds * 0.8
     ring.scale.setScalar((1 + 0.07 * beat) * (1 - 0.3 * leaving))
     show(frame, (0.8 + 0.2 * beat) * here)
-    tag.sprite.visible = here > 0
-    tag.sprite.material.opacity = here
+    sign.opacity = here
     for (const { mark, bornAt, passedAt } of this.trail) {
       // Those that nobody reaches any more go with the rest.
       show(mark, 0.75 * presence(bornAt, Math.min(passedAt, landsAt)))
@@ -135,7 +132,7 @@ export class LandingGhost {
   dispose(): void {
     this.root.removeFromParent()
     this.ghost.dispose()
-    this.tag.dispose()
+    this.callouts.take(this.sign)
     for (const { mark } of this.trail) discard(mark)
     for (const part of [this.ring, this.frame]) discard(part)
     ;(this.dust.material as MeshStandardMaterial).dispose()

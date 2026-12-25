@@ -171,9 +171,9 @@ describe('the tiles that can be picked on the board', () => {
   })
   const mine = (s: GameState, id = 'a', isRaising = false) => {
     const picks = picksFor(s, id, isRaising)
-    return picks && [...picks].map(([tile, pick]) => [tile, pick?.action ?? null, pick?.gain ?? null])
+    return picks && [...picks].map(([tile, pick]) => [tile, pick?.isSale ?? null, pick?.gain ?? null])
   }
-  const MONEY = [[6, 'Bán nhà', '+50k'], [8, 'Thế chấp', '+50k']]
+  const MONEY = [[6, true, '+50k'], [8, false, '+50k']]
 
   it('raise money for a debt, or whenever their owner wants to', () => {
     const broke = landOn(setPlayer(own(table, 'b', [39], { level: 3 }), 'a', { cash: 10 }), 39)

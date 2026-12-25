@@ -442,6 +442,24 @@ export function buildLot(paints: Paints, { primary, accent }: TokenInk): Group {
   return kit.build()
 }
 
+/** Biển rao bán: a post with an arm, from which a brass plate hangs. Its foot is in the middle. */
+export function buildSalePost(paints: Paints): Group {
+  const model = modelOf('for-sale-sign', [0.36, 0.5, 0.2], '#ffffff')
+  if (model) return model
+  const kit = new Kit()
+  const { oak, clay } = paints
+  const x = 0.1
+  kit.box(oak, [0.05, 0.5, 0.05], [x, 0, 0], { color: '#b9834a', soft: 0.008 })
+  kit.column(clay, [0.004, 0.034, 0.03], [x, 0.5, 0], { color: '#8b5a2b', sides: 4, turn: [0, Math.PI / 4, 0] })
+  kit.box(oak, [0.34, 0.035, 0.035], [x - 0.14, 0.42, 0], { color: '#a8743f', soft: 0.006 })
+  for (const side of [-1, 1]) kit.box(clay, [0.012, 0.06, 0.012], [x - 0.17 + side * 0.08, 0.37, 0], { color: '#6e4320', soft: 0 })
+  // Painted like brass, because metal would stay dark while everything else on the tile is lit.
+  kit.box(oak, [0.27, 0.19, 0.03], [x - 0.17, 0.185, 0], { color: '#8b5a2b', soft: 0.008 })
+  kit.box(clay, [0.23, 0.15, 0.034], [x - 0.17, 0.205, 0], { color: '#e0b04e', soft: 0.006 })
+  kit.column(clay, [0.046, 0.046, 0.006], [x - 0.17, 0.28, 0.017], { color: '#b8422c', sides: 20, turn: [Math.PI / 2, 0, 0] })
+  return kit.build()
+}
+
 const BASE_HEIGHT = 0.036
 
 /** Đế: a slab in the owner's color, on which everything that `work` adds stands. A file called `name` replaces all but the slab. */

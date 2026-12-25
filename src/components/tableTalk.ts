@@ -151,12 +151,12 @@ export function picksFor(state: GameState, myId: string, isRaising: boolean): Pi
   const can = (type: 'APPLY_FESTIVAL' | 'APPLY_BLACKOUT' | 'SELL_HOUSE' | 'MORTGAGE', tile: number) =>
     !getActionError(state, { type, tile, playerId: myId })
   const picks: Picks = new Map(
-    OWNABLE_TILES.flatMap((tile): [number, { action: string; gain: string } | null][] => {
+    OWNABLE_TILES.flatMap((tile): [number, { isSale: boolean; gain: string } | null][] => {
       if (can('APPLY_FESTIVAL', tile) || can('APPLY_BLACKOUT', tile)) return [[tile, null]]
       if (!isRaising && state.phase !== 'DEBT_RESOLUTION') return []
       const { level } = state.properties[tile]
-      if (can('SELL_HOUSE', tile)) return [[tile, { action: 'Bán nhà', gain: `+${money(houseRefund(tile, level))}` }]]
-      return can('MORTGAGE', tile) ? [[tile, { action: 'Thế chấp', gain: `+${money(mortgageValue(tile))}` }]] : []
+      if (can('SELL_HOUSE', tile)) return [[tile, { isSale: true, gain: `+${money(houseRefund(tile, level))}` }]]
+      return can('MORTGAGE', tile) ? [[tile, { isSale: false, gain: `+${money(mortgageValue(tile))}` }]] : []
     }),
   )
   return picks.size > 0 ? picks : null

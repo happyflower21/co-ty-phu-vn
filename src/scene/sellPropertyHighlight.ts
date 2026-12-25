@@ -9,16 +9,15 @@ import {
   type Material,
   type MeshStandardMaterial,
   type Object3D,
-  type Sprite,
   Vector3,
 } from 'three'
+import type { Callout, Callouts } from './callouts'
 import { ghostOf, type Ghost } from './ghosts'
 import { roundedRect } from './kit'
-import { spotOf, TILE_DEPTH } from './layout'
+import { BOARD_YAW, spotOf, TILE_DEPTH } from './layout'
 import { buildSelection } from './modelsBuilder'
 import type { Picks } from './print'
 import { isCalm } from './studio'
-import { Tag } from './tags'
 
 // Which tiles can be picked, while somebody looks for one to sell, to pawn, to celebrate on or to cut off: everything
 // else is in the shade. And what a sale takes off the board, on its way up.
@@ -30,9 +29,15 @@ const SHADE_MS = 260
 /** What is left of the light in the shade. */
 const SHADED = 0.42
 const BRONZE = '#f0bd55'
-const GAIN_INK = '#2f6b3c'
 const SENT_OFF_MS = 350
 const GAIN_MS = 1150
+/** From the first moment of a signpost until it stands still. */
+const PLANT_MS = 420
+/** The corner of a tile where it stands, clear of the houses and the price. */
+const CORNER = new Vector3(0.4, 0, 0.1 - TILE_DEPTH / 2)
+/** Just above it. */
+const TAG_Y = 0.8
+const POST_SIZE = 1.4
 
 /** How bright everything is that cannot be picked. */
 export const lightIn = (shade: number): number => lerp(1, SHADED, shade)
@@ -55,7 +60,9 @@ interface Mark extends Place {
   sheet: Group
   pane: Mesh<BufferGeometry, MeshBasicMaterial>
   frame: Mesh<BufferGeometry, MeshBasicMaterial>
-  tag: Tag | null
+  /** A small signpost in the corner, and the price above it. */
+  offer: { post: Object3D; tag: Callout } | null
+  bornAt: number
   /** Whether a click takes the building away, rather than the whole tile. */
   isSale: boolean
   /** The building that is about to go, for as long as the tile is pointed at. */
@@ -67,7 +74,7 @@ interface Mark extends Place {
 interface Farewell {
   root: Group
   ghost: Ghost
-  tag: Tag
+  gain: Callout
   startsAt: number
 }
 
@@ -86,6 +93,9 @@ export class SellPropertyHighlight {
   /** From 0 to 1: how far everything that cannot be picked is in the shade. */
   shade = 0
   private readonly stock = stock()
+  private readonly callouts: Callouts
+  /** With a soft shadow of its own. */
+  private readonly post: Object3D
   private isOn = false
   private readonly marks = new Map<number, Mark>()
   private farewells: Farewell[] = []
@@ -95,35 +105,31 @@ export class SellPropertyHighlight {
   private readonly lit = new Map<Material, MeshStandardMaterial>()
   private animatedAt = 0
 
-  constructor() {
+  constructor(callouts: Callouts, post: Object3D) {
+    this.callouts = callouts
+    this.post = post
     const { pane, frame, rim } = this.stock
-    const store = new Group().add(pane, frame, new Mesh(pane.geometry, rim))
+    const store = new Group().add(pane, frame, post, new Mesh(pane.geometry, rim))
     store.visible = false
     this.root.add(store)
   }
 
-  /** The signs, which count as the tiles that they belong to. */
-  get signs(): Sprite[] {
-    return [...this.marks.values()].flatMap(({ tag }) => (tag && this.isOn ? tag.sprite : []))
-  }
-
   /**
    * Leaves only these tiles in the light, or everything when there are none to choose from. To be told after every
-   * change of the board. `isSmall`: there is only room for the money on the signs.
+   * change of the board.
    */
-  show(picks: Picks | null, placeOf: (tile: number) => Place, isSmall: boolean): void {
+  show(picks: Picks | null, placeOf: (tile: number) => Place, now: number): void {
     this.isOn = picks !== null
     // The marks stay until it is bright again.
     if (!picks) return
     for (const [tile, mark] of this.marks) if (!picks.has(tile)) this.remove(tile, mark)
     for (const [tile, pick] of picks) {
       const place = placeOf(tile)
-      const text = pick && (isSmall ? pick.gain : `${pick.action} ${pick.gain}`)
-      const key = [text, place.primary].join()
+      const key = [pick?.isSale, pick?.gain, place.primary].join()
       const before = this.marks.get(tile)
       if (before?.key === key && before.group === place.group) continue
       if (before) this.remove(tile, before)
-      this.marks.set(tile, this.mark(tile, place, key, text, isSmall, before?.lift ?? 0))
+      this.marks.set(tile, { ...this.mark(tile, place, pick), key, lift: before?.lift ?? 0, bornAt: before?.bornAt ?? now })
     }
   }
 
@@ -152,10 +158,9 @@ export class SellPropertyHighlight {
     const ghost = ghostOf(model, primary)
     ghost.root.position.y = 0.03
     if (!building) ((model as Mesh).material as Material).dispose()
-    const tag = this.sign(gain, { edge: BRONZE, ink: GAIN_INK, size: 92 }, 1.35)
-    tag.sprite.renderOrder = 10
-    root.add(ghost.root, tag.sprite)
-    this.farewells.push({ root, ghost, tag, startsAt: now })
+    root.add(ghost.root)
+    const flying = this.callouts.hang({ kind: 'GAIN', text: gain }, root, new Vector3(0, 0.8, 0))
+    this.farewells.push({ root, ghost, gain: flying, startsAt: now })
   }
 
   /** Brings everything to where it is at `now`. Returns whether there is anything to see. */
@@ -173,25 +178,25 @@ export class SellPropertyHighlight {
       const isMeant = this.isOn && tile === (this.hovered ?? this.selected)
       mark.lift = damp(mark.lift, isMeant ? 1 : 0, 13, seconds)
       this.stepMark(mark, beat, gain, isMeant)
+      if (mark.offer) stepOffer(mark.offer, calm ? 1 : clamp((now - mark.bornAt) / PLANT_MS, 0, 1), this.shade, beat, isMeant)
     }
-    this.farewells = this.farewells.filter((farewell) => stepFarewell(farewell, now, calm))
+    this.farewells = this.farewells.filter((farewell) => {
+      const isThere = stepFarewell(farewell, now, calm)
+      if (!isThere) this.callouts.take(farewell.gain)
+      return isThere
+    })
     return this.shade > 0 || this.farewells.length > 0
   }
 
   // ---------- Marks ----------
 
   private stepMark(mark: Mark, beat: number, gain: number, isMeant: boolean): void {
-    const { sheet, pane, frame, card, tag, lift, isSale, building } = mark
+    const { sheet, pane, frame, card, lift, isSale, building } = mark
     card.material.color.setScalar(gain)
     sheet.position.y = 0.02 + 0.025 * beat + 0.12 * lift
     // What is about to go is covered: the tile when it gets pawned, otherwise its house.
     pane.material.opacity = this.shade * lerp(0.1 + 0.1 * beat, isSale ? 0.24 : 0.55, lift)
     frame.material.opacity = this.shade * lerp(0.6 + 0.4 * beat, 1, lift)
-    if (tag) {
-      tag.sprite.material.opacity = this.shade
-      tag.sprite.renderOrder = isMeant ? 10 : 9
-      tag.pop = 1 + 0.16 * lift
-    }
     if (!isSale) return
     if (isMeant && !mark.ghost) {
       mark.ghost = ghostOf(building!, mark.primary)
@@ -205,7 +210,7 @@ export class SellPropertyHighlight {
     mark.ghost = null
   }
 
-  private mark(tile: number, place: Place, key: string, text: string | null, isSmall: boolean, lift: number): Mark {
+  private mark(tile: number, place: Place, pick: { isSale: boolean; gain: string } | null): Omit<Mark, 'key' | 'lift' | 'bornAt'> {
     const root = this.rootOn(tile)
     const sheet = new Group()
     const [pane, frame] = [this.stock.pane, this.stock.frame].map((part) => {
@@ -219,15 +224,21 @@ export class SellPropertyHighlight {
     if (place.building) {
       root.add(outlineOf(place.building, this.stock.rim))
     }
-    const tag = text ? this.sign(text, { edge: place.primary }, spotOf(tile).inner > 0 ? 0.62 : 0.12) : null
-    if (tag) {
-      root.add(tag.sprite)
-      tag.sprite.userData.tile = tile
-      // On a small screen, the tiles are closer to each other than the signs are high.
-      if (isSmall) tag.lean = tile % 2 ? 0.95 : -0.95
-    }
     this.brighten(place.group)
-    return { ...place, key, root, sheet, pane, frame, tag, lift, ghost: null, isSale: text !== null && place.building !== null }
+    let offer: Mark['offer'] = null
+    if (pick) {
+      const post = this.post.clone()
+      post.position.copy(CORNER)
+      // Towards the viewer, on all four sides of the board.
+      post.rotation.y = -BOARD_YAW - spotOf(tile).yaw
+      this.brighten(post)
+      root.add(post)
+      const tag = this.callouts.hang({ kind: 'DEAL', tile, ...pick }, root, CORNER.clone().setY(TAG_Y))
+      // Away from the tiles: on the near sides over the sea, on the far ones over the rim of the table.
+      tag.lean = Math.floor(tile / 10) % 2 ? -1 : 1
+      offer = { post, tag }
+    }
+    return { ...place, root, sheet, pane, frame, offer, ghost: null, isSale: pick !== null && pick.isSale }
   }
 
   private rootOn(tile: number): Group {
@@ -239,19 +250,11 @@ export class SellPropertyHighlight {
     return root
   }
 
-  /** At the upper edge of the tile, as its reader sees it: in front of the sea, or above what stands on the tile. */
-  private sign(text: string, look: Parameters<Tag['write']>[1], y: number): Tag {
-    const tag = new Tag((unit) => clamp(unit * 0.42, 18, 26), { isSmall: true })
-    tag.write(text, look)
-    tag.sprite.position.set(0, y, -TILE_DEPTH / 2 - 0.02)
-    return tag
-  }
-
-  private remove(tile: number, { root, pane, frame, tag, ghost, group, card }: Mark): void {
+  private remove(tile: number, { root, pane, frame, offer, ghost, group, card }: Mark): void {
     root.removeFromParent()
     pane.material.dispose()
     frame.material.dispose()
-    tag?.dispose()
+    this.callouts.take(offer?.tag ?? null)
     ghost?.dispose()
     card.material.color.setScalar(1)
     this.darken(group)
@@ -305,17 +308,24 @@ function outlineOf(model: Object3D, paint: Material): Object3D {
   return outline
 }
 
-function stepFarewell({ root, ghost, tag, startsAt }: Farewell, now: number, calm: boolean): boolean {
+/** The signpost comes up out of the board, a little too far at first, and then sways. */
+function stepOffer({ post, tag }: NonNullable<Mark['offer']>, t: number, shade: number, beat: number, isMeant: boolean): void {
+  const grown = t < 1 ? 1 - Math.cos(t * Math.PI * 2.5) * (1 - t) ** 2 : 1
+  post.scale.setScalar(Math.max(POST_SIZE * grown * shade, 0.001))
+  post.children[0].position.y = 0.012 + 0.03 * beat
+  Object.assign(tag, { opacity: shade, isRaised: isMeant })
+}
+
+function stepFarewell({ root, ghost, gain, startsAt }: Farewell, now: number, calm: boolean): boolean {
   const [away, up] = [SENT_OFF_MS, GAIN_MS].map((ms) => clamp((now - startsAt) / ms, 0, 1))
   ghost.fade(0.6 * (1 - away))
   if (!calm) {
     ghost.root.position.y = 0.03 + 0.42 * away
-    tag.sprite.position.y = 0.8 + 0.9 * (1 - (1 - up) ** 2)
+    gain.anchor.position.y = 0.8 + 0.9 * (1 - (1 - up) ** 2)
   }
-  tag.sprite.material.opacity = Math.min((1 - up) * 3.5, 1)
+  gain.opacity = Math.min((1 - up) * 3.5, 1)
   if (up < 1) return true
   ghost.dispose()
-  tag.dispose()
   root.removeFromParent()
   return false
 }

@@ -11,12 +11,10 @@ export type Painter = CanvasRenderingContext2D
 type RGB = readonly [r: number, g: number, b: number]
 
 const FONT = '"Be Vietnam Pro", sans-serif'
-export const INK = '#2f2018'
+const INK = '#2f2018'
 const INK_SOFT = '#67503d'
 const PAPER = '#fbf4e2'
 const TILE_PAPER = '#fffdf7'
-/** Of the small signs above the board. */
-export const PAPER_WHITE = '#fffaf0'
 const BRICK = '#a8321f'
 
 /** Canvas text silently falls back to another font unless the web font is there first. */
@@ -238,12 +236,6 @@ function fitText(g: Painter, text: string, width: number, height: number, larges
     const isFitting = lines.length * size * 1.14 <= height && lines.every((line) => g.measureText(line).width <= width)
     if (isFitting || size < 6) return { size, lines }
   }
-}
-
-/** Of a single line. */
-export function textWidth(g: Painter, text: string, size: number, weight = 800): number {
-  g.font = `${weight} ${size}px ${FONT}`
-  return g.measureText(text).width
 }
 
 export function printText(
