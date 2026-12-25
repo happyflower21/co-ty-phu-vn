@@ -4,19 +4,13 @@ import { OWNABLE_TILES } from '../engine/boardData'
 import { activePlayerId, completeColors, getFinalRankings, netWorth, WINNING_COLORS } from '../engine/reducer'
 import type { ColorGroup, GameState, Token } from '../engine/types'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
-import type { Presence } from '../network/protocol'
 import { TURN_SEC } from '../network/pace'
 import { GROUP_INK, GROUP_NAMES, money, TOKEN_INK } from '../scene/print'
-import { statusesOf, type Status } from './playerStatus'
+import PingBars from './PingBars'
+import { STANDING_NAMES, statusesOf, type Standing, type Status } from './playerStatus'
 import TableIcon from './TableIcon'
 import { BOT_HABITS } from './tableTalk'
 import TokenFigure from './TokenFigure'
-
-const PRESENCE: Record<Presence, string> = {
-  ONLINE: 'Online',
-  OFFLINE: 'Mất kết nối',
-  STAND_IN: 'Máy đang chơi hộ',
-}
 
 const COUNT_MS = 700
 
@@ -25,7 +19,7 @@ interface Props {
   state: GameState
   seat: number
   /** Classes for where the card is, and for where what it explains comes up next to it. */
-  corner: { card: string; tip: string }
+  corner: { card: string; tip: string; emote: string }
 }
 
 /** Cream paper on a card in the player's own color. Narrow ones, as on phones, do with less of everything. */
@@ -35,13 +29,15 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
   const { primary, tileTint } = TOKEN_INK[token]
   // Whoever is out fades, but the card stays a card: nothing shines through paper.
   const faded = (color: string) => (bankrupt ? `color-mix(in srgb, ${color} 40%, #b7ab98)` : color)
-  const presence = game.roomCode && !bot ? game.presence[id] : null
+  const isMissing = game.hostLostAt !== null && id === state.hostId
+  const standing = !game.roomCode || bot ? null : isMissing ? 'MISSING' : game.presence[id]
+  const emote = game.emotes.find((bubble) => bubble.playerId === id)
   const isOver = state.phase === 'GAME_OVER'
   const isOnTurn = !isOver && id === activePlayerId(state)
   const ranking = getFinalRankings(state)
   const isLeading = ranking[0] === player && (isOver || netWorth(state, id) > netWorth(state, ranking[1].id))
   const seconds = TURN_SEC[state.phase]
-  const statuses = statusesOf(state, id, presence)
+  const statuses = statusesOf(state, id, standing)
   // Roughly what they take up, in pixels. Where that is too much, only the turns in jail keep their number.
   const breadth = statuses.reduce((sum, { label = '' }) => sum + 26 + label.length * 9, 0)
   const spare = breadth > 200 ? 'hidden' : breadth > 160 ? '@max-[14rem]:hidden' : ''
@@ -54,7 +50,7 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
       <div className={`rounded-xl bg-(--primary) py-[3px] pr-[3px] pl-1.5 transition-[box-shadow] ${isOnTurn ? 'shadow-lifted' : 'shadow-card'}`}>
         <div className={`game-card p-[5px] @min-[14rem]:p-2 ${bankrupt ? 'text-ink-soft brightness-95' : ''}`}>
           <div className="flex gap-1.5 @min-[14rem]:gap-2.5">
-            <Medallion token={token} isOnTurn={isOnTurn} isLeading={isLeading} isJailed={player.inJail} isOut={bankrupt} presence={presence} />
+            <Medallion token={token} isOnTurn={isOnTurn} isLeading={isLeading} isJailed={player.inJail} isOut={bankrupt} standing={standing} pingMs={id === game.myId ? game.pingMs : null} />
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-[3px]">
               <p className="flex items-center gap-1 rounded-sm border-b-2 border-(--primary) bg-(--tint) px-1.5 py-px @min-[14rem]:py-0.5">
                 {/* The padding is for the marks on capitals such as Ổ, which would be cut off. */}
@@ -110,8 +106,20 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
           )}
         </div>
       </div>
-      {isOnTurn && game.turnEndsAt && seconds && <TurnClock endsAt={game.turnEndsAt} seconds={seconds} />}
+      {emote && <EmoteBubble key={emote.id} emote={emote.emote} side={corner.emote} />}
+      {isOnTurn && game.turnEndsAt && seconds && <TurnClock endsAt={game.turnEndsAt} stoppedAt={game.clocksStoppedAt} seconds={seconds} />}
     </li>
+  )
+}
+
+/** What a player feels right now, on a slip that is held up beside their card. */
+function EmoteBubble({ emote, side }: { emote: string; side: string }) {
+  return (
+    <span className={`pointer-events-none absolute z-10 ${side}`}>
+      <span className="slip grid size-14 animate-emote place-items-center rounded-full text-3xl motion-reduce:animate-show-by @min-[14rem]:size-17 @min-[14rem]:text-4xl">
+        {emote}
+      </span>
+    </span>
   )
 }
 
@@ -122,9 +130,11 @@ function Medallion(props: {
   isLeading: boolean
   isJailed: boolean
   isOut: boolean
-  presence: Presence | null
+  standing: Standing | null
+  /** Only known for this player's own way to the host. */
+  pingMs: number | null
 }) {
-  const { token, isOnTurn, isLeading, isJailed, isOut, presence } = props
+  const { token, isOnTurn, isLeading, isJailed, isOut, standing, pingMs } = props
   return (
     <div className={`relative h-15.5 w-10.5 flex-none @max-[11rem]:w-9 @min-[14rem]:h-20 @min-[14rem]:w-16 ${isOut ? 'grayscale' : ''}`}>
       <div className="niche grid size-full place-items-center overflow-hidden rounded-t-full rounded-b-lg">
@@ -142,13 +152,17 @@ function Medallion(props: {
           <span className="sr-only">Đang dẫn đầu</span>
         </span>
       )}
-      {presence && (
-        <span
-          title={PRESENCE[presence]}
-          className={`absolute top-0 -right-1 size-3.5 rounded-full border-2 border-paper @min-[14rem]:size-4 ${presence === 'ONLINE' ? 'bg-leaf' : 'bg-brick'}`}
-        >
-          <span className="sr-only">{PRESENCE[presence]}</span>
-        </span>
+      {standing === 'ONLINE' && pingMs !== null ? (
+        <PingBars ms={pingMs} className="absolute -top-0.5 -right-1.5 size-4.5 @min-[14rem]:size-5" />
+      ) : (
+        standing && (
+          <span
+            title={STANDING_NAMES[standing]}
+            className={`absolute top-0 -right-1 size-3.5 rounded-full border-2 border-paper @min-[14rem]:size-4 ${standing === 'ONLINE' ? 'bg-leaf' : 'bg-brick'}`}
+          >
+            <span className="sr-only">{STANDING_NAMES[standing]}</span>
+          </span>
+        )
       )}
       {isOnTurn && (
         <span className="absolute -bottom-1 -left-3 rounded-sm bg-brick px-1 text-xs leading-[1.45] font-extrabold whitespace-nowrap text-paper shadow-card motion-safe:animate-pop-in @max-[11rem]:px-0.5 @min-[14rem]:left-1/2 @min-[14rem]:-translate-x-1/2 @min-[14rem]:px-1.5 @min-[14rem]:text-[13px]">
@@ -247,7 +261,7 @@ function Tip({ text, side, children }: { text: string; side: string; children: R
 }
 
 /** Runs out along the lower edge of the card. The browser moves it, so nothing has to render anew. */
-function TurnClock({ endsAt, seconds }: { endsAt: number; seconds: number }) {
+function TurnClock({ endsAt, stoppedAt, seconds }: { endsAt: number; stoppedAt: number | null; seconds: number }) {
   const bar = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const duration = seconds * 1000
@@ -255,10 +269,11 @@ function TurnClock({ endsAt, seconds }: { endsAt: number; seconds: number }) {
     const running = bar.current!.animate(
       [{ scale: '1 1', backgroundColor: '#f2c14e' }, { backgroundColor: '#f2c14e', offset: 0.65 }, { scale: '0 1', backgroundColor: '#e8543a' }],
       // The clock can hold more than there is to decide with. For as long, the bar is full.
-      { duration, delay: endsAt - duration - Date.now(), fill: 'both', easing: isCalm ? `steps(${seconds})` : 'linear' },
+      { duration, delay: endsAt - duration - (stoppedAt ?? Date.now()), fill: 'both', easing: isCalm ? `steps(${seconds})` : 'linear' },
     )
+    if (stoppedAt !== null) running.pause()
     return () => running.cancel()
-  }, [endsAt, seconds])
+  }, [endsAt, stoppedAt, seconds])
   return (
     <div aria-hidden className="absolute inset-x-1.5 -bottom-0.5 h-1.5 overflow-hidden rounded-full border border-walnut bg-walnut">
       <div ref={bar} className="h-full origin-left" />

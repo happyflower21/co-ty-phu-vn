@@ -9,6 +9,8 @@ import { loadFonts } from './textures'
 
 interface Props {
   state: GameState
+  /** How many times as fast as usual the last move is shown. */
+  rate: number
   /** Null while there is no match. */
   matchStartedAt: number | null
   /** Null unless the host has stopped the clock. */
@@ -44,7 +46,7 @@ interface Props {
 
 /** The three-dimensional table. Fills the whole window, even around a notch; only the clearing keeps to its ancestor. */
 export default function Board3DCanvas(props: Props) {
-  const { state, matchStartedAt, clocksStoppedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, picks, clearing } = props
+  const { state, rate, matchStartedAt, clocksStoppedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, picks, clearing } = props
   const { matchDurationSec } = state.rules
   const hostRef = useRef<HTMLDivElement>(null)
   const clearingRef = useRef<HTMLDivElement>(null)
@@ -88,7 +90,9 @@ export default function Board3DCanvas(props: Props) {
   useEffect(() => stage?.setLight(light), [stage, light])
   useEffect(() => stage?.setAutoCamera(hasAutoCamera), [stage, hasAutoCamera])
   useEffect(() => stage?.setClock(matchStartedAt, matchDurationSec, clocksStoppedAt), [stage, matchStartedAt, matchDurationSec, clocksStoppedAt])
-  useEffect(() => stage?.sync(state), [stage, state])
+  // Not with every new rate: it belongs to the state that it comes with.
+  const sync = useEffectEvent(() => stage?.sync(state, rate))
+  useEffect(() => sync(), [stage, state])
   useEffect(() => stage?.pick(picks), [stage, state, picks])
   useEffect(() => stage?.look(view.name), [stage, view])
   useEffect(() => stage?.select(selectedTile), [stage, selectedTile])
@@ -96,7 +100,7 @@ export default function Board3DCanvas(props: Props) {
   // By the clock rather than by the last frame drawn, because a hidden tab does not draw any. The
   // game also has to go on where the board cannot be shown at all.
   const walk = walkKey(state)
-  const walkMs = walkOf(state)?.totalMs
+  const walkMs = (walkOf(state)?.totalMs ?? 0) / rate
   const isShown = stage !== null || isBroken
   useEffect(() => {
     if (isShown) reportReady()

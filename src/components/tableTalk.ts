@@ -14,7 +14,7 @@ import {
 } from '../engine/reducer'
 import type { BotPersonality, DiceSet, EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
 import type { Move } from '../network/protocol'
-import { money, type Picks } from '../scene/print'
+import { GROUP_NAMES, money, type Picks } from '../scene/print'
 
 // What the panels around the board say and offer. Plain functions of the state, one player's view of it.
 
@@ -49,7 +49,7 @@ export const nameFor = (state: GameState, myId: string, id: string | null): stri
 
 export const upperFirst = (text: string): string => text[0].toUpperCase() + text.slice(1)
 
-const describeSide = ({ cash, tiles, jailCards }: TradeSide): string =>
+export const describeSide = ({ cash, tiles, jailCards }: TradeSide): string =>
   [cash && money(cash), ...tiles.map((i) => BOARD[i].name), jailCards && `${jailCards} Giấy Thoát Tù`]
     .filter(Boolean)
     .join(' + ') || 'không gì cả'
@@ -97,10 +97,41 @@ export interface Decision {
     surcharge: number
     /** What it will bring in, in words. */
     rent: string
+    /** How many visitors it takes until the price has come back in. */
+    payback: number
     move: Move
     isAffordable: boolean
   }[]
   skip: Offer
+}
+
+/** With the most common roll, as the rent of a company depends on it. */
+const usualRent = (state: GameState, tile: number): number => getRent({ ...state, dice: [3, 4] }, tile)
+
+/** The most that this player's next roll can cost, wherever it leads: a tax, or the rent on somebody else's tile. */
+export function steepestToll(state: GameState, myId: string): { amount: number; place: string } {
+  const { position } = state.players.find((p) => p.id === myId)!
+  const tolls = Array.from({ length: 11 }, (_, i) => {
+    const index = (position + 2 + i) % BOARD.length
+    const tile = BOARD[index]
+    const isOthers = OWNABLE_TILES.includes(index) && ![null, myId].includes(state.properties[index].ownerId)
+    return { amount: tile.kind === 'TAX' ? tile.amount : isOthers ? usualRent(state, index) : 0, place: tile.name }
+  })
+  return tolls.reduce((worst, toll) => (toll.amount > worst.amount ? toll : worst))
+}
+
+/** How far this player is from having all of a street's color, once the street is theirs. Null for what has no color. */
+export function colorGoal(state: GameState, myId: string, tile: number): { color: string; missing: string[] } | null {
+  const deed = deedAt(tile)
+  if (deed.kind !== 'STREET') return null
+  const missing = setOf(tile).filter((i) => i !== tile && state.properties[i].ownerId !== myId)
+  return {
+    color: GROUP_NAMES[deed.group],
+    missing: missing.map((i) => {
+      const { ownerId } = state.properties[i]
+      return BOARD[i].name + (ownerId ? ` (của ${nameFor(state, myId, ownerId)})` : '')
+    }),
+  }
 }
 
 /** What this player has to decide about the tile they have landed on, or null. */
@@ -111,8 +142,13 @@ export function decisionFor(state: GameState, myId: string): Decision | null {
   const { position: tile, cash } = state.players.find((p) => p.id === myId)!
   const option = (level: Level, price: number, surcharge: number, move: Move): Decision['options'][number] => {
     const mine = { ...properties, [tile]: { ...properties[tile], ownerId: myId, level } }
-    const rent = rentText({ ...state, properties: mine }, tile)
-    return { level, price, surcharge, rent, move, isAffordable: cash >= price }
+    const after = { ...state, properties: mine }
+    // A festival or a blackout is over long before the price has come back in.
+    const lasting = (s: GameState) =>
+      usualRent({ ...s, properties: { ...s.properties, [tile]: { ...s.properties[tile], festivalUntil: 0, blackoutUntil: 0 } } }, tile)
+    // Somebody who builds has had the rent of the level before anyway.
+    const payback = Math.ceil(price / (lasting(after) - (choice === 'UPGRADE' ? lasting(state) : 0)))
+    return { level, price, surcharge, rent: rentText(after, tile), payback, move, isAffordable: cash >= price }
   }
   if (choice === 'UPGRADE') {
     const next = (properties[tile].level + 1) as Level
@@ -170,7 +206,8 @@ export function picksFor(state: GameState, myId: string, isRaising: boolean): Pi
 }
 
 /** What the player on turn is up to, to be read after their name. Null when there is nothing to wait for. */
-export function doingOf(state: GameState): string | null {
+export function doingOf(state: GameState, myId: string): string | null {
+  if (state.trade) return 'đang thương lượng đổi đất'
   const actor = state.players.find((p) => p.id === activePlayerId(state))!
   switch (state.phase) {
     case 'ROLL':
@@ -184,7 +221,7 @@ export function doingOf(state: GameState): string | null {
         BLACKOUT: 'đang chọn ô để cúp điện',
       }[state.choice!]
     case 'DEBT_RESOLUTION':
-      return 'đang xoay tiền trả nợ'
+      return `đang xoay ${money(state.debts[0].amount)} trả ${nameFor(state, myId, state.debts[0].creditorId)}`
     case 'END_TURN':
       // A bot is done in a moment, too short to read about it.
       return actor.bot ? null : 'đang xem lại nhà đất'

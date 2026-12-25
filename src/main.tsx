@@ -18,7 +18,18 @@ awaitInstallOffer()
 if (import.meta.env.PROD) {
   // The hash in the name of this file stands for the whole build, see public/sw.js.
   const build = import.meta.url.split('/').pop()
-  if ('serviceWorker' in navigator) addEventListener('load', () => void navigator.serviceWorker.register(`./sw.js?${build}`).catch(() => {}))
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => void navigator.serviceWorker.register(`./sw.js?${build}`).catch(() => {}))
+    // What this page has asked for before a new worker was in charge has to pass by that one again, to be there without a network.
+    navigator.serviceWorker.addEventListener('controllerchange', ({ timeStamp }) => {
+      // Some of it may still be on its way.
+      new PerformanceObserver((list) => {
+        for (const { name, startTime } of list.getEntries()) {
+          if (startTime < timeStamp && name.startsWith(`${location.origin}/`) && !name.endsWith('.mp3')) void fetch(name).catch(() => {})
+        }
+      }).observe({ type: 'resource', buffered: true })
+    })
+  }
   // A game on the home screen of a phone is hardly ever closed, only put aside, and would stay as old as it is.
   document.addEventListener('visibilitychange', async () => {
     const isBusy = () => document.hidden || sessionStorage.getItem(SESSION_KEY) !== null

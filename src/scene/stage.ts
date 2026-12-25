@@ -6,12 +6,14 @@ import {
   MathUtils,
   Mesh,
   MeshBasicMaterial,
+  MOUSE,
   PerspectiveCamera,
   Plane,
   Raycaster,
   Scene,
   SphereGeometry,
   Spherical,
+  TOUCH,
   Vector2,
   Vector3,
   type Object3D,
@@ -20,7 +22,7 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { GameState } from '../engine/types'
-import { clockText, ENDING_SEC, matchSeconds } from '../network/pace'
+import { clockText, ENDING_SEC, matchSeconds, SKIPPING_RATE } from '../network/pace'
 import { buildBoard, FRAME_HALF, SEA_Y, TRAY_RADIUS } from './boardBuilder'
 import type { Callouts } from './callouts'
 import { Kit } from './kit'
@@ -150,6 +152,9 @@ export class Stage {
   /** The figure on turn is still moving, or its player is deciding about the tile below it. */
   private isOnSpot = false
 
+  /** What moves goes by a clock of its own, which runs faster while a bot plays at a higher speed. */
+  private pace = { rate: 1, since: 0, time: 0 }
+
   private isDirty = true
   private wasMoving = false
   private hasOldShadows = true
@@ -253,17 +258,24 @@ export class Stage {
     return pictures
   }
 
-  sync(state: GameState): void {
+  /** `rate`: how many times as fast as usual the way to this state is to be shown. */
+  sync(state: GameState, rate: number): void {
+    if (rate !== this.pace.rate) this.pace = { rate, since: performance.now(), time: this.now() }
     this.seat = state.currentPlayerIndex
     this.isOnSpot = state.phase === 'MOVING' || ['BUY', 'UPGRADE', 'BUYOUT'].includes(state.choice ?? '')
-    this.pieces.sync(state)
+    this.pieces.sync(state, this.now())
     this.redraw()
+  }
+
+  private now(real = performance.now()): number {
+    const { rate, since, time } = this.pace
+    return time + (real - since) * rate
   }
 
   /** Turns the light down on everything but these tiles. To be told after every `sync`. */
   pick(picks: Picks | null): void {
     this.isPicking = picks !== null
-    this.pieces.pick(picks)
+    this.pieces.pick(picks, this.now())
     this.renderer.domElement.style.cursor = ''
     this.redraw()
   }
@@ -295,6 +307,9 @@ export class Stage {
     const isFirst = this.view === null
     this.view = view
     this.mode = 'HOME'
+    // From straight above, there is nothing to turn, but a lot to slide along.
+    this.controls.touches.ONE = view === 'flat' ? TOUCH.PAN : TOUCH.ROTATE
+    this.controls.mouseButtons.LEFT = view === 'flat' ? MOUSE.PAN : MOUSE.ROTATE
     if (isFirst) this.focus.copy(this.whereToLook())
     if (isFirst || isCalm()) this.take(this.poseFor(view))
     else this.flyTo(view)
@@ -366,7 +381,8 @@ export class Stage {
   // ---------- The loop ----------
 
   private frame(): void {
-    const now = performance.now()
+    const real = performance.now()
+    const now = this.now(real)
     const seconds = Math.min((now - this.frameAt) / 1000, 0.1)
     this.frameAt = now
     const isMoving = this.pieces.animate(now)
@@ -404,12 +420,12 @@ export class Stage {
     this.callouts.place(this.camera, { width, height, top: this.clearing.getBoundingClientRect().top - 2 })
 
     const isDrifting = this.scenery?.root.visible === true && !isCalm()
-    if (!this.isDirty && !(isDrifting && now - this.drawnAt >= DRIFT_FRAME_MS)) return
+    if (!this.isDirty && !(isDrifting && real - this.drawnAt >= DRIFT_FRAME_MS)) return
     if (isDrifting) {
-      for (const part of [this.river, this.scenery!]) part.drift(now / 1000)
-      if (now - this.shadedAt >= DRIFT_SHADOW_MS) this.hasOldShadows = true
+      for (const part of [this.river, this.scenery!]) part.drift(real / 1000)
+      if (real - this.shadedAt >= DRIFT_SHADOW_MS) this.hasOldShadows = true
     }
-    this.draw(now)
+    this.draw(real)
   }
 
   private draw(now: number): void {
@@ -496,7 +512,7 @@ export class Stage {
     const isWalking = departure <= now
     const isStarting = isWalking && !this.wasWalking
     this.wasWalking = isWalking
-    if (isStarting && this.hasAutoCamera && this.view === 'diamond' && !this.isHeld && !isCalm()) {
+    if (isStarting && this.hasAutoCamera && this.pace.rate < SKIPPING_RATE && this.view === 'diamond' && !this.isHeld && !isCalm()) {
       this.walker = this.mode === 'CHASE' ? this.walker : this.seat
       this.mode = 'CHASE'
       this.homeAt = Infinity
@@ -510,7 +526,7 @@ export class Stage {
     if (this.mode !== 'HOME' && now >= this.homeAt) this.look(this.view!)
   }
 
-  private flyTo(view: View | 'chase', startsAt = performance.now()): void {
+  private flyTo(view: View | 'chase', startsAt = this.now()): void {
     // What is left of the viewer's last push would otherwise go on after the landing.
     this.controls.enableDamping = false
     this.controls.update()
@@ -581,7 +597,7 @@ export class Stage {
 
   private letGo(): void {
     this.isHeld = false
-    if (this.mode === 'LOOSE') this.homeAt = performance.now() + RETURN_MS
+    if (this.mode === 'LOOSE') this.homeAt = this.now() + RETURN_MS
   }
 
   /** Tells clicks from gestures: OrbitControls takes hold of the camera for both. */

@@ -80,6 +80,7 @@ export function prepareSound(): void {
   // Nobody wants to hear a page that they have put away, and it should not cost them any power either.
   addEventListener('visibilitychange', () => {
     followMusic()
+    if (isHidden()) globalThis.speechSynthesis?.cancel()
     if (!context) return
     if (isHidden()) context.suspend().catch(() => {})
     else context.resume().then(followMusic).catch(() => {})
@@ -273,13 +274,13 @@ const STRINGS = [587, 659, 784, 880, 988, 1175, 1319, 1568]
 /** Two dice bounce until they lie still. The one that comes down first is a little lower in pitch. */
 const rolling =
   (knock: (at: number, volume: number, pitch: number, isFirst: boolean) => void) =>
-  (at: number): void => {
+  (at: number, rate = 1): void => {
     for (const [i, share] of DICE_BOUNCES.entries()) {
-      for (const lead of [0.09, 0]) knock(at + (share * DICE_MS) / 1000 - lead, 0.7 / 1.9 ** i, lead ? 0.86 : 1, i === 0 && lead > 0)
+      for (const lead of [0.09, 0]) knock(at + ((share * DICE_MS) / 1000 - lead) / rate, 0.7 / 1.9 ** i, lead ? 0.86 : 1, i === 0 && lead > 0)
     }
   }
 
-const RECIPES: Record<Sound, (at: number) => void> = {
+const RECIPES: Record<Sound, (at: number, rate?: number) => void> = {
   DICE_CREAM: rolling((at, volume, pitch) => {
     hiss(at, [2700 * pitch, 1900], 0.045, volume, 2.5)
     tone(at, [520 * pitch, 310], 0.06, volume * 0.6, 'triangle')
@@ -385,10 +386,11 @@ function schedule(delayMs: number, work: (at: number) => void): void {
   }
 }
 
-export function playSound(sound: Sound, delayMs = 0): void {
+/** `rate`: how many times as fast as usual, for the dice. A recording has only one speed. */
+export function playSound(sound: Sound, delayMs = 0, rate = 1): void {
   const file = RECORDINGS[sound]
   const recording = file && recordings.get(file)
-  schedule(delayMs, recording ? (at) => replay(sound, recording, at) : RECIPES[sound])
+  schedule(delayMs, recording ? (at) => replay(sound, recording, at) : (at) => RECIPES[sound](at, rate))
 }
 
 const lastStarts = new Map<AudioBuffer, number>()
@@ -423,10 +425,10 @@ export function playHops(count: number, hopMs: number, delayMs: number): void {
 
 const NUMBERS = ['Hai', 'Ba', 'Bốn', 'Năm', 'Sáu', 'Bảy', 'Tám', 'Chín', 'Mười', 'Mười một', 'Mười hai']
 
-/** Calls out a roll, on devices that have a Vietnamese voice: any other one would make a mess of it. */
-export function callOut([a, b]: readonly [number, number], delayMs = 0): void {
-  setTimeout(() => {
-    if (!loudness.effects) return
+/** Calls out a roll, on devices that have a Vietnamese voice: any other one would make a mess of it. Returns how to call it off. */
+export function callOut([a, b]: readonly [number, number], delayMs = 0): () => void {
+  const timer = setTimeout(() => {
+    if (!loudness.effects || isHidden()) return
     try {
       const voice = speechSynthesis.getVoices().find(({ lang }) => /^vi([-_]|$)/i.test(lang))
       if (!voice) return
@@ -439,4 +441,5 @@ export function callOut([a, b]: readonly [number, number], delayMs = 0): void {
       // The dice can be read as well.
     }
   }, delayMs)
+  return () => clearTimeout(timer)
 }

@@ -13,6 +13,7 @@ import {
   mortgageValue,
   nextLevelCost,
   purchasePrice,
+  tradeAnswererId,
   unmortgageCost,
   WINNING_COLORS,
 } from './reducer'
@@ -55,7 +56,7 @@ export function decideBotAction(s: GameState, botId: string): GameAction | null 
 
   if (s.phase === 'AUCTION') return decideBid(s, bot, style)
   if (s.trade && [s.trade.toId, s.trade.fromId].includes(playerId)) {
-    const accept = s.trade.toId === playerId && likesTrade(s, playerId)
+    const accept = tradeAnswererId(s.trade) === playerId && likesTrade(s, playerId)
     return { type: 'RESPOND_TRADE', playerId, tradeId: s.trade.id, accept }
   }
   if (playerId !== activePlayerId(s)) return null
@@ -127,9 +128,9 @@ function wealth(s: GameState, playerId: string, reserve: number): number {
 
 /** Whether the pending offer pays off for the player. Humans are judged like a TRADER. */
 function likesTrade(s: GameState, playerId: string): boolean {
-  const { id, toId } = s.trade!
+  const { id } = s.trade!
   const { reserve, minTradeGain } = STYLES[s.players.find((p) => p.id === playerId)!.bot ?? 'TRADER']
-  const accept: GameAction = { type: 'RESPOND_TRADE', playerId: toId, tradeId: id, accept: true }
+  const accept: GameAction = { type: 'RESPOND_TRADE', playerId: tradeAnswererId(s.trade!), tradeId: id, accept: true }
   const after = applyAction(s, accept, () => 0) // unchanged, so no gain, if it can no longer go through
   if (after.winnerId) return after.winnerId === playerId
   return wealth(after, playerId, reserve) - wealth(s, playerId, reserve) > minTradeGain
@@ -247,7 +248,7 @@ function manage(s: GameState, bot: Player, style: Style): GameAction {
   )
   if (redeemed !== undefined) return { type: 'UNMORTGAGE', playerId, tile: redeemed }
 
-  const isTalkative = s.tradesThisTurn === 0 && s.dice![0] + s.dice![1] >= style.offersFrom
+  const isTalkative = s.tradesThisTurn === 0 && s.dice !== null && s.dice[0] + s.dice[1] >= style.offersFrom
   return (isTalkative && findOffer(s, playerId)) || { type: 'END_TURN', playerId }
 }
 

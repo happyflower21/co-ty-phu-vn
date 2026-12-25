@@ -12,7 +12,7 @@ import {
   WALK_MS,
   type RoomSnapshot,
 } from '../hostRoom'
-import { INTRO_MS, paceOf, SPOTLIGHT_MS } from '../pace'
+import { DEAL_MS, INTRO_MS, paceOf, SPOTLIGHT_MS } from '../pace'
 import type { HostMessage, Link, Move, StateSync } from '../protocol'
 
 beforeEach(() => void vi.useFakeTimers())
@@ -772,7 +772,9 @@ describe('bots', () => {
     vi.advanceTimersByTime(10_000)
     expect(b.play(room, { type: 'RESPOND_TRADE', tradeId: '3-1', accept: true })).toBeNull()
     expect(host.sync.state.properties[LANDMARK].ownerId).toBe(bot)
-    vi.advanceTimersByTime(SPOTLIGHT_MS + 1200) // the new monopoly, then the bot
+    vi.advanceTimersByTime(DEAL_MS + SPOTLIGHT_MS) // the seal, then the new monopoly
+    expect(host.sync.action).toMatchObject({ type: 'RESPOND_TRADE', playerId: b.sync.you })
+    vi.advanceTimersByTime(1200)
     expect(host.sync.action!.playerId).toBe(bot)
   })
 
@@ -895,6 +897,313 @@ describe('host reload', () => {
     expect(vi.getTimerCount()).toBe(6)
     for (const { room } of [walking, bidding]) room.stop()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('clocks after a reload', () => {
+  const none = { cash: 0, tiles: [], jailCards: 0 }
+  /** F5 so many seconds into the situation, with another 40 s until the page is back. */
+  function reload(t: ReturnType<typeof table>, seconds: number) {
+    vi.advanceTimersByTime(seconds * 1000)
+    t.room.checkpoint()
+    t.room.stop()
+    vi.advanceTimersByTime(40_000)
+    t.room.checkpoint() // a page that is gone has nothing more to say
+    return open(JSON.parse(JSON.stringify(t.latest())))
+  }
+
+  it('go on with a purchase from where they were, however often somebody reloads', () => {
+    const t = table((s) => landOn(s, LANDMARK))
+    const [start, turn] = [t.host.sync.matchElapsedSec!, t.host.sync.turnRemainingSec!]
+    const once = reload(t, 8)
+    expect(once.host.sync.turnRemainingSec).toBeCloseTo(turn - 8, 5)
+    expect(once.host.sync.matchElapsedSec).toBeCloseTo(start + 8, 5)
+    const twice = reload({ ...t, ...once }, 7)
+    expect(twice.host.sync.turnRemainingSec).toBeCloseTo(turn - 15, 5)
+    vi.advanceTimersByTime((turn - 15) * 1000)
+    expect(twice.host.sync.action).toMatchObject({ type: 'DECLINE_BUY' })
+    // What comes next is a new decision.
+    expect(twice.host.sync.auctionMsLeft).toBe(AUCTION_MS)
+  })
+
+  it('go on with an auction', () => {
+    const t = table((s) => landOn(s, LANDMARK))
+    t.host.play(t.room, { type: 'DECLINE_BUY' })
+    const { host, room } = reload(t, 7)
+    expect(host.sync.auctionMsLeft).toBe(3000)
+    host.play(room, { type: 'PLACE_BID', amount: 100 })
+    expect(host.sync.auctionMsLeft).toBe(AUCTION_MS)
+  })
+
+  it('go on with a debt, which is paid only once', () => {
+    const t = table((s, { a, b }) => landOn(own(own(setPlayer(s, a, { cash: 0 }), a, [5, 15]), b, [HOAN_KIEM]), HOAN_KIEM))
+    const { host, room, latest } = reload(t, 12)
+    expect(host.sync).toMatchObject({ turnRemainingSec: 8, state: { phase: 'DEBT_RESOLUTION' } })
+    host.play(room, { type: 'MORTGAGE', tile: 5 })
+    host.play(room, { type: 'MORTGAGE', tile: 15 })
+    const paid = player(host.sync.state, t.ids.b).cash
+    expect(host.sync.state.phase).toBe('END_TURN')
+    const again = reload({ ...t, room, host, latest }, 1)
+    expect(player(again.host.sync.state, t.ids.b).cash).toBe(paid)
+  })
+
+  it('go on with an offer, and then with what it has left of the turn', () => {
+    const t = table((s, { b }) => own(s, b, [LANDMARK]))
+    vi.advanceTimersByTime(4000)
+    t.host.play(t.room, { type: 'PROPOSE_TRADE', toId: t.ids.b, give: { ...none, cash: 100 }, receive: { ...none, tiles: [LANDMARK] } })
+    expect(t.b.sync).toMatchObject({ offerMsLeft: OFFER_MS, turnRemainingSec: null })
+    const { host } = reload(t, 10)
+    expect(host.sync).toMatchObject({ offerMsLeft: OFFER_MS - 10_000, turnRemainingSec: null })
+    vi.advanceTimersByTime(OFFER_MS - 10_000)
+    expect(host.sync.action).toMatchObject({ type: 'RESPOND_TRADE', playerId: t.ids.a, accept: false })
+    expect(host.sync).toMatchObject({ offerMsLeft: null, turnRemainingSec: 11 })
+  })
+
+  it('start afresh with a snapshot of an older build, and with nothing but the last move', () => {
+    const t = table((s) => landOn(s, LANDMARK))
+    vi.advanceTimersByTime(9000)
+    t.room.stop()
+    const { version, rev, state, secrets, matchMs, savedAt } = t.latest()
+    const { host, room } = open({ version, rev, state, secrets, matchMs, savedAt })
+    expect(host.sync.turnRemainingSec).toBe(20)
+    expect(join(room, 'Bình', 'CUB', t.ids.b).sync.you).toBe(t.ids.b)
+  })
+
+  it('cannot be won back by hiding the page of an offline game', () => {
+    const { room, host } = open()
+    room.addBot('TRADER')
+    host.play(room, { type: 'START_GAME' })
+    vi.advanceTimersByTime(INTRO_MS + 5000)
+    for (let i = 0; i < 3; i++) {
+      room.setPaused(true)
+      vi.advanceTimersByTime(60_000)
+      room.setPaused(false)
+    }
+    expect(host.sync).toMatchObject({ turnRemainingSec: 10, matchElapsedSec: 5 })
+  })
+
+  it('are written down as they were when the page was hidden', () => {
+    const { room, host, latest } = open()
+    room.addBot('TRADER')
+    host.play(room, { type: 'START_GAME' })
+    vi.advanceTimersByTime(INTRO_MS + 5000)
+    room.setPaused(true)
+    vi.advanceTimersByTime(600_000)
+    room.checkpoint()
+    expect(open(latest()).host.sync).toMatchObject({ turnRemainingSec: 10, matchElapsedSec: 5 })
+  })
+})
+
+describe('offers between people', () => {
+  const none = { cash: 0, tiles: [], jailCards: 0 }
+  const offered = () => {
+    const t = table((s, { a, b }) => own(own(s, a, [5]), b, [LANDMARK]))
+    const [mine, theirs] = [{ ...none, cash: 100 }, { ...none, tiles: [LANDMARK] }]
+    return { ...t, propose: () => t.host.play(t.room, { type: 'PROPOSE_TRADE', toId: t.ids.b, give: mine, receive: theirs }) }
+  }
+
+  it('stop the clock of the turn, which goes on from there after the answer', () => {
+    const { room, host, b, propose } = offered()
+    vi.advanceTimersByTime(3000)
+    expect(propose()).toBeNull()
+    vi.advanceTimersByTime(9000)
+    const tradeId = host.sync.state.trade!.id
+    expect(b.play(room, { type: 'RESPOND_TRADE', tradeId, accept: false })).toBeNull()
+    expect(host.sync).toMatchObject({ turnRemainingSec: 12, offerMsLeft: null })
+  })
+
+  it('cannot be used to play for time', () => {
+    const { host, propose, ids } = offered()
+    let waited = 0
+    while (propose() === null) {
+      vi.advanceTimersByTime(OFFER_MS)
+      waited++
+    }
+    expect(waited).toBe(5)
+    expect(host.sync.answer!.error).toMatch(/đã ra giá đủ 5 lần/)
+    expect(host.sync.turnRemainingSec).toBe(15)
+    vi.advanceTimersByTime(15_000)
+    expect(host.sync.action).toEqual({ type: 'ROLL_DICE', playerId: ids.a })
+  })
+
+  it('leave a moment to look at the answer even at the very end of a turn', () => {
+    const { host, propose } = offered()
+    vi.advanceTimersByTime(14_900)
+    propose()
+    vi.advanceTimersByTime(OFFER_MS)
+    expect(host.sync.turnRemainingSec).toBe(5)
+  })
+
+  it('give a counter-offer the full time as well, and take it back in the name of who made it', () => {
+    const { room, host, b, propose, ids } = offered()
+    propose()
+    vi.advanceTimersByTime(OFFER_MS - 1000)
+    const tradeId = host.sync.state.trade!.id
+    const terms = { give: { ...none, tiles: [LANDMARK] }, receive: { ...none, cash: 900 } }
+    expect(b.play(room, { type: 'COUNTER_TRADE', tradeId, ...terms })).toBeNull()
+    expect(host.sync).toMatchObject({ offerMsLeft: OFFER_MS, state: { trade: { isCounter: true, give: { cash: 900 } } } })
+    vi.advanceTimersByTime(OFFER_MS)
+    expect(host.sync.action).toMatchObject({ type: 'RESPOND_TRADE', playerId: ids.b, accept: false })
+  })
+
+  it('are gone when their proposer goes bankrupt or the match ends', () => {
+    const { room, host, propose } = offered()
+    propose()
+    room.setMatchRemainingSec(1)
+    vi.advanceTimersByTime(1000)
+    expect(host.sync).toMatchObject({ offerMsLeft: null, state: { phase: 'GAME_OVER', trade: null } })
+    vi.advanceTimersByTime(OFFER_MS)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the pace of bots', () => {
+  it.each([1, 2, 3, 10] as const)('can be %i times as fast, without touching the time of people', (rate) => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5) // a double 4, and exactly a second to think
+    const { room, host } = open()
+    room.addBot('TRADER')
+    room.setBotRate(rate)
+    host.play(room, { type: 'START_GAME' })
+    host.play(room, { type: 'ROLL_DICE' })
+    expect(host.sync.rate).toBe(1)
+    host.play(room, { type: 'FINISH_MOVE' })
+    host.play(room, { type: 'BUY_PROPERTY' })
+    host.play(room, { type: 'ROLL_DICE' })
+    host.play(room, { type: 'FINISH_MOVE' })
+    host.play(room, { type: 'DECLINE_BUY' })
+    host.play(room, { type: 'PASS_BID' })
+    while (host.sync.state.phase === 'AUCTION') vi.advanceTimersByTime(10)
+    if (host.sync.state.phase === 'ROLL') return room.stop()
+    const { matchElapsedSec } = host.sync
+    host.play(room, { type: 'END_TURN' })
+    const { rev } = host.sync
+    vi.advanceTimersByTime(1000 / rate - 1)
+    expect(host.sync.rev).toBe(rev)
+    vi.advanceTimersByTime(1)
+    expect(host.sync).toMatchObject({ rate, action: { type: 'ROLL_DICE' } })
+    expect(host.sync.matchElapsedSec).toBeCloseTo(matchElapsedSec! + 1 / rate, 2)
+  })
+})
+
+describe('the same people once more', () => {
+  const over = () => {
+    const t = table()
+    t.room.setMatchRemainingSec(1)
+    vi.advanceTimersByTime(1000)
+    expect(t.host.sync.state.phase).toBe('GAME_OVER')
+    return t
+  }
+
+  it('meet in the lobby again, without whoever has left, and with nothing of the last match', () => {
+    const { room, host, b, c, ids } = over()
+    const { gameId, matchLengthSec } = host.sync
+    expect(matchLengthSec).toBe(900)
+    room.receive(b, { type: 'READY', isReady: true })
+    room.receive(c, { type: 'BYE' })
+    room.rematch()
+    expect(b.sync.state).toMatchObject({ phase: 'LOBBY', hostId: ids.a, turn: 1 })
+    expect(b.sync.state.isTampered).toBeUndefined()
+    expect(b.sync.state.players.map((p) => [p.name, p.cash])).toEqual([['An', 2000], ['Bình', 2000]])
+    expect(b.sync).toMatchObject({ ready: [], matchElapsedSec: null, matchLengthSec: null })
+    expect(b.sync.gameId).not.toBe(gameId)
+    room.setRules({ ...NO_RULES, startingCash: 5000 })
+    expect(host.play(room, { type: 'START_GAME' })).toBeNull()
+    expect(b.sync.state).toMatchObject({ phase: 'ROLL', rules: { startingCash: 5000 } })
+    expect(b.sync.matchElapsedSec).toBe(-INTRO_MS / 1000)
+  })
+
+  it('cannot be asked for in the middle of a match', () => {
+    const { room, host } = table()
+    const { rev } = host.sync
+    room.rematch()
+    expect(host.sync.rev).toBe(rev)
+  })
+})
+
+describe('talking', () => {
+  it('has a limit, so that nobody can flood the table', () => {
+    const { room, host, b } = table()
+    const heard = () => host.inbox.filter((m) => m.type === 'CHAT_MSG' || m.type === 'EMOTE').length
+    for (let i = 0; i < 20; i++) room.receive(b, i % 2 ? { type: 'CHAT_MSG', text: 'alo' } : { type: 'EMOTE', emote: '👏' })
+    expect(heard()).toBe(5)
+    room.receive(host, { type: 'CHAT_MSG', text: 'gì?' }) // everybody has a limit of their own
+    expect(heard()).toBe(6)
+    vi.advanceTimersByTime(8000)
+    room.receive(b, { type: 'CHAT_MSG', text: 'alo' })
+    expect(heard()).toBe(7)
+  })
+
+  it('shows who is ready, to everybody', () => {
+    const { room, host } = open()
+    const b = join(room, 'Bình')
+    room.receive(b, { type: 'READY', isReady: true })
+    expect(host.sync.ready).toEqual([b.sync.you])
+    room.receive(b, { type: 'READY', isReady: 'no' })
+    expect(host.sync.ready).toEqual([])
+  })
+})
+
+describe('the story of the match', () => {
+  it('is told to whoever comes back, in messages that PeerJS can carry', () => {
+    const { room, host, b, ids } = table()
+    for (let i = 0; i < 130; i++) room.admin({ type: 'ADMIN_SET_CASH', playerId: ids.a, amount: 1000 + i })
+    room.drop(b)
+    const again = join(room, 'Bình', 'CUB', ids.b)
+    const parts = again.inbox.filter((m) => m.type === 'CHRONICLE')
+    expect(parts.map(({ isFirst }) => isFirst)).toEqual([true, false, false, false])
+    expect(parts.flatMap(({ entries }) => entries)).toHaveLength(100)
+    for (const part of parts) expect(JSON.stringify(part).length).toBeLessThan(12_000)
+    expect(host.sync.state.isTampered).toBe(true)
+  })
+})
+
+describe('another host', () => {
+  /** Bình carries on with what every screen knows: no secret but his own. */
+  function taken() {
+    const { room, b, ids, latest } = table()
+    vi.advanceTimersByTime(2000)
+    room.stop()
+    const oldSecret = latest().secrets[ids.a]
+    const { state, rev, seals, term } = b.sync
+    const next = open({
+      version: SNAPSHOT_VERSION, rev, state: { ...state, hostId: ids.b }, secrets: { [ids.b]: secretOf('Bình') },
+      seals, term: term + 1, matchMs: 2000, savedAt: 0,
+    })
+    return { ...next, oldSecret, ids }
+  }
+
+  it('recognises everybody by their seal, and hands out no seat without the secret', () => {
+    const { room, host, ids, oldSecret } = taken()
+    expect(host.sync).toMatchObject({ you: ids.b, term: 1, matchElapsedSec: 2 })
+    const thief = new Phone()
+    room.receive(thief, { type: 'JOIN_REQUEST', name: 'Chi', token: 'PHIN', playerId: ids.c, secret: secretOf('Dũng') })
+    expect(thief.goodbye).toMatch(/đã bắt đầu/)
+    expect(join(room, 'Chi', 'PHIN', ids.c).sync.you).toBe(ids.c)
+    const old = new Phone() // a guest like any other from now on
+    room.receive(old, { type: 'JOIN_REQUEST', name: 'An', token: 'PHO', playerId: ids.a, secret: oldSecret, term: 0 })
+    expect(old.sync.you).toBe(ids.a)
+    expect(host.sync.presence).toEqual({ [ids.a]: 'ONLINE', [ids.b]: 'ONLINE', [ids.c]: 'ONLINE' })
+  })
+
+  it('remembers the seals of those who have not come back yet', () => {
+    const { room, latest, ids } = taken()
+    room.stop()
+    expect(Object.keys(latest().secrets)).toEqual([ids.b])
+    const again = open(JSON.parse(JSON.stringify(latest())))
+    expect(join(again.room, 'Chi', 'PHIN', ids.c).sync).toMatchObject({ you: ids.c, term: 1 })
+  })
+
+  it('makes a room out of storage give way, but not to a stranger', () => {
+    const { room, latest, ids } = table()
+    room.stop()
+    const onOutdated = vi.fn()
+    const again = new HostRoom(latest(), new Phone(), () => {}, onOutdated)
+    const ask = (secret: string) => again.receive(new Phone(), { type: 'JOIN_REQUEST', name: 'x', token: 'CUB', playerId: ids.b, secret, term: 1 })
+    ask(secretOf('Dũng'))
+    expect(onOutdated).not.toHaveBeenCalled()
+    ask(secretOf('Bình'))
+    expect(onOutdated).toHaveBeenCalledOnce()
+    again.stop()
   })
 })
 

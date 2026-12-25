@@ -12,6 +12,7 @@ import {
   isMonopoly,
   mortgageValue,
   netWorth,
+  OFFERS_PER_TURN,
   purchasePrice,
   unmortgageCost,
 } from '../reducer'
@@ -62,6 +63,7 @@ const oneOfEach = (playerId: string): GameAction[] => [
   { type: 'UNMORTGAGE', playerId, tile: LANDMARK },
   { type: 'PROPOSE_TRADE', playerId, toId: 'a', give: { ...EMPTY, cash: 100 }, receive: EMPTY },
   { type: 'RESPOND_TRADE', playerId, tradeId: '1-1', accept: true },
+  { type: 'COUNTER_TRADE', playerId, tradeId: '1-1', give: EMPTY, receive: { ...EMPTY, cash: 100 } },
   { type: 'PAY_JAIL_FINE', playerId },
   { type: 'USE_JAIL_CARD', playerId },
   { type: 'APPLY_FESTIVAL', playerId, tile: LANDMARK },
@@ -191,6 +193,7 @@ describe('who may act', () => {
     PLACE_BID: ['anyone', ['AUCTION']],
     PASS_BID: ['anyone', ['AUCTION']],
     RESPOND_TRADE: ['anyone', MANAGE],
+    COUNTER_TRADE: ['anyone', MANAGE],
     PROPOSE_TRADE: ['active', MANAGE],
     BUILD_HOUSE: ['active', ['ROLL', 'ACTION', 'END_TURN']],
     UNMORTGAGE: ['active', MANAGE],
@@ -252,18 +255,25 @@ describe('who may act', () => {
     const trading = own(newGame(), 'a', [LANDMARK])
     const buying = landOn(newGame(), LANDMARK)
     const upgrading = landOn(trading, LANDMARK)
+    const built = own(trading, 'a', [LANDMARK], { level: 1 })
+    const pawned = own(trading, 'a', [LANDMARK], { mortgaged: true })
+    const lighting = draw(trading, 'CHANCE', (e) => e.kind === 'FESTIVAL')
+    const darkening = draw(own(newGame(), 'b', [LANDMARK]), 'CHANCE', (e) => e.kind === 'BLACKOUT')
     const auction = act(buying, { type: 'DECLINE_BUY', playerId: 'a' })
     const garbage: [GameState, object][] = [
       [trading, {}],
       [trading, { type: 'toString', playerId: 'a' }],
       [trading, { type: '__proto__', playerId: 'a' }],
-      ...[undefined, null, -1, 2, 999, 1.5, 'x', '__proto__', {}].map(
-        (tile): [GameState, object] => [trading, { type: 'MORTGAGE', playerId: 'a', tile }],
-      ),
-      ...[undefined, null, -1, 2, 999, 'x', '__proto__', {}].map(
-        (tile): [GameState, object] => [upgrading, { type: 'BUILD_HOUSE', playerId: 'a', tile }],
-      ),
-      ...[-1, 0.5, NaN, Infinity, '1', true, [], {}].map(
+      // The right tile, but not as a number, would be found just the same.
+      ...[undefined, null, -1, 2, 999, 1.5, 'x', '__proto__', {}, '39', [LANDMARK], { toString: 1 }].flatMap((tile): [GameState, object][] => [
+        [trading, { type: 'MORTGAGE', playerId: 'a', tile }],
+        [upgrading, { type: 'BUILD_HOUSE', playerId: 'a', tile }],
+        [built, { type: 'SELL_HOUSE', playerId: 'a', tile }],
+        [pawned, { type: 'UNMORTGAGE', playerId: 'a', tile }],
+        [lighting, { type: 'APPLY_FESTIVAL', playerId: 'a', tile }],
+        [darkening, { type: 'APPLY_BLACKOUT', playerId: 'a', tile }],
+      ]),
+      ...[null, -1, 0.5, NaN, Infinity, '1', true, [], {}].map(
         (level): [GameState, object] => [buying, { type: 'BUY_PROPERTY', playerId: 'a', level }],
       ),
       ...[undefined, null, NaN, Infinity, -50, 99.5, '1000'].map(
@@ -287,6 +297,13 @@ describe('who may act', () => {
       ]),
       [trading, { type: 'RESPOND_TRADE', playerId: 'a' }],
     ]
+    const offered = act(trading, {
+      type: 'PROPOSE_TRADE', playerId: 'a', toId: 'b',
+      give: { ...EMPTY, tiles: [LANDMARK] }, receive: { ...EMPTY, cash: 100 },
+    })
+    for (const accept of [undefined, null, 'false', 1, {}]) {
+      for (const playerId of ['a', 'b']) garbage.push([offered, { type: 'RESPOND_TRADE', playerId, tradeId: offered.trade!.id, accept }])
+    }
     for (const [s, action] of garbage) expectRefused(s, action as GameAction)
   })
 })
@@ -1083,6 +1100,14 @@ describe('debt and bankruptcy', () => {
     expect(current(s)).toBe('b')
   })
 
+  it('does not leave the next player a decision about somebody else’s tile', () => {
+    // Only an admin can put somebody into debt who is still thinking about a purchase.
+    const thinking = landOn(setPlayer(newGame(), 'a', { cash: 0 }), 6)
+    const debts = [{ debtorId: 'a', creditorId: null, amount: 150 }]
+    const s = act(edit(thinking, (d) => void Object.assign(d, { phase: 'DEBT_RESOLUTION', debts })), { type: 'DECLARE_BANKRUPTCY', playerId: 'a' })
+    expect([s.phase, s.choice, current(s)]).toEqual(['ROLL', null, 'b'])
+  })
+
   it('ends the game when one player is left', () => {
     const s = act(ruined(newGame(2)), { type: 'DECLARE_BANKRUPTCY', playerId: 'a' })
     expect([s.phase, s.winnerId, s.endReason]).toEqual(['GAME_OVER', 'b', 'BANKRUPTCY'])
@@ -1207,6 +1232,47 @@ describe('trade', () => {
     let s = act(generous, respond(generous, 'a', false))
     s = act(s, propose(s, { cash: 1 }, { tiles: [37] }))
     expectRefused(s, respond(generous, 'b', true))
+  })
+
+  it('can be answered with other terms, which are then for the other side to answer', () => {
+    const first = act(s0, propose(s0, { cash: 100 }, { tiles: [37] }))
+    const counter = (s: GameState, playerId: string, give: Partial<TradeSide>, receive: Partial<TradeSide>): GameAction => ({
+      type: 'COUNTER_TRADE', playerId, tradeId: s.trade!.id, give: { ...EMPTY, ...give }, receive: { ...EMPTY, ...receive },
+    })
+    // Seen from b, who wants more for the deed.
+    const second = act(first, counter(first, 'b', { tiles: [37] }, { cash: 700 }))
+    expect(second.trade).toEqual({
+      id: '1-2', fromId: 'a', toId: 'b', give: { ...EMPTY, cash: 700 }, receive: { ...EMPTY, tiles: [37] }, isCounter: true,
+    })
+    expectRefused(second, respond(first, 'b', true)) // the old terms are off the table
+    expectRefused(second, respond(second, 'b', true)) // nobody accepts their own terms
+    expectRefused(second, counter(second, 'b', { tiles: [37] }, { cash: 800 }))
+    expectRefused(second, counter(second, 'c', { cash: 1 }, { cash: 2 }))
+    expect(act(second, respond(second, 'b', false)).trade).toBeNull() // taken back
+    const deal = act(second, respond(second, 'a', true))
+    expect([deal.properties[37].ownerId, cash(deal, 'a'), cash(deal, 'b')]).toEqual(['a', 1300, 2700])
+
+    const third = act(second, counter(second, 'a', { cash: 500 }, { tiles: [37] }))
+    expect(third.trade).toMatchObject({ give: { cash: 500 }, receive: { tiles: [37] } })
+    expect(third.trade!.isCounter).toBeUndefined()
+    expect(cash(act(third, respond(third, 'b', true)), 'b')).toBe(2500)
+    // Checked like any other offer.
+    expectRefused(first, counter(first, 'b', { tiles: [LANDMARK] }, { cash: 700 }))
+    expectRefused(first, counter(first, 'b', { tiles: [37] }, { cash: 2001 }))
+    expectRefused(first, { ...counter(first, 'b', {}, {}), give: null } as unknown as GameAction)
+  })
+
+  it('comes to an end after so many offers in one turn', () => {
+    let s = s0
+    for (let i = 0; i < OFFERS_PER_TURN; i++) {
+      s = act(s, propose(s, { cash: 100 }, { tiles: [37] }))
+      if (i < OFFERS_PER_TURN - 1) s = act(s, respond(s, 'b', false))
+    }
+    expectRefused(s, { type: 'COUNTER_TRADE', playerId: 'b', tradeId: s.trade!.id, give: { ...EMPTY, tiles: [37] }, receive: { ...EMPTY, cash: 300 } })
+    s = act(s, respond(s, 'b', false))
+    expectRefused(s, propose(s, { cash: 100 }, { tiles: [37] }))
+    const next = skipTurn(s)
+    expect(act(next, propose(next, { cash: 100 }, { tiles: [5] }, 'a')).trade).not.toBeNull()
   })
 
   // In jail, with a full set, houses elsewhere and a pawned station: every kind of move is possible.
@@ -1488,6 +1554,8 @@ describe('random play', () => {
             }))
           case 'RESPOND_TRADE':
             return [{ ...template, playerId, tradeId: s.trade?.id ?? '', accept: rng() < 0.7 }]
+          case 'COUNTER_TRADE':
+            return s.trade ? [{ ...template, playerId, tradeId: s.trade.id, give: side(), receive: side() }] : []
           default:
             return 'tile' in template
               ? OWNABLE_TILES.map((tile) => ({ ...template, playerId, tile }))

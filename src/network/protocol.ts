@@ -1,8 +1,12 @@
+import type { Entry, Tally } from '../engine/chronicle'
 import type { DiceSet, GameAction, GameState, Token } from '../engine/types'
 
 export const MAX_PLAYERS = 4
 export const MAX_NAME_LENGTH = 16
 export const MAX_CHAT_LENGTH = 200
+/** Chat lines and emotes together: this many within this time. */
+const TALK_LIMIT = 5
+const TALK_MS = 8_000
 /** Far above any honest message. Keeps one guest from inflating what everybody else gets synced. */
 const MAX_MESSAGE_LENGTH = 1000
 const SECRET_LENGTH = 32
@@ -31,6 +35,8 @@ export interface JoinRequest extends Profile {
   /** The seat to take back after a reload or an outage; only granted along with its secret. */
   playerId: string | null
   secret: string
+  /** The latest host that this player has heard from; see `StateSync.term`. */
+  term: number
 }
 
 export type GuestMessage =
@@ -40,6 +46,8 @@ export type GuestMessage =
   | { type: 'PLAYER_ACTION'; id: number; move: Move }
   | { type: 'CHAT_MSG'; text: string }
   | { type: 'EMOTE'; emote: Emote }
+  /** Only a sign for the host, who may start without it. */
+  | { type: 'READY'; isReady: boolean }
   /** Leaving for good, unlike a connection that merely dropped. */
   | { type: 'BYE' }
 
@@ -56,12 +64,26 @@ export interface StateSync {
   isEdited: boolean
   /** Humans only. */
   presence: Record<string, Presence>
+  /** Who is ready to start. Of no meaning outside of the lobby. */
+  ready: string[]
+  /** Another one for every match, also in the same room. */
+  gameId: string
+  /** Goes up by one whenever another player takes over as the host. Of two hosts, the higher one is right. */
+  term: number
+  /** For whoever takes over: proves who owns which seat. See seal.ts. */
+  seals: Record<string, string>
+  /** How many times as fast as usual the last move is to be shown. */
+  rate: number
   // All of these are relative, because the clocks of two computers never agree. Null while not running.
   auctionMsLeft: number | null
   /** Until the host decides for whoever has to. More than the time to decide while the last move is still being shown. */
   turnRemainingSec: number | null
+  /** Until the offer on the table is taken back. The clock of the turn waits for that long. */
+  offerMsLeft: number | null
   /** Since the curtain opened: below zero until then. */
   matchElapsedSec: number | null
+  /** How long the match has taken, once it is over. */
+  matchLengthSec: number | null
   /** The host has stopped every clock, and they show the same for as long as that lasts. */
   isClockStopped: boolean
   /** The host's reply to the receiver's latest move. */
@@ -72,6 +94,8 @@ export type HostMessage =
   | StateSync
   | { type: 'CHAT_MSG'; playerId: string; text: string }
   | { type: 'EMOTE'; playerId: string; emote: Emote }
+  /** For a screen that has not seen the match from the start. In parts, as PeerJS has a limit for each message. */
+  | { type: 'CHRONICLE'; isFirst: boolean; entries: Entry[]; tallies: Record<string, Tally> }
   /** The receiver is out and must not reconnect on its own. */
   | { type: 'BYE'; reason: string }
 
@@ -90,6 +114,17 @@ export const randomId = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH / 2)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
+
+/**
+ * Whether a player may say something more right now, given when they last did. Adds this time if so.
+ * The host goes by it so that nobody can flood the table, and every screen so that it can say why.
+ */
+export function mayTalk(times: number[], now = Date.now()): boolean {
+  while (times.length > 0 && now - times[0] >= TALK_MS) times.shift()
+  if (times.length >= TALK_LIMIT) return false
+  times.push(now)
+  return true
+}
 
 /** The four letters of a room code, or null. Also understands a whole invite link pasted in. */
 export function parseRoomCode(text: string | null): string | null {
@@ -124,12 +159,13 @@ export function parseGuestMessage(raw: unknown): GuestMessage | null {
   if (!isRecord(raw) || JSON.stringify(raw).length > MAX_MESSAGE_LENGTH) return null
   switch (raw.type) {
     case 'JOIN_REQUEST': {
-      const { playerId, secret } = raw
+      const { playerId, secret, term } = raw
       if (typeof secret !== 'string' || secret.length !== SECRET_LENGTH) return null
       return {
         type: 'JOIN_REQUEST',
         playerId: typeof playerId === 'string' ? playerId : null,
         secret,
+        term: Number.isSafeInteger(term) ? (term as number) : 0,
         ...cleanProfile(raw),
       }
     }
@@ -149,6 +185,8 @@ export function parseGuestMessage(raw: unknown): GuestMessage | null {
       const emote = EMOTES.find((known) => known === raw.emote)
       return emote ? { type: 'EMOTE', emote } : null
     }
+    case 'READY':
+      return { type: 'READY', isReady: raw.isReady === true }
     case 'BYE':
       return { type: 'BYE' }
     default:

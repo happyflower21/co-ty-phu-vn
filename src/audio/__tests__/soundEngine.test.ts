@@ -378,4 +378,20 @@ describe('calling out the dice', () => {
     expect(local.said).toEqual([])
     expect(local.speechSynthesis.cancel).toHaveBeenCalled()
   })
+
+  it('says nothing to a page that has been put aside or left in the meantime', async () => {
+    const document = { visibilityState: 'visible' }
+    const { said, ...voices } = fakeVoices('vi-VN')
+    await open({ ...voices, document })
+    engine.callOut([2, 3], 1000)
+    document.visibilityState = 'hidden'
+    show()
+    // Cuts off what is being said right now.
+    expect(voices.speechSynthesis.cancel).toHaveBeenCalled()
+    vi.runAllTimers()
+    document.visibilityState = 'visible'
+    engine.callOut([2, 3], 1000)()
+    vi.runAllTimers()
+    expect(said).toEqual([])
+  })
 })

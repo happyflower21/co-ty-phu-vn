@@ -1,5 +1,5 @@
 import { decideBotAction } from '../engine/botAI'
-import { activePlayerId } from '../engine/reducer'
+import { activePlayerId, tradeAnswererId } from '../engine/reducer'
 import type { GameAction, GameState } from '../engine/types'
 
 export interface AutoMove {
@@ -13,9 +13,11 @@ export function timeoutMove(state: GameState): GameAction {
   const playerId = activePlayerId(state)
   if (state.phase === 'ROLL') return { type: 'ROLL_DICE', playerId }
   if (state.phase === 'END_TURN') return { type: 'END_TURN', playerId }
-  if (state.choice === 'BUY') return { type: 'DECLINE_BUY', playerId }
-  if (state.choice === 'UPGRADE') return { type: 'SKIP_UPGRADE', playerId }
-  if (state.choice === 'BUYOUT') return { type: 'DECLINE_BUYOUT', playerId }
+  if (state.phase === 'ACTION') {
+    if (state.choice === 'BUY') return { type: 'DECLINE_BUY', playerId }
+    if (state.choice === 'UPGRADE') return { type: 'SKIP_UPGRADE', playerId }
+    if (state.choice === 'BUYOUT') return { type: 'DECLINE_BUYOUT', playerId }
+  }
   // A debt has to be paid, and a drawn card needs a tile: the way a bot would do it.
   const { action } = nextAutoMove(state, new Set([playerId]))!
   return action
@@ -36,11 +38,12 @@ export function nextAutoMove(state: GameState, standIns: ReadonlySet<string>): A
     players: state.players.map((p) => (standIns.has(p.id) ? { ...p, bot: 'CAUTIOUS' } : p)),
   }
   const { trade } = table
-  // An offer is for its receiver to answer; its proposer, asked in turn, would withdraw it.
+  // An offer is for one side to answer; whoever has made it, asked in turn, would withdraw it.
+  const answererId = trade && tradeAnswererId(trade)
   const order = trade ? [trade.toId, trade.fromId] : table.players.map((p) => p.id)
-  for (const id of order) {
+  for (const id of order.toSorted((a, b) => Number(b === answererId) - Number(a === answererId))) {
     const action = decideBotAction(table, id)
-    if (action) return { action, isWithdrawal: id === trade?.fromId }
+    if (action) return { action, isWithdrawal: trade !== null && id !== answererId }
   }
   return null
 }

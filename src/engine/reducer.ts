@@ -30,6 +30,8 @@ export const WINNING_COLORS = 3
 export const MAX_JAIL_TURNS = 3
 export const FESTIVAL_ROUNDS = 3
 export const BLACKOUT_ROUNDS = 1
+/** Offers and counter-offers together. The clock of the turn waits for each of them, so there has to be an end to it. */
+export const OFFERS_PER_TURN = 5
 
 // ---------- Queries (also used by the bots and the UI) ----------
 
@@ -73,6 +75,13 @@ export const playersInGame = (s: GameState): Player[] => s.players.filter((p) =>
 /** Who has to act next outside of auctions: the first debtor, otherwise whoever's turn it is. */
 export const activePlayerId = (s: GameState): string =>
   s.debts[0]?.debtorId ?? s.players[s.currentPlayerIndex].id
+
+/** Who has to say yes or no to the offer on the table. */
+export const tradeAnswererId = ({ fromId, toId, isCounter }: TradeOffer): string => (isCounter ? fromId : toId)
+
+/** What a player on either side of an offer hands over and gets. */
+export const tradeSidesOf = ({ fromId, give, receive }: TradeOffer, playerId: string): Pick<TradeOffer, 'give' | 'receive'> =>
+  playerId === fromId ? { give, receive } : { give: receive, receive: give }
 
 /** Whether one player owns every street of this color. */
 export function isMonopoly(s: GameState, index: number): boolean {
@@ -162,6 +171,7 @@ const PERMISSIONS: Record<
   PLACE_BID: { who: 'ANYONE', phases: ['AUCTION'] },
   PASS_BID: { who: 'ANYONE', phases: ['AUCTION'] },
   RESPOND_TRADE: { who: 'ANYONE', phases: MANAGE },
+  COUNTER_TRADE: { who: 'ANYONE', phases: MANAGE },
   PROPOSE_TRADE: { who: 'ACTIVE', phases: MANAGE },
   ROLL_DICE: { who: 'ACTIVE', phases: ['ROLL'] },
   PAY_JAIL_FINE: { who: 'ACTIVE', phases: ['ROLL'] },
@@ -185,6 +195,7 @@ const PERMISSIONS: Record<
 }
 
 const NO_CASH = 'Bạn không đủ tiền mặt.'
+const TOO_MANY_OFFERS = `Lượt này đã ra giá đủ ${OFFERS_PER_TURN} lần, hẹn lượt sau nhé.`
 export const NOT_A_STREET = 'Chỉ xây được nhà trên ô đất có màu.'
 
 /**
@@ -195,6 +206,9 @@ export function getActionError(s: GameState, a: GameAction): string | null {
   const player = s.players.find((p) => p.id === a.playerId)
   if (!player) return 'Bạn không có trong ván này.'
   if (!Object.hasOwn(PERMISSIONS, a.type)) return 'Thao tác không hợp lệ.'
+  // Anything can be in there, and '6' or [6] would find the same tile as 6.
+  if ('tile' in a && !Number.isInteger(a.tile)) return 'Thao tác không hợp lệ.'
+  if (a.type === 'RESPOND_TRADE' && typeof a.accept !== 'boolean') return 'Thao tác không hợp lệ.'
   const { who, phases } = PERMISSIONS[a.type]
   if (!phases.includes(s.phase)) return 'Chưa làm được việc này lúc này.'
   if (who === 'HOST' && player.id !== s.hostId) return 'Chỉ chủ phòng mới làm được việc này.'
@@ -213,7 +227,7 @@ export function getActionError(s: GameState, a: GameAction): string | null {
 
     case 'BUY_PROPERTY': {
       if (s.choice !== 'BUY') return 'Không có ô đất nào đang chờ mua.'
-      const level: number = a.level ?? 0
+      const { level = 0 }: { level?: number } = a
       if (!Number.isInteger(level) || level < 0) return 'Thao tác không hợp lệ.'
       if (level > EARLY_BUILD.length) return 'Lúc mua đất chỉ xây sẵn được tối đa Cấp 2.'
       if (level > 0 && deedAt(player.position).kind !== 'STREET') return NOT_A_STREET
@@ -264,12 +278,20 @@ export function getActionError(s: GameState, a: GameAction): string | null {
 
     case 'PROPOSE_TRADE':
       if (s.trade) return 'Đang có một đề nghị chờ trả lời.'
+      if (s.tradesThisTurn >= OFFERS_PER_TURN) return TOO_MANY_OFFERS
       return tradeError(s, player, a)
+    case 'COUNTER_TRADE':
     case 'RESPOND_TRADE': {
       const { trade } = s
       if (!trade || trade.id !== a.tradeId) return 'Đề nghị này không còn nữa.'
-      if (player.id === trade.fromId) return a.accept ? 'Phải chờ đối phương trả lời.' : null
-      if (player.id !== trade.toId) return 'Đề nghị này không gửi cho bạn.'
+      if (![trade.fromId, trade.toId].includes(player.id)) return 'Đề nghị này không gửi cho bạn.'
+      const isAnswerer = player.id === tradeAnswererId(trade)
+      if (a.type === 'COUNTER_TRADE') {
+        if (!isAnswerer) return 'Phải chờ đối phương trả lời.'
+        if (s.tradesThisTurn >= OFFERS_PER_TURN) return TOO_MANY_OFFERS
+        return tradeError(s, player, { ...a, toId: player.id === trade.fromId ? trade.toId : trade.fromId })
+      }
+      if (!isAnswerer) return a.accept ? 'Phải chờ đối phương trả lời.' : null
       // Second lock behind applyAction withdrawing stale offers: both sides are checked in full again.
       return a.accept ? tradeError(s, playerById(s, trade.fromId), trade) : null
     }
@@ -352,7 +374,8 @@ function tradeError(
   return isEmpty ? 'Đề nghị chưa có gì để trao đổi.' : null
 }
 
-function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | null {
+/** Why this player cannot hand all of this over, or null. */
+export function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | null {
   if (
     !side ||
     ![side.cash, side.jailCards].every((n) => Number.isInteger(n) && n >= 0) ||
@@ -441,7 +464,7 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
   const player = playerById(s, action.playerId)
   s.news = []
   // Any other move by its proposer changes what an open offer is worth, so only answering keeps it.
-  if (action.type !== 'RESPOND_TRADE') s.trade = null
+  if (action.type !== 'RESPOND_TRADE' && action.type !== 'COUNTER_TRADE') s.trade = null
 
   switch (action.type) {
     case 'START_GAME':
@@ -544,6 +567,14 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       const { toId, give, receive } = action
       s.tradesThisTurn++
       s.trade = { id: `${s.turn}-${s.tradesThisTurn}`, fromId: player.id, toId, give, receive }
+      break
+    }
+    case 'COUNTER_TRADE': {
+      const { fromId, toId } = s.trade!
+      const { give, receive } = tradeSidesOf({ ...s.trade!, give: action.give, receive: action.receive }, player.id)
+      s.tradesThisTurn++
+      s.trade = { id: `${s.turn}-${s.tradesThisTurn}`, fromId, toId, give, receive }
+      if (player.id === toId) s.trade.isCounter = true
       break
     }
     case 'RESPOND_TRADE': {
@@ -883,5 +914,6 @@ export function nextTurn(s: GameState): void {
   s.canRoll = true
   s.doublesCount = 0
   s.pendingSteps = null
+  s.choice = null
   s.tradesThisTurn = 0
 }

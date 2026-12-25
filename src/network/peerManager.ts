@@ -51,6 +51,8 @@ export interface RoomEvents {
   onOpen(roomCode: string): void
   /** Nobody can find the room until the next onOpen. Guests who are in stay connected. */
   onOutage(cause: string): void
+  /** Comes before the onOutage if somebody else holds the code of a room that friends know. */
+  onTaken(): void
   onMessage(link: Link<HostMessage>, raw: unknown): void
   onDrop(link: Link<HostMessage>): void
   /** The room could not be opened. Nothing else will come from it. */
@@ -154,7 +156,9 @@ export function openRoom(savedCode: string | null, events: RoomEvents): HangUp {
         hangUp()
         return listener.onEnd(isUnsupported ? 'UNSUPPORTED' : 'NO_SERVER', lastCause)
       }
-      listener.onOutage(lastCause)
+      if (lastType === 'unavailable-id') listener.onTaken()
+      on?.onOutage(lastCause)
+      if (!on) return // called off by one of these two
       timer = setTimeout(attempt, retryMs)
       retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
     })

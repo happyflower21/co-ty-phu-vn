@@ -146,6 +146,8 @@ export interface TradeOffer {
   give: TradeSide
   /** What the proposer gets back. */
   receive: TradeSide
+  /** The receiver has asked for these other terms, so now the proposer is the one to answer. The sides stay the same. */
+  isCounter?: true
 }
 
 // ---------- Game ----------
@@ -267,6 +269,8 @@ export type GameAction = { playerId: string } & (
   | { type: 'PROPOSE_TRADE'; toId: string; give: TradeSide; receive: TradeSide }
   /** `tradeId` is the offer the player actually saw. The proposer may send accept: false to withdraw. */
   | { type: 'RESPOND_TRADE'; tradeId: string; accept: boolean }
+  /** Other terms instead of an answer. Both sides are seen from whoever sends this. */
+  | { type: 'COUNTER_TRADE'; tradeId: string; give: TradeSide; receive: TradeSide }
 )
 
 export type AdminPreset = 'MID_GAME' | 'RESET_BOARD'

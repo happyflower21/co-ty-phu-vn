@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { edit, newGame, own, setPlayer } from '../../engine/__tests__/helpers'
 import type { GameState } from '../../engine/types'
-import type { Presence } from '../../network/protocol'
+import type { Standing } from '../playerStatus'
 import { statusesOf } from '../playerStatus'
 
 /** "a" is about to roll. */
 const fresh = newGame(3)
-const chips = (state: GameState, id = 'a', presence: Presence | null = null) =>
+const chips = (state: GameState, id = 'a', presence: Standing | null = null) =>
   statusesOf(state, id, presence).map(({ icon, label }) => (label ? `${icon} ${label}` : icon))
-const textOf = (state: GameState, id = 'a', presence: Presence | null = null) => statusesOf(state, id, presence)[0].text
+const textOf = (state: GameState, id = 'a', presence: Standing | null = null) => statusesOf(state, id, presence)[0].text
 
 describe('the badges on the card of a player', () => {
   it('has none to begin with, nor for somebody who is out', () => {
@@ -55,6 +55,10 @@ describe('the badges on the card of a player', () => {
     ])
     expect(chips(rolled(2, true), 'b')).toEqual([])
     expect(chips(rolled(2, false))).toEqual([])
+    // On somebody's birthday, the others may have to raise money first. The next roll is still not theirs.
+    const debts = [{ debtorId: 'b', creditorId: 'a', amount: 50 }]
+    const waiting = edit(setPlayer(rolled(1, true), 'b', { cash: 0 }), (s) => void Object.assign(s, { phase: 'DEBT_RESOLUTION', debts }))
+    expect([chips(waiting), chips(waiting, 'b')]).toEqual([['DOUBLES ×1'], ['DEBT']])
   })
 
   it('raises the alarm while a debt is larger than the cash', () => {
@@ -68,8 +72,9 @@ describe('the badges on the card of a player', () => {
   })
 
   it('tells who has lost the connection, with the most urgent badge first', () => {
-    expect(textOf(fresh, 'b', 'OFFLINE')).toBe('Mất kết nối Online. Đang đợi vào lại.')
-    expect(textOf(fresh, 'b', 'STAND_IN')).toBe('Mất kết nối Online. Máy đang chơi hộ.')
+    expect(textOf(fresh, 'b', 'OFFLINE')).toBe('Đang kết nối lại. Chỗ vẫn được giữ, đợi lâu quá thì bot chơi thay.')
+    expect(textOf(fresh, 'b', 'STAND_IN')).toBe('Bot đang chơi thay. Người chơi vào lại là được chơi tiếp ngay.')
+    expect(textOf(fresh, 'b', 'MISSING')).toBe('Mất kết nối. Ván đang tạm dừng để đợi chủ phòng.')
     const all = setPlayer(own(own(fresh, 'b', [1], { festivalUntil: 99 }), 'b', [3], { blackoutUntil: 99 }), 'b', {
       inJail: true,
       jailCards: ['CHANCE-9'],

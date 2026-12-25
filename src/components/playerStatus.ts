@@ -1,8 +1,22 @@
 import { BOARD, OWNABLE_TILES } from '../engine/boardData'
-import { activePlayerId, JAIL_FINE, MAX_JAIL_TURNS } from '../engine/reducer'
+import { JAIL_FINE, MAX_JAIL_TURNS } from '../engine/reducer'
 import type { GameState, PropertyState } from '../engine/types'
 import type { Presence } from '../network/protocol'
 import { money } from '../scene/print'
+
+/** MISSING: the host, for a guest who has lost them. */
+export type Standing = Presence | 'MISSING'
+export const STANDING_NAMES: Record<Standing, string> = {
+  ONLINE: 'Online',
+  OFFLINE: 'Đang kết nối lại',
+  STAND_IN: 'Bot đang chơi thay',
+  MISSING: 'Mất kết nối',
+}
+const STANDING_HINTS: Record<Exclude<Standing, 'ONLINE'>, string> = {
+  OFFLINE: 'Chỗ vẫn được giữ, đợi lâu quá thì bot chơi thay.',
+  STAND_IN: 'Người chơi vào lại là được chơi tiếp ngay.',
+  MISSING: 'Ván đang tạm dừng để đợi chủ phòng.',
+}
 
 /** A badge on the card of a player: something they hold, or something that holds them up. */
 export interface Status {
@@ -16,7 +30,7 @@ export interface Status {
 }
 
 /** The most urgent one first. A player who has gone bankrupt has none. */
-export function statusesOf(state: GameState, id: string, presence: Presence | null): Status[] {
+export function statusesOf(state: GameState, id: string, standing: Standing | null): Status[] {
   const { turn, debts, doublesCount, canRoll, properties } = state
   const { cash, inJail, jailTurns, jailCards, bankrupt } = state.players.find((p) => p.id === id)!
   if (bankrupt) return []
@@ -27,9 +41,8 @@ export function statusesOf(state: GameState, id: string, presence: Presence | nu
     const text = `Đang thiếu tiền — Cần bán nhà/thế chấp để trả ${money(owed)}.`
     statuses.push({ icon: 'DEBT', text, tone: 'ALARM' })
   }
-  if (presence && presence !== 'ONLINE') {
-    const text = `Mất kết nối Online. ${presence === 'STAND_IN' ? 'Máy đang chơi hộ.' : 'Đang đợi vào lại.'}`
-    statuses.push({ icon: 'OFFLINE', text, tone: 'RED' })
+  if (standing && standing !== 'ONLINE') {
+    statuses.push({ icon: 'OFFLINE', text: `${STANDING_NAMES[standing]}. ${STANDING_HINTS[standing]}`, tone: 'RED' })
   }
   if (inJail) {
     const stay = `${jailTurns + 1}/${MAX_JAIL_TURNS}`
@@ -39,8 +52,8 @@ export function statusesOf(state: GameState, id: string, presence: Presence | nu
         : `Lần này không đổ được đôi thì phải nộp ${money(JAIL_FINE)}.`
     statuses.push({ icon: 'JAIL', label: `Tù ${stay}`, text: `Đang ở Trong Tù, lượt ${stay}. ${wayOut}`, tone: 'RED' })
   }
-  // The row of doubles ends with the first roll that is none.
-  if (doublesCount > 0 && canRoll && activePlayerId(state) === id) {
+  // The row of doubles ends with the first roll that is none. A debt can make somebody else the active player.
+  if (doublesCount > 0 && canRoll && state.players[state.currentPlayerIndex].id === id) {
     statuses.push({
       icon: 'DOUBLES',
       label: `×${doublesCount}`,

@@ -3,7 +3,7 @@
 > **Sa bàn Cờ Tỷ Phú 3D phong cách thủ công Việt Nam** — chạy mượt ngay trên trình duyệt PC & điện thoại, hỗ trợ chơi **Online P2P không cần server** (PeerJS), đấu với **Bot AI**, cài đặt như ứng dụng độc lập (**PWA**) và đi kèm **Bảng Quản Trị 5 tab**.
 
 ![Status](https://img.shields.io/badge/Build-Passing-2E7D32?style=flat-square)
-![Tests](https://img.shields.io/badge/Vitest-699%2F699%20Passed-1F8A70?style=flat-square)
+![Tests](https://img.shields.io/badge/Vitest-786%2F786%20Passed-1F8A70?style=flat-square)
 ![Stack](https://img.shields.io/badge/Three.js%20%2B%20React%20%2B%20TypeScript-5A3519?style=flat-square)
 ![Multiplayer](https://img.shields.io/badge/Multiplayer-PeerJS%20WebRTC-C9332B?style=flat-square)
 ![PWA](https://img.shields.io/badge/PWA-Installable-D4941A?style=flat-square)
@@ -41,6 +41,10 @@ Mỗi linh vật có bộ màu riêng đồng bộ cả **mặt ô đất**, **m
   * **Phá sản tới cùng — Sinh tồn (`∞`):** Tắt đồng hồ kết thúc và thắng sớm 3 nhóm màu; đánh tới khi chỉ còn 1 người sống sót duy nhất và tự động xếp hạng **🥇 Nhất – 🥈 Nhì – 🥉 Ba – Hạng 4** theo đúng thứ tự phá sản.
 * **Cơ chế chiến thuật:** Mua lại nhà đối thủ (**Buyout**), **Thế chấp**, **Lễ Hội x2 tiền thuê**, **Cúp Điện**, 32 thẻ **Cơ Hội / Khí Vận** lật 3D, cùng hệ thống **icon trạng thái trực tiếp** trên thẻ người chơi (Trong Tù, Giấy Thoát Tù, Lễ Hội, Cúp Điện, chuỗi Đổ Đôi).
 * **Online P2P & Bot AI:** Tạo phòng nhận mã 4 ký tự / link mời qua **PeerJS** (WebRTC), chơi tối đa 4 người kết hợp tự do với 3 tính cách Bot (**Hổ Báo**, **Cò Đất**, **Chắc Cốp**).
+* **Không mất ván:** F5 hay lỡ đóng tab đều vào lại đúng lượt, đúng số giây còn lại. Chủ phòng mất kết nối quá 30 giây thì một người khác tự động giữ phòng thay, tiền và đất giữ nguyên.
+* **Giao dịch đất:** Hợp đồng hai bên với tiền, đất và Giấy Thoát Tù; đồng ý, từ chối hoặc trả giá lại; cảnh báo khi đối thủ sắp trọn nhóm màu hay thắng ngay. Giao dịch được với cả người thật và bot.
+* **Trò chuyện, 6 biểu cảm, lịch sử trận, thống kê và danh hiệu cuối ván;** `Chơi lại` giữ nguyên cả nhóm.
+* **Tốc độ bot** `x1` / `x2` / `x3` hoặc bỏ qua hoạt ảnh lượt bot khi chơi với máy.
 
 ### 🎵 Âm thanh & Ứng dụng di động / PC (PWA)
 * **Âm thanh sẵn dùng 0 KB:** Nhạc nền Ngũ Cung Việt Nam và hiệu ứng xúc xắc/tiền/trống tổng hợp qua Web Audio API, đồng thời mở sẵn đường ống tự nạp file `.mp3` / `.glb` / `.webp` tùy chọn trong `public/` (có fallback an toàn, không lỗi 404).
@@ -54,7 +58,7 @@ Mỗi linh vật có bộ màu riêng đồng bộ cả **mặt ô đất**, **m
 * **Đồ họa 3D:** Three.js (`GLTFLoader`, `DRACOLoader`), Blender (asset vẽ tay gouache & nén `.glb`)
 * **Mạng Online:** PeerJS (WebRTC P2P — mô hình Host authoritative + `STATE_SYNC`)
 * **Âm thanh:** Web Audio API + HTMLAudio BGM/Fanfare có tự động hạ âm (ducking)
-* **Kiểm thử & Chất lượng:** Vitest (`699/699` unit tests), ESLint, TypeScript strict
+* **Kiểm thử & Chất lượng:** Vitest (`786/786` unit tests), Oxlint, TypeScript strict
 
 ---
 
@@ -81,7 +85,7 @@ npm run dev
 ### Các lệnh kiểm tra & đóng gói
 
 ```bash
-# Chạy toàn bộ 699 unit tests (engine, luật Sinh tồn, Bot AI, Admin actions...)
+# Chạy toàn bộ 786 unit tests (engine, luật Sinh tồn, Bot AI, Admin actions...)
 npx vitest run
 
 # Kiểm tra lint

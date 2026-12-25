@@ -702,6 +702,240 @@ describe('coming back', () => {
   })
 })
 
+describe('clocks through F5', () => {
+  const left = (time: number | null) => Math.round((time! - Date.now()) / 100) / 10
+
+  it('go on where they were, on every screen', () => {
+    const { host, b } = game()
+    rollOneAndTwo()
+    host.play({ type: 'ROLL_DICE' })
+    host.game.finishMove()
+    wait(8000)
+    const [turn, match] = [left(host.view.turnEndsAt), -left(host.view.matchStartedAt)]
+    expect(turn).toBe(12)
+    host.reload()
+    wait(4000) // the time that it takes to come back does not count, and gives nothing back either
+    expect(host.view.state).toMatchObject({ phase: 'ACTION', choice: 'BUY' })
+    for (const tab of [host, b]) {
+      expect(left(tab.view.turnEndsAt)).toBeCloseTo(turn - 4, 0)
+      expect(-left(tab.view.matchStartedAt)).toBeCloseTo(match + 4, 0)
+    }
+    b.reload()
+    wait(SOON)
+    expect(left(b.view.turnEndsAt)).toBe(left(host.view.turnEndsAt))
+  })
+
+  it('stand still on the screens of guests while the host is away', () => {
+    const { host, b } = game()
+    wait(5000)
+    host.close()
+    wait(1000)
+    const { clocksStoppedAt, turnEndsAt, hostLostAt } = b.view
+    expect(Date.now() - clocksStoppedAt!).toBeGreaterThan(900)
+    wait(5000)
+    expect(b.view).toMatchObject({ status: 'RECONNECTING', clocksStoppedAt, turnEndsAt, hostLostAt })
+    host.reload()
+    wait(4000)
+    expect(b.view).toMatchObject({ status: 'ONLINE', clocksStoppedAt: null, hostLostAt: null })
+  })
+})
+
+describe('when the host does not come back', () => {
+  const SEAT_OF = 'cotyphuvn-'
+
+  /** An (host), Bình and Chi, a few moves into the game. */
+  function three() {
+    const { host, code } = hostRoom()
+    const [b, c] = [guest(code), guest(code, 'Chi')]
+    host.play({ type: 'START_GAME' })
+    rollOneAndTwo()
+    host.play({ type: 'ROLL_DICE' })
+    host.game.finishMove()
+    host.play({ type: 'BUY_PROPERTY' })
+    wait(SOON)
+    return { host, b, c, code, a: host.view.myId! }
+  }
+
+  it('the next guest carries on with the same game, and the others follow', () => {
+    const { host, b, c, a } = three()
+    const { state, story, matchStartedAt } = b.view
+    const before = Date.now() - matchStartedAt!
+    host.close()
+    wait(29_000)
+    expect([b.view, c.view]).toMatchObject([{ status: 'RECONNECTING', isHost: false }, { status: 'RECONNECTING', isHost: false }])
+    wait(12_000)
+    expect(b.view).toMatchObject({ status: 'ONLINE', isHost: true, hostLostAt: null })
+    expect(c.view).toMatchObject({ status: 'ONLINE', isHost: false, myId: c.view.myId })
+    for (const tab of [b, c]) {
+      expect(tab.view.state).toMatchObject({ hostId: b.view.myId, players: state!.players, properties: state!.properties, turn: 1, phase: 'END_TURN' })
+      expect(tab.view.story).toEqual(story)
+      expect(tab.view.presence[a]).toBe('OFFLINE')
+      expect(Date.now() - tab.view.matchStartedAt!).toBeLessThan(before + 12_000)
+      expect(tab.view.notice).toMatch(/chủ phòng/i)
+    }
+    wait(20_000)
+    expect(c.view.presence[a]).toBe('STAND_IN') // a bot plays for whoever is gone
+  })
+
+  it('there is never a second host: the old one comes back as a guest, into the same seat', () => {
+    const { host, b, c, a, code } = three()
+    host.close()
+    wait(45_000)
+    expect(b.view.isHost).toBe(true)
+    const { state } = b.view
+    host.reload()
+    wait(4000)
+    expect(host.view).toMatchObject({ status: 'ONLINE', isHost: false, myId: a, notice: expect.stringMatching(/Bình đã thay bạn làm chủ phòng/) })
+    expect([b, c].map((tab) => tab.view.isHost)).toEqual([true, false])
+    expect(host.view.state).toEqual(b.view.state)
+    expect(host.view.state!.turn).toBeGreaterThanOrEqual(state!.turn)
+    expect(host.local.getItem(`cotyphuvn:room:${code}`)).toBeNull() // or it would open the room again some day
+    host.reload()
+    wait(4000)
+    expect(host.view).toMatchObject({ status: 'ONLINE', isHost: false })
+  })
+
+  it('an old host who was only out of reach steps down as soon as it hears of the new one', () => {
+    const { host, b, code } = game()
+    const peer = server.peers.get(SEAT_OF + code)!
+    // An loses the network: the server forgets the code, and Bình no longer hears a word.
+    server.isUp = false
+    peer.fail('network', 'Lost connection to server.')
+    for (const connection of peer.connections) connection.close()
+    server.isUp = true
+    peer.reconnect = () => peer.emit('disconnected') // still without a network
+    b.peer.connections.forEach((connection) => connection.close())
+    wait(45_000)
+    expect([host.view.isHost, b.view.isHost]).toEqual([true, true])
+    delete (peer as Partial<FakePeer>).reconnect
+    wait(40_000)
+    expect([host.view.status, host.view.isHost, b.view.isHost]).toEqual(['ONLINE', false, true])
+    expect(host.view.state).toEqual(b.view.state)
+  })
+
+  it('a guest who has lost touch alone does not start a game of their own', () => {
+    const { host, b, c, code } = three()
+    // The server has lost the host, but Chi still plays with An. Only Bình is cut off.
+    const peer = server.peers.get(SEAT_OF + code)!
+    peer.fail('network', 'Lost connection to server.')
+    peer.reconnect = () => peer.emit('disconnected')
+    b.peer.connections.forEach((connection) => connection.close())
+    wait(60_000)
+    expect(b.view).toMatchObject({ status: 'RECONNECTING', isHost: false })
+    expect(c.view).toMatchObject({ status: 'ONLINE', state: { hostId: host.view.myId } })
+    delete (peer as Partial<FakePeer>).reconnect
+    wait(60_000)
+    expect([host.view.status, b.view.status, b.view.isHost]).toEqual(['ONLINE', 'ONLINE', false])
+    expect(b.view.state).toEqual(host.view.state)
+  })
+
+  it('a host with an old copy of the game gives way to whoever has played on', () => {
+    const { host, b, c, code } = three()
+    const old = host.local.getItem(`cotyphuvn:room:${code}`)!
+    host.close()
+    wait(45_000)
+    expect([b.view.isHost, c.view.status]).toEqual([true, 'ONLINE'])
+    b.close()
+    wait(500)
+    host.local.setItem(`cotyphuvn:room:${code}`, old)
+    host.reload()
+    wait(6000)
+    expect(host.view).toMatchObject({ status: 'RECONNECTING', isHost: false, state: null })
+    b.reload()
+    wait(20_000)
+    expect([host, b, c].map((tab) => [tab.view.status, tab.view.isHost])).toEqual([['ONLINE', false], ['ONLINE', true], ['ONLINE', false]])
+    expect(host.view.state).toEqual(b.view.state)
+  })
+
+  it('can be decided by hand, or put off', () => {
+    const { host, b } = game()
+    host.close()
+    wait(3000)
+    b.game.takeOver()
+    b.game.takeOver()
+    expect(b.view.isTakingOver).toBe(true)
+    wait(SOON)
+    expect(b.view).toMatchObject({ status: 'ONLINE', isHost: true, isTakingOver: false })
+
+    const other = game()
+    other.host.close()
+    wait(25_000)
+    other.b.game.retry()
+    wait(25_000)
+    expect(other.b.view).toMatchObject({ status: 'RECONNECTING', isHost: false })
+    other.b.game.leaveRoom()
+    wait(2000)
+    expect(other.b.view.status).toBe('IDLE')
+  })
+
+  it('there is nothing to carry on with in the lobby', () => {
+    const { host, code } = hostRoom()
+    const b = guest(code)
+    host.close()
+    wait(60_000)
+    b.game.takeOver()
+    expect(b.view).toMatchObject({ status: 'RECONNECTING', isTakingOver: false, isHost: false })
+  })
+})
+
+describe('a tab that was closed by accident', () => {
+  it('leaves an offline game behind, to be continued with the clocks as they were', () => {
+    const tab = new Tab().open()
+    tab.game.playOffline(AN)
+    expect(new Tab(tab.local).view.saved).toBeNull() // nothing has begun yet
+    tab.play({ type: 'START_GAME' })
+    wait(8200)
+    tab.close()
+    const { state } = tab.view
+    wait(3_600_000)
+    const next = new Tab(tab.local).open()
+    expect(next.view).toMatchObject({ status: 'IDLE', saved: { roomCode: null } })
+    next.game.resumeSaved()
+    expect(next.view).toMatchObject({ status: 'OFFLINE', isHost: true, state })
+    expect(Math.round((next.view.turnEndsAt! - Date.now()) / 1000)).toBe(10)
+    next.game.leaveRoom()
+    expect(next.view).toMatchObject({ status: 'IDLE', saved: null })
+  })
+
+  it('leaves the way back into a room, for guests and hosts', () => {
+    const { host, b, code } = game()
+    const { myId } = b.view
+    b.close()
+    wait(500)
+    const again = new Tab(b.local).open()
+    expect(again.view.saved).toMatchObject({ roomCode: code })
+    again.track(() => again.game.resumeSaved())
+    wait(SOON)
+    expect(again.view).toMatchObject({ status: 'ONLINE', myId, state: host.view.state })
+
+    host.close()
+    const back = new Tab(host.local).open()
+    back.track(() => back.game.resumeSaved())
+    wait(4000)
+    expect([back.view.status, back.view.isHost, again.view.status]).toEqual(['ONLINE', true, 'ONLINE'])
+    back.game.leaveRoom()
+    wait(SOON)
+    expect([back.view.saved, again.view.saved]).toEqual([null, null])
+  })
+
+  it('does not offer what cannot be continued', () => {
+    const room = { version: 3, state: {} }
+    for (const junk of ['7', '{}', '{"session":{}}', JSON.stringify({ session: { roomCode: null }, savedAt: Date.now(), room })]) {
+      const local = storage()
+      local.setItem('cotyphuvn:resume', junk)
+      expect(new Tab(local).view.saved, junk).toBeNull()
+    }
+    const tab = new Tab().open()
+    tab.game.playOffline(AN)
+    tab.play({ type: 'START_GAME' })
+    tab.close()
+    const saved = JSON.parse(tab.session.getItem('cotyphuvn:offline')!)
+    tab.session.setItem('cotyphuvn:offline', JSON.stringify({ ...saved, version: 3 }))
+    tab.reload()
+    expect(tab.view).toMatchObject({ status: 'IDLE', notice: expect.stringMatching(/phiên bản cũ/) })
+  })
+})
+
 describe('the result', () => {
   /** Bình owns what it takes to win, and lands on the last street. */
   function decided(change: object = {}) {
@@ -738,6 +972,36 @@ describe('the result', () => {
     b.game.leaveRoom()
     expect(b.view.stats).toEqual({ played: 1, won: 1 })
     expect(new Tab(b.local).view.stats).toEqual({ played: 1, won: 1 })
+  })
+
+  it('counts every match in the same room', () => {
+    const { host, b } = decided()
+    host.game.rematch()
+    wait(SOON)
+    for (const tab of [host, b]) {
+      expect(tab.view).toMatchObject({ status: 'ONLINE', state: { phase: 'LOBBY' }, news: [], story: { entries: [] } })
+    }
+    host.game.setRules({ ...ALL_RULES, matchDurationSec: 900 })
+    host.play({ type: 'START_GAME' })
+    wait(SOON)
+    expect(b.view.news.map(({ event }) => event.kind)).toEqual(['START'])
+    host.game.admin.act({ type: 'ADMIN_FORCE_BANKRUPT', playerId: host.view.myId!, silent: true })
+    wait(SOON)
+    expect(b.view).toMatchObject({ state: { phase: 'GAME_OVER', isTampered: true }, stats: { played: 1, won: 1 } })
+    host.game.rematch()
+    wait(SOON)
+    host.play({ type: 'START_GAME' })
+    wait(20 * 60_000)
+    expect([b.view.state!.phase, b.view.stats.played, host.view.stats.played]).toEqual(['GAME_OVER', 2, 2])
+  })
+
+  it('is no dead end for guests when the host reloads the page and wants another match', () => {
+    const { host, b } = decided()
+    host.reload()
+    wait(5000)
+    host.game.rematch()
+    wait(SOON)
+    expect(b.view).toMatchObject({ status: 'ONLINE', state: { phase: 'LOBBY' } })
   })
 
   it('does not count, on any computer, once the host has had a hand in it', () => {

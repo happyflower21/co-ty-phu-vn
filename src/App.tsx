@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import Curtain from './components/Curtain'
 import type { TilePicker } from './components/GameScreen'
+import HostLostPanel from './components/HostLostPanel'
 import HomeScreen from './components/HomeScreen'
 import LobbyScreen from './components/LobbyScreen'
 import { useAdminAccess } from './hooks/useAdminAccess'
@@ -27,17 +28,19 @@ export default function App() {
   const access = useAdminAccess()
   const [picker, setPicker] = useState<TilePicker | null>(null)
   useEffect(() => void loadGameScreen().catch(() => {}), [])
+  // Whatever pops up lies above everything else, the dashboard included.
+  useEffect(() => {
+    if (access.isOpen) document.querySelector<HTMLElement>(':popover-open')?.hidePopover()
+  }, [access.isOpen])
   return (
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center safe-page">
       <div
         aria-live="polite"
         className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'below-bar' : 'top-[calc(0.75rem+env(safe-area-inset-top,0px))]'}`}
       >
-        {status === 'RECONNECTING' && state && (
+        {status === 'RECONNECTING' && state && isHost && (
           <p className="rounded-md bg-walnut px-5 py-3 font-bold text-paper shadow-card">
-            {isHost
-              ? 'Mạng đang chập chờn nên chưa ai vào phòng được. Đang nối lại…'
-              : 'Mất liên lạc với chủ phòng. Đang nối lại…'}
+            Mạng đang chập chờn nên chưa ai vào phòng được. Đang nối lại…
             {game.trouble && <span className="mt-1 block text-[15px] font-medium">Mã lỗi {game.trouble}</span>}
           </p>
         )}
@@ -73,6 +76,7 @@ export default function App() {
       ) : (
         <HomeScreen game={game} sound={sound} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
       )}
+      {game.hostLostAt !== null && state && <HostLostPanel game={game} state={state} lostAt={game.hostLostAt} />}
       {access.isOpen && (
         <SafetyNet>
           <Suspense>

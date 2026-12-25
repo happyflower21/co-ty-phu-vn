@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 import { deedAt, OWNABLE_TILES } from '../boardData'
 import { CARDS } from '../cardsData'
-import { applyAction, completeColors, createLobby, getActionError, WINNING_COLORS } from '../reducer'
+import { applyAction, completeColors, createLobby, getActionError, tradeAnswererId, WINNING_COLORS } from '../reducer'
 import type {
   BotPersonality,
   CardEffect,
@@ -178,7 +178,8 @@ export function brokenInvariants(s: GameState): string[] {
   }
   check(s.rules.freeParkingJackpot || s.jackpot === 0, 'jackpot grew with the rule off')
   if (s.trade) {
-    const { id: tradeId, fromId, toId: playerId } = s.trade
+    const { id: tradeId, fromId } = s.trade
+    const playerId = tradeAnswererId(s.trade)
     check(fromId === current(s), 'an offer outlived its turn')
     const error = getActionError(s, { type: 'RESPOND_TRADE', playerId, tradeId, accept: true })
     check(error === null, `an open offer went stale: ${error}`)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEvent } from '../../engine/types'
-import { clockText, DICE_MS, INTRO_MS, isSpotlight, matchSeconds, paceOf, SPOTLIGHT_MS } from '../pace'
+import { clockText, DEAL_MS, DICE_MS, INTRO_MS, isSpotlight, matchSeconds, paceOf, SPOTLIGHT_MS } from '../pace'
 
 type Kind = GameEvent['kind']
 const news = (...kinds: Kind[]) => kinds.map((kind) => ({ playerId: 'a', kind }) as GameEvent)
@@ -33,6 +33,7 @@ describe('pace', () => {
     [['CARD', 'JAIL'], [0, SPOTLIGHT_MS], SPOTLIGHT_MS], // the card has said it all
     [['TAX', 'MONOPOLY', 'MONOPOLY'], [0, SPOTLIGHT_MS, 2 * SPOTLIGHT_MS], 3 * SPOTLIGHT_MS],
     [['BUY', 'RENT', 'BUYOUT'], [0, 0, 0], 0],
+    [['TRADE', 'MONOPOLY'], [0, DEAL_MS], DEAL_MS + SPOTLIGHT_MS], // the contract is sealed first
   ])('shows %j one after the other', (kinds, startMs, endMs) => {
     expect(paceOf(news(...kinds))).toEqual({ startMs, endMs })
   })

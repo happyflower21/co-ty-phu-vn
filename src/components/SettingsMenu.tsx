@@ -9,12 +9,21 @@ const VIEWS: { name: View; label: string; Icon: LucideIcon }[] = [
   { name: 'flat', label: 'Nhìn thẳng 2D', Icon: Square },
 ]
 
+export type BotSpeed = '1' | '2' | '3'
+const SPEEDS: [BotSpeed, string][] = [
+  ['1', 'Bình thường'],
+  ['2', 'Nhanh'],
+  ['3', 'Siêu nhanh'],
+]
+
 interface Props {
   sound: SoundSettings
   /** How the table looks, once there is one. */
   table?: {
     view: View
     onView: (view: View) => void
+    /** How fast bots play, in a game against nobody else. */
+    speed?: { value: BotSpeed; isOff: boolean; onPick: (speed: BotSpeed) => void }
     switches: { label: string; hint?: string; isOn: boolean; onFlip: (isOn: boolean) => void }[]
   }
 }
@@ -47,6 +56,26 @@ export default function SettingsMenu({ sound, table }: Props) {
                 {label}
               </button>
             ))}
+          </div>
+        )}
+        {table?.speed && (
+          <div role="group" aria-label="Tốc độ bot" className="mb-1.5">
+            <p className="mb-1.5 font-bold">Tốc độ bot</p>
+            <div className="flex gap-2">
+              {SPEEDS.map(([speed, label]) => (
+                <button
+                  key={speed}
+                  type="button"
+                  disabled={table.speed!.isOff}
+                  aria-pressed={table.speed!.value === speed}
+                  className="btn btn-switch min-w-0 flex-1 flex-col gap-0 text-sm max-sm:px-1"
+                  onClick={() => table.speed!.onPick(speed)}
+                >
+                  <b className="text-base leading-none font-extrabold">x{speed}</b>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {sound.volumes.map(({ label, level, onChange }) => (

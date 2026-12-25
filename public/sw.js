@@ -39,9 +39,12 @@ async function askNetwork(request) {
   return response
 }
 
-const keepFirst = async (request) => (await caches.match(request)) ?? askNetwork(request)
+// The same file is asked for with and without an Origin, and some servers say that this makes a difference.
+const kept = (request) => caches.match(request, { ignoreVary: true })
 
-const askFirst = (request) => askNetwork(request).catch(async (error) => (await caches.match(request)) ?? Promise.reject(error))
+const keepFirst = async (request) => (await kept(request)) ?? askNetwork(request)
+
+const askFirst = (request) => askNetwork(request).catch(async (error) => (await kept(request)) ?? Promise.reject(error))
 
 /**
  * Always the newest version, past every other cache on the way. The one that has been kept is only for when there is no

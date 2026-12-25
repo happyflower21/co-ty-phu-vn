@@ -140,8 +140,8 @@ export class Pieces {
     return leg && leg.height > 0.2 ? leg.startsAt : Infinity
   }
 
-  sync(state: GameState): void {
-    const now = performance.now()
+  /** Every time here and below is on the clock of whoever calls, which may run faster than the real one. */
+  sync(state: GameState, now = performance.now()): void {
     const walk = walkOf(state)
     const roll = rollKey(state)
     const isNewRoll = roll !== null && roll !== this.roll
@@ -153,7 +153,7 @@ export class Pieces {
     // Everybody reads the card first, and then sees what it does.
     const hasCard = state.news.some(({ kind }) => kind === 'CARD')
     for (const { ghost, turn } of this.landings) if (turn !== state.turn) ghost.callOff(now)
-    this.moveFigures(state, now + (isThrown ? DICE_MS : hasCard ? SPOTLIGHT_MS : 0))
+    this.moveFigures(state, now, now + (isThrown ? DICE_MS : hasCard ? SPOTLIGHT_MS : 0))
     for (const index of OWNABLE_TILES) {
       this.print(index, state)
       this.dress(index, state, now)
@@ -167,13 +167,13 @@ export class Pieces {
   }
 
   /** Leaves only the tiles in the light that can be picked. To be told after every `sync`. */
-  pick(picks: Picks | null): void {
+  pick(picks: Picks | null, now = performance.now()): void {
     const placeOf = (tile: number) => {
       const { group } = this.tiles.get(tile)!
       const { building, seat } = group.userData
       return { group, building, card: this.faces.get(tile)!, primary: this.figures[seat].primary }
     }
-    this.highlight.show(picks, placeOf, performance.now())
+    this.highlight.show(picks, placeOf, now)
   }
 
   /** Draws a bright line around a tile. */
@@ -206,7 +206,7 @@ export class Pieces {
 
   // ---------- Figures ----------
 
-  private moveFigures(state: GameState, startsAt: number): void {
+  private moveFigures(state: GameState, now: number, startsAt: number): void {
     const { players, currentPlayerIndex, news } = state
     const walk = walkOf(state)
     const key = walkKey(state)
@@ -228,7 +228,7 @@ export class Pieces {
           const spot = standingSpot(players.with(seat, { ...player, position: tile }), seat)
           send(figure, spot, startsAt + AIM_MS, walk.hopMs, 0.52)
         }
-        this.foresee(state, figure, figure.legs.slice(-walk.tiles.length))
+        this.foresee(state, now, figure, figure.legs.slice(-walk.tiles.length))
         continue
       }
       const spot = standingSpot(players, seat)
@@ -238,15 +238,15 @@ export class Pieces {
       // Off to jail in one long arc, even for a visitor; otherwise just making room for somebody.
       if (news.some(({ kind, playerId }) => kind === 'JAIL' && playerId === player.id)) {
         send(figure, spot, startsAt + AIM_MS, 850, 2.4)
-        this.foresee(state, figure, figure.legs.slice(-1))
+        this.foresee(state, now, figure, figure.legs.slice(-1))
       } else if (distance > 1.8) send(figure, spot, startsAt, 850, 2.4)
       else send(figure, spot, startsAt, 240, 0.12)
     }
   }
 
   /** Shows from `AIM_MS` before the first of these legs on where the last one ends. */
-  private foresee(state: GameState, { body, primary }: Figure, legs: readonly Leg[]): void {
-    for (const { ghost } of this.landings) ghost.callOff(performance.now())
+  private foresee(state: GameState, now: number, { body, primary }: Figure, legs: readonly Leg[]): void {
+    for (const { ghost } of this.landings) ghost.callOff(now)
     const steps = legs.map((leg, i) => {
       const next = legs.at(i + 1)
       const yaw = next ? Math.atan2(next.from.x - next.to.x, next.from.z - next.to.z) : facing(leg)

@@ -1,6 +1,7 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three'
 import { BOARD } from '../engine/boardData'
 import type { Tile } from '../engine/types'
+import { atMost } from './assetLoader'
 import { BANDS, BOARD_YAW, CELL, CELL_SIZE, spotOf, TILE_DEPTH } from './layout'
 import { DECK_INK, GROUP_INK, money, TOKEN_INK, type Arena, type Face } from './print'
 import { HOANG_SA, MAINLAND, onMap, TRUONG_SA, type LonLat } from './vietnam'
@@ -22,7 +23,8 @@ export async function loadFonts(): Promise<void> {
   // The font comes in one file per script, picked by the letters asked for.
   const letters = BOARD.map((tile) => tile.name).join('') + 'CỜ TỶ PHÚ VIỆT NAM XUẤT PHÁT THẾ CHẤP'
   // The heaviest one is for the sum of the dice, which is gone again before a file could get here.
-  await Promise.all([...['500', '700', '800'].map((weight) => document.fonts.load(`${weight} 32px ${FONT}`, letters)), document.fonts.load(`900 32px ${FONT}`, '0')])
+  const fonts = ['500', '700', '800'].map((weight) => document.fonts.load(`${weight} 32px ${FONT}`, letters))
+  await atMost(Promise.all([...fonts, document.fonts.load(`900 32px ${FONT}`, '0')]))
 }
 
 // ---------- Canvas helpers ----------
@@ -443,7 +445,8 @@ function printSideTile(g: Painter, index: number, face?: Face): void {
     printText(g, face.rent, [50, price.middle + 1.5], [79, 38], { largest: 31, color: ink })
   }
   if (tile.kind === 'STREET') printBlock(g, [7, group.top + 0.5, 86, group.height - 1], 3.5, GROUP_INK[tile.group])
-  printText(g, tile.name, [50, name.middle], [86, name.height - 2], { largest: 22 })
+  // As large as it goes: on a phone, a tile is not even as wide as a fingertip.
+  printText(g, tile.name, [50, name.middle], [face ? 84 : 95, name.height - 1], { largest: 28 })
 
   const [amount, color] =
     'price' in tile ? [money(tile.price), INK] : tile.kind === 'TAX' ? [`-${money(tile.amount)}`, BRICK] : ['Rút thẻ', INK_SOFT]

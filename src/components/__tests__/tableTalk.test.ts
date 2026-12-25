@@ -4,7 +4,7 @@ import { BOARD, OWNABLE_TILES } from '../../engine/boardData'
 import { activePlayerId } from '../../engine/reducer'
 import type { EndReason, GameAction, GameState } from '../../engine/types'
 import { DICE_SETS } from '../../network/protocol'
-import { cheerOf, decisionFor, doingOf, needsPanel, offersFor, picksFor, rentRows, situation, tileFacts, tileOffers } from '../tableTalk'
+import { cheerOf, colorGoal, decisionFor, doingOf, needsPanel, offersFor, picksFor, rentRows, situation, steepestToll, tileFacts, tileOffers } from '../tableTalk'
 
 function allOffers(s: GameState, id: string) {
   const decision = decisionFor(s, id)
@@ -25,7 +25,7 @@ describe('a whole game with nothing but the panels', () => {
       seen.add(s.phase)
       const said = s.players.flatMap(({ id }) => [
         situation(s, id),
-        doingOf(s) ?? '-',
+        doingOf(s, id) ?? '-',
         ...labels(allOffers(s, id)),
         ...(step % 50 ? [] : BOARD.map((_, tile) => tileFacts(s, id, tile))),
       ])
@@ -41,6 +41,42 @@ describe('a whole game with nothing but the panels', () => {
       s = act(s, moves[Math.floor(rng() * moves.length)], rng)
     }
     expect([...seen]).toEqual(expect.arrayContaining(['ROLL', 'MOVING', 'ACTION', 'AUCTION', 'END_TURN']))
+  })
+})
+
+describe('whether a purchase is worth it', () => {
+  const THU_DUC = 26
+
+  it('has the prices of Thủ Đức as they are printed, and how many rents pay them back', () => {
+    const options = decisionFor(landOn(newGame(), THU_DUC), 'a')!.options
+    expect(options.map(({ price, surcharge, rent, payback }) => [price, surcharge, rent, payback])).toEqual([
+      [270, 0, '75k', 4],
+      [470, 30, '250k', 2],
+      [810, 120, '540k', 2],
+    ])
+  })
+
+  it('counts double rent with the whole color, only what a new house adds, and no festival', () => {
+    const paybacks = (s: GameState) => decisionFor(s, 'a')!.options.map(({ payback }) => payback)
+    const whole = own(newGame(), 'a', [27, 29])
+    expect(paybacks(landOn(whole, THU_DUC))).toEqual([2, 1, 1])
+    expect(paybacks(landOn(own(newGame(), 'a', [THU_DUC]), THU_DUC))).toEqual([Math.ceil(170 / (250 - 75))])
+    const festive = landOn(own(newGame(), 'b', [THU_DUC], { festivalUntil: 99 }), THU_DUC)
+    expect(paybacks(festive)).toEqual(paybacks(landOn(own(newGame(), 'b', [THU_DUC]), THU_DUC)))
+  })
+
+  it('names what is still missing of the color, and who has it', () => {
+    const s = own(own(newGame(), 'a', [27]), 'b', [29])
+    expect(colorGoal(s, 'a', THU_DUC)).toEqual({ color: expect.any(String), missing: ['Cầu Giấy (của B)'] })
+    expect(colorGoal(own(s, 'a', [29]), 'a', THU_DUC)!.missing).toEqual([])
+    expect(colorGoal(s, 'a', 5), 'a station').toBeNull()
+  })
+
+  it('only fears what the next roll can reach, and never land of my own', () => {
+    const s = own(setPlayer(newGame(), 'a', { position: 30 }), 'b', [39], { level: 2 })
+    expect(steepestToll(s, 'a')).toMatchObject({ place: 'Landmark 81' })
+    expect(steepestToll(setPlayer(s, 'a', { position: 5 }), 'a').amount).toBe(0)
+    expect(steepestToll(own(s, 'a', [39]), 'a').place).not.toBe('Landmark 81')
   })
 })
 
@@ -139,6 +175,15 @@ describe('what the panel offers', () => {
     const blackout = draw(s, 'CHANCE', ({ kind }) => kind === 'BLACKOUT')
     expect(labels(tileOffers(blackout, 'a', 11))).toContain('Cúp điện ô này')
     expect(labels(tileOffers(blackout, 'a', 9))).not.toContain('Cúp điện ô này')
+  })
+})
+
+describe('what everybody else is waiting for', () => {
+  it('says who gets how much out of a debt', () => {
+    const short = landOn(setPlayer(own(newGame(), 'b', [39]), 'a', { cash: 10 }), 39)
+    expect([doingOf(short, 'b'), doingOf(short, 'c')]).toEqual(['đang xoay 150k trả bạn', 'đang xoay 150k trả B'])
+    const taxed = landOn(own(setPlayer(newGame(), 'a', { cash: 10 }), 'a', [39]), 38)
+    expect(doingOf(taxed, 'b')).toBe('đang xoay 150k trả ngân hàng')
   })
 })
 

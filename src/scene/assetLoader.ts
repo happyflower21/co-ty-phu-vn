@@ -7,8 +7,9 @@ import type { Vec } from './kit'
 
 export type ModelName = (typeof MODEL_NAMES)[number]
 
-/** After that, the game starts without the models that are still on their way. */
+/** After that, the game starts without the models and the fonts that are still on their way. */
 const PATIENCE_MS = 8000
+export const atMost = (files: Promise<unknown>): Promise<unknown> => Promise.race([files, new Promise((done) => setTimeout(done, PATIENCE_MS))])
 
 const files = new Map<string, Promise<Group | null>>()
 /** Those that have arrived: whoever builds the board cannot wait. */
@@ -46,7 +47,7 @@ export function loadModel(name: string): Promise<Group | null> {
 
 /** To be awaited before anything is built. Never fails. */
 export async function loadModels(): Promise<void> {
-  await Promise.race([Promise.all(MODEL_NAMES.map(loadModel)), new Promise((done) => setTimeout(done, PATIENCE_MS))])
+  await atMost(Promise.all(MODEL_NAMES.map(loadModel)))
 }
 
 /** A copy of a model as large as fits into `size`, or null when there is no such file. See `fitted`. */

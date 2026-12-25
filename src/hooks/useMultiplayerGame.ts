@@ -6,6 +6,9 @@ import { parseRoomCode } from '../network/protocol'
 // connection, or close the first one while it is still being set up.
 const game = new MultiplayerGame(sessionStorage, localStorage)
 
+/** What a crash may cost at most, on every clock. */
+const CHECKPOINT_MS = 1_000
+
 /**
  * Has to be called by main.tsx, before the first render: a reloading player never sees the home
  * screen flash by. And as main.tsx cannot be swapped out on its own, Vite then answers every edit of
@@ -20,6 +23,7 @@ export function startGame(): void {
   pause()
   // Without this, the others would see a closed tab as online for several more seconds.
   addEventListener('pagehide', () => game.suspend())
+  setInterval(() => game.checkpoint(), CHECKPOINT_MS)
   addEventListener('pageshow', (event) => {
     if (event.persisted) location.reload()
   })
@@ -47,6 +51,12 @@ export function useMultiplayerGame() {
     playOffline: game.playOffline,
     joinRoom: game.joinRoom,
     leaveRoom: game.leaveRoom,
+    resumeSaved: game.resumeSaved,
+    retry: game.retry,
+    takeOver: game.takeOver,
+    rematch: game.rematch,
+    setReady: game.setReady,
+    setBotRate: game.setBotRate,
     updateProfile: game.updateProfile,
     setRules: game.setRules,
     addBot: game.addBot,

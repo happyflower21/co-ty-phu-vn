@@ -1,8 +1,9 @@
-import { Dices } from 'lucide-react'
+import { ArrowRightLeft, Dices } from 'lucide-react'
 import { OWNABLE_TILES } from '../engine/boardData'
 import { activePlayerId } from '../engine/reducer'
 import type { GameState } from '../engine/types'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import { OFFER_MS } from '../network/hostRoom'
 import { TURN_SEC } from '../network/pace'
 import Countdown from './Countdown'
 import OfferButtons from './OfferButtons'
@@ -16,19 +17,24 @@ interface Props {
   folded: { label: string; onOpen: () => void } | null
   /** For picking what to sell or to pawn on the board, unless there is nothing of the kind. */
   raising: { isOn: boolean; onFlip: () => void } | null
+  /** Starts an offer to somebody, unless that is not possible now. */
+  onTrade: (() => void) | null
   /** Next to an open deed, a phone has no room for more than the button. */
   isCrowded: boolean
 }
 
 /** In the middle of the board: the next thing to do, or whom everybody is waiting for. */
-export default function TurnPrompt({ game, state, folded, raising, isCrowded }: Props) {
+export default function TurnPrompt({ game, state, folded, raising, onTrade, isCrowded }: Props) {
   const { phase, players, doublesCount, properties } = state
   const myId = game.myId!
   const actor = players.find((p) => p.id === activePlayerId(state))!
-  const clock = { endsAt: game.turnEndsAt, max: TURN_SEC[phase] }
+  const clock = state.trade
+    ? { endsAt: game.offerEndsAt, stoppedAt: game.clocksStoppedAt, max: OFFER_MS / 1000 }
+    : { endsAt: game.turnEndsAt, stoppedAt: game.clocksStoppedAt, max: TURN_SEC[phase] }
 
-  if (actor.id !== myId) {
-    const doing = doingOf(state)
+  // The result can be looked at again whoever was on turn when the game ended.
+  if (actor.id !== myId && !folded) {
+    const doing = doingOf(state, myId)
     if (!doing) return null
     return (
       <p className="sheet flex max-w-80 items-center gap-2 rounded-full py-1.5 pr-5 pl-3 text-left leading-tight outline-offset-[-5px] motion-safe:animate-lay-down">
@@ -73,6 +79,16 @@ export default function TurnPrompt({ game, state, folded, raising, isCrowded }: 
       {!isRaising && (
         <div className="flex flex-wrap justify-center gap-x-2 gap-y-2.5 lg:gap-x-3">
           <OfferButtons game={game} offers={offers.filter((offer) => offer !== main)} />
+          {onTrade && (
+            <button
+              type="button"
+              className={`btn pointer-events-auto landscape:max-lg:px-2.5 low:px-2.5 ${isCrowded ? 'max-lg:hidden' : ''}`}
+              onClick={onTrade}
+            >
+              <ArrowRightLeft aria-hidden size={18} />
+              Giao dịch
+            </button>
+          )}
           {raising && (
             <button
               type="button"

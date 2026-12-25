@@ -306,6 +306,11 @@ describe('trading', () => {
     expect(decide(endOfTurn(s))).toMatchObject({ give: { cash: 0, tiles: [11] }, receive: { tiles: [19] } })
   })
 
+  it('can end a turn in which nobody has rolled yet', () => {
+    const s = edit(botGame('TRADER'), (d) => void Object.assign(d, { phase: 'END_TURN', canRoll: false }))
+    expect([s.dice, decide(s)]).toEqual([null, { type: 'END_TURN', playerId: 'a' }])
+  })
+
   it('withdraws an offer nobody answered, so the turn can end', () => {
     const s = endOfTurn(oneShort)
     const waiting = act(s, decide(s)!)

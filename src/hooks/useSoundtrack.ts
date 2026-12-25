@@ -2,13 +2,16 @@ import { useEffect, useEffectEvent, useRef } from 'react'
 import { callOut, playHops, playSound, type Sound } from '../audio/soundEngine'
 import type { DiceSet, GameEvent, GameState } from '../engine/types'
 import type { NewsItem } from '../network/multiplayerGame'
-import { DICE_MS } from '../network/pace'
+import { DICE_MS, SKIPPING_RATE } from '../network/pace'
 import { walkKey, walkOf } from '../scene/layout'
 
 /** From the moment that a house appears above its tile until it has come down on it. */
 const FALL_MS = 430
 
-/** What an event sounds like to one of the players, and how long after it is shown. `set`: the dice of whoever it is about. */
+/**
+ * What an event sounds like to one of the players, and how long after it is shown, at the usual speed.
+ * `set`: the dice of whoever it is about.
+ */
 export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [sound: Sound, delayMs: number][] {
   switch (event.kind) {
     case 'ROLL': {
@@ -51,13 +54,17 @@ export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [
 }
 
 /** Plays along with what the board shows. */
-export function useSoundtrack(news: NewsItem[], state: GameState, myId: string | null): void {
+export function useSoundtrack(news: NewsItem[], state: GameState, myId: string | null, rate: number): void {
   const lastHeard = useRef(0)
-  const play = useEffectEvent(({ event, showAt }: NewsItem) => {
+  const callOff = useRef(() => {})
+  useEffect(() => () => callOff.current(), [])
+  const play = useEffectEvent(({ event, showAt, rate }: NewsItem) => {
+    // Nobody wants to listen to what they have chosen not to see.
+    if (rate >= SKIPPING_RATE) return
     const wait = showAt - Date.now()
     const { dice } = state.players.find(({ id }) => id === event.playerId)!
-    for (const [sound, delayMs] of soundsOf(event, myId, dice)) playSound(sound, wait + delayMs)
-    if (event.kind === 'ROLL') callOut(event.dice, wait)
+    for (const [sound, delayMs] of soundsOf(event, myId, dice)) playSound(sound, wait + delayMs / rate, rate)
+    if (event.kind === 'ROLL') callOff.current = callOut(event.dice, wait)
   })
   useEffect(() => {
     for (const item of news) {
@@ -70,7 +77,7 @@ export function useSoundtrack(news: NewsItem[], state: GameState, myId: string |
   const walk = walkKey(state)
   const playWalk = useEffectEvent(() => {
     const { tiles, hopMs, startMs } = walkOf(state)!
-    playHops(tiles.length, hopMs, startMs)
+    if (rate < SKIPPING_RATE) playHops(tiles.length, hopMs / rate, startMs / rate)
   })
   useEffect(() => {
     if (walk !== null) playWalk()

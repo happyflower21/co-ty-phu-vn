@@ -4,6 +4,8 @@ import type { Spotlight } from './newsTalk'
 import SpotlightArt from './SpotlightArt'
 
 const PAPER = '#fbf7ee'
+/** The same as in index.css, for when it has to go faster. */
+const TURN_MS = 760
 
 /** As on the bronze drums of Đông Sơn: a star, and a band of teeth around it. */
 const ring = (count: number, inner: number, outer: number, width: number) =>
@@ -20,6 +22,8 @@ const TEETH = ring(44, 122, 134, 0.4)
 interface Props {
   spotlight: Spotlight
   token: Token
+  /** How many times as fast as usual it is turned over. */
+  rate: number
   onClose: () => void
 }
 
@@ -27,7 +31,7 @@ interface Props {
  * What has just happened to somebody, held up for everybody at the table and turned over once.
  * Only for the eyes: the bar at the top puts the same into words. Closes by a tap or Escape.
  */
-export default function EventSpotlightCard({ spotlight, token, onClose }: Props) {
+export default function EventSpotlightCard({ spotlight, token, rate, onClose }: Props) {
   const { title, ink, art, story, result, who } = spotlight
   const closeOnEscape = useEffectEvent((event: KeyboardEvent) => event.key === 'Escape' && onClose())
   useEffect(() => {
@@ -42,7 +46,7 @@ export default function EventSpotlightCard({ spotlight, token, onClose }: Props)
       className="pointer-events-auto w-[min(21rem,calc(100vw-1.5rem))] cursor-pointer perspective-distant landscape:tight:w-[27rem]"
       onClick={onClose}
     >
-      <div className="relative rotate-y-180 transform-3d motion-safe:animate-turn-over">
+      <div className="relative rotate-y-180 transform-3d motion-safe:animate-turn-over" style={{ animationDuration: `${TURN_MS / rate}ms` }}>
         <div className={`${face} absolute inset-0 grid place-items-center`} style={{ background: ink }}>
           <div className="absolute inset-2.5 rounded-[10px] border-[2.5px] border-paper" />
           <svg viewBox="0 0 320 320" className="absolute inset-0 size-full">

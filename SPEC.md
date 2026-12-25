@@ -93,8 +93,8 @@
     - Bán từng cấp, nhận 50% giá xây gốc của cấp đó (làm tròn 10k, không hoàn phụ phí xây sớm).
   - **Mua lại (Buyout):** dừng ở 1 trong 22 ô đất của đối thủ (chưa thế chấp), trả đủ tiền thuê ngay rồi mà tiền mặt còn đủ, thì được mua lại hoặc bỏ qua. Giá = `round10((giá đất + tổng giá xây gốc hiện có) × 1.5)`, trả cho chủ cũ. Đất sang tên kèm nguyên nhà, Lễ Hội và Cúp Điện. Ô đã lên Cấp 3 thì không ai mua lại được. Ga và công ty không mua lại.
   - **Monopoly (Độc quyền khu):** sở hữu đủ mọi ô của một nhóm màu, kể cả ô đang thế chấp -> tiền thuê cả nhóm x2 ở mọi cấp, mở khóa Cấp 3, và được xây ở mọi ô chưa thế chấp trong nhóm lúc `ROLL` / `END_TURN` từ Sổ Đỏ.
-  - Thế chấp nhận 50% giá đất, chuộc lại trả 55%, làm tròn 10k (đất thế chấp không thu tiền thuê). Phải bán hết nhà trên ô đó trước khi thế chấp.
-  - Giao dịch (Trade): trao đổi tiền + đất + Giấy Thoát Tù giữa 2 người chơi, bên nhận xác nhận real-time. Người giao đất phải bán hết nhà của mình trong nhóm màu đó trước.
+  - Thế chấp nhận 50% giá đất, làm tròn 10k; chuộc lại trả 55%, làm tròn lên 10k (đất thế chấp không thu tiền thuê). Phải bán hết nhà trên ô đó trước khi thế chấp.
+  - Giao dịch (Trade): trao đổi tiền + đất + Giấy Thoát Tù giữa 2 người chơi, bên nhận xác nhận real-time. Người giao đất phải bán hết nhà của mình trong nhóm màu đó trước. Bên nhận có thể `Trả giá lại` (`COUNTER_TRADE`), khi đó người đề nghị là người trả lời. Mỗi lượt ra tối đa 5 đề nghị, tính cả các lần trả giá lại. Quyền sở hữu và số dư được kiểm tra lại đúng lúc hai bên đồng ý.
   - Đất đang thế chấp không được giao dịch, phải chuộc lại trước.
   - Phá sản: nếu nợ người chơi -> chuyển toàn bộ đất & tiền cho chủ nợ; nếu nợ ngân hàng -> giải phóng đất về trạng thái chưa sở hữu.
 - **Điểm nhấn Việt Nam (từ thẻ Cơ Hội / Khí Vận):**
@@ -109,35 +109,46 @@
 
 ## 5. Multiplayer Online & UX
 - Mã phòng 4 chữ cái in hoa (`cotyphuvn-XXXX`), hỗ trợ vào nhanh qua URL `?room=XXXX`.
-- Giao thức bản tin: `JOIN_REQUEST`, `STATE_SYNC`, `PLAYER_ACTION`, `CHAT_MSG`, `EMOTE`, `PING`, `PONG`.
-- Reconnect: lưu `playerId` + `roomCode` trong `sessionStorage`; Host lưu snapshot `GameState` trong `localStorage` để F5 vào lại đúng ghế, hiện chấm trạng thái Online/Offline.
+- Giao thức bản tin: `JOIN_REQUEST`, `STATE_SYNC`, `CHRONICLE`, `PLAYER_ACTION`, `READY`, `CHAT_MSG`, `EMOTE`, `PING`, `PONG`.
+- Reconnect: lưu `playerId` + `roomCode` trong `sessionStorage`; Host lưu snapshot `GameState` trong `localStorage` để F5 vào lại đúng ghế. Trạng thái của từng người: `Online`, `Đang kết nối lại`, `Bot đang chơi thay`, `Mất kết nối`; thẻ của mình có thêm vạch sóng ping.
+- **F5 và bản lưu:** snapshot giữ thời gian còn lại của trận, lượt, đấu giá và đề nghị giao dịch. Vào lại là đếm tiếp từ đó, tải lại trang không được thêm giây nào. Chơi với máy thì lúc trang đóng không tính giờ. Lỡ đóng tab thì trang chủ có nút `Tiếp tục ván` (phòng online: trong 24 giờ). Bản lưu cũ không đọc được thì báo rõ.
+- **Mất chủ phòng (Host Migration):** khách thấy bảng `Mất kết nối với chủ phòng` đếm ngược 30s, mọi đồng hồ dừng. Chủ phòng quay lại kịp thì đồng bộ lại hết. Không kịp thì khách ngồi đầu tiên theo thứ tự ghế thay thế, mở lại đúng mã phòng với nguyên tiền, đất, lượt đi, lịch sử và đồng hồ; bảng cũng có nút `Khôi phục ván`, `Thử lại`, `Về sảnh`.
+  - Chống hai chủ phòng: máy chủ PeerJS chỉ cho một máy giữ một mã phòng; người thay phải gom được quá nửa số khách còn lại (tính cả mình); mỗi lần đổi chủ tăng `term`, chủ cũ quay lại thấy mã đã có người giữ thì vào với tư cách khách.
+  - Mỗi người giữ khóa bí mật (`secret`) của riêng mình; các máy khác chỉ có dấu niêm (`seal`, mã băm một chiều) để nhận ra họ.
+  - Giới hạn: phòng chỉ có 1 khách thì không có đa số để hỏi, nên khi đứt mạng giữa hai người thì cả hai có thể chơi tiếp riêng cho tới khi chủ cũ liên lạc lại được với máy chủ. Muốn loại hẳn cần một backend giữ quyền chủ phòng.
 - Bot AI (3 tính cách: Hổ báo, Cò đất, Chắc cốp) do Host điều khiển tự động để lấp chỗ trống hoặc tiếp quản người bị rớt mạng. Bot biết mua lại đất để chốt nhóm màu của mình, hoặc để phá người sắp đủ 3 nhóm màu.
 - **Đồng hồ do Host giữ**, gửi kèm mọi `STATE_SYNC`:
   - `matchElapsedSec`: trận đã chơi được bao lâu; mỗi máy tự tính ra giờ còn lại, hoặc đếm lên ở chế độ Sinh tồn. Hết giờ lúc quân đang đi thì đợi quân đi xong mới tính.
   - `turnRemainingSec`: `ROLL` 15s; `ACTION`, `END_TURN` và `DEBT_RESOLUTION` 20s, tính từ lúc màn hình chiếu xong diễn biến trước đó. Hết giờ thì Host tự tung xúc xắc / bỏ qua mua / kết thúc lượt; nợ và thẻ chờ chọn ô thì xử lý như Bot.
+  - `offerRemainingSec`: đề nghị giao dịch có 18s để trả lời, trong lúc đó đồng hồ lượt dừng. Soạn đề nghị thì vẫn tính vào giờ của lượt.
   - Chơi với máy thì các đồng hồ dừng khi tab bị ẩn.
+- **Tốc độ bot (chỉ khi chơi với máy):** `x1` / `x2` / `x3` và `Bỏ qua hoạt ảnh lượt bot`, chỉ rút ngắn thời gian nghĩ và phần chiếu của bot. Giờ quyết định của người, đồng hồ trận, xúc xắc và cách bot tính toán giữ nguyên.
+- **Trò chuyện và biểu cảm** (phòng online): tin nhắn ngắn, 8 câu nhắn nhanh, 6 biểu cảm hiện 3s trên thẻ người gửi. Gửi quá nhanh thì Host bỏ qua và người gửi được nhắc.
+- **Lịch sử** (`chronicle`): mỗi máy tự ghi 100 việc gần nhất và số liệu thống kê, lưu cùng snapshot; người vào sau nhận qua `CHRONICLE`.
 - **Diễn biến** (`GameState.news`): mỗi bước đi kèm danh sách việc vừa xảy ra. Host và mọi màn hình chiếu theo cùng một nhịp (`src/network/pace.ts`): xúc xắc lăn xong mới hô điểm, thẻ sự kiện hiện 2,5s rồi mới tới việc kế tiếp.
 - **Bảng Quản Trị** (`AdminDashboard`, tải riêng khi mở): mở bằng `Ctrl+Shift+A`, `F9`, `?admin=1` hoặc chạm nhanh 5 lần vào tên game ở trang chủ hay thanh diễn biến trong trận. Bản chạy thật hỏi mã PIN một lần mỗi phiên (`VITE_ADMIN_PIN`, mặc định `8888`). Mã này nằm trong bundle nên chỉ ngăn người tò mò; thứ bảo vệ ván đấu là chỉ Host (hoặc người chơi với máy) sửa được state, mọi `ADMIN_*` từ khách đều bị từ chối. Việc Admin làm hiện trên thanh diễn biến của cả phòng, trừ khi bật `Im lặng`. Ván đã bị chỉnh thì không tính vào thống kê thắng thua của ai (`isTampered`).
-- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera.
+- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera, tốc độ bot, tắt thông báo chat.
 
 ## 6. Màn hình
-- **Sảnh chính:** hồ sơ (tên, đã chơi, thắng, tỉ lệ thắng) và 4 nút `Tạo phòng mới`, `Vào phòng bằng mã`, `Chơi với máy`, `Tủ đồ`. Trình duyệt cho cài thì có thêm nút nhỏ `Cài App`, cài rồi hoặc đang mở như ứng dụng thì ẩn.
+- **Sảnh chính:** hồ sơ (tên; đã chơi, thắng, tỉ lệ thắng khi đã có trận) và các nút `Tạo phòng mới`, `Vào phòng`, `Chơi với máy`, `Tủ đồ`, `Hướng dẫn chơi`; có bản lưu thì thêm `Tiếp tục ván` ở trên cùng. Trình duyệt cho cài thì có thêm nút nhỏ `Cài App`, cài rồi hoặc đang mở như ứng dụng thì ẩn.
 - **Cài đặt** (nút thanh trượt ở trang chủ, phòng chờ và trong trận): hai thanh `Nhạc nền (BGM)` và `Hiệu ứng (SFX)`; trong trận có thêm góc nhìn, camera và cảnh nền. Nút loa bên cạnh tắt tiếng ngay.
+- **Phòng chờ:** biển mã phòng, `Copy link mời`, `Mã QR`; điện thoại xếp người chơi thành thẻ nhỏ 2 cột, `Luật nâng cao` và `Đổi tên, linh vật` gập lại. Nút `Bắt đầu` (chủ phòng) hoặc `Sẵn sàng` (khách) luôn nằm ở mép dưới. Chưa ai sẵn sàng thì chủ phòng vẫn bắt đầu được.
 - **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay. Mỗi bộ xúc xắc ghi rõ chất liệu và hiệu ứng, nút `Tung thử` nằm ngay trong khung xem trước.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.
 - **Tâm bàn cờ:** tới lượt mình là nút `Đổ xúc xắc (15s)` hoặc `Kết thúc lượt (20s)`; lượt người khác là thẻ `"[Tên] đang đổ xúc xắc 3"`.
 - **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s, rồi tiền và huy hiệu trên thẻ góc mới đổi. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.
 - **Người khác mua đất:** dải băng `Đã mua [Tên ô]` lướt qua ~1,2s.
-- **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
+- **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Mỗi cấp ghi tổng tiền, phí xây sớm, tiền thuê và số lần thu để hoàn vốn. Bảng còn báo các ô thiếu để trọn nhóm màu, và cảnh báo khi tiền còn lại không đủ trả ô đắt nhất mà lượt tới có thể dừng. Thiếu tiền thì nút mua đổi thành `Bán nhà / Thế chấp`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
+- **Hợp đồng đổi đất:** nút `Giao dịch` trong lượt mình mở hai cột `Bạn đưa ra` / `Bạn muốn nhận` (tiền, đất, Giấy Thoát Tù, tổng giá trị). Các ô đang bàn sáng lên trên bàn cờ. Có cảnh báo khi đối thủ sẽ trọn nhóm màu hoặc thắng ngay. Bên nhận có `Đồng ý`, `Trả giá lại`, `Từ chối`; bên gửi có `Hủy đề nghị`. Ký xong thì con dấu đỏ đóng xuống ~2,2s rồi mới tới thẻ Monopoly.
 - **Bóng dự báo:** xúc xắc nằm yên (hoặc đọc xong thẻ) thì ô sắp tới hiện bóng mờ của quân đang đi, vòng xoay và thẻ ghim `"+8 · Hội An"`, các ô ở giữa có dấu chỉ đường tắt dần khi quân đi qua; 0,25s sau quân mới nhảy. Đường vào tù thì mọi thứ màu đỏ. Ô thuế, Vào Tù và đất đối thủ thu từ 150k trở lên thì thẻ ghim thành con dấu đỏ son `"Hội An · -460k"`. Quân tới nơi thì bóng tan trong 0,2s.
 - **Chọn ô trên bàn:** khi thiếu nợ, khi bấm `Bán nhà / Thế chấp` trong lượt mình, hay khi chọn nơi mở Lễ Hội / Cúp Điện, cả bàn tối đi và chỉ những ô chọn được còn sáng. Ô bán hoặc thế chấp được có biển gỗ nhỏ ở góc và **bảng giá** phía trên (`BÁN NHÀ +330k`, `THẾ CHẤP +100k`): bấm thẳng vào là làm luôn, bấm đúp cũng chỉ tính một lần. Trên điện thoại bảng giá thu gọn còn icon và số tiền, chạm lần đầu để phóng to, chạm lần nữa mới bán. Lời nhắc và nút `Xong` nằm dưới đáy, không che bảng giá nào. Bán hay thế chấp xong thì nhà (hoặc ô) bay lên tan đi cùng số tiền.
 - **Chữ nổi trên bàn** (bảng giá, thẻ ghim, điểm xúc xắc, tiền bay) là DOM do `BoardCalloutOverlay` vẽ; cảnh 3D ghi thẳng vị trí vào `style` mỗi khung hình, React chỉ chạy khi có nhãn mới hoặc bớt nhãn. Các bảng giá tự né nhau, tổng điểm nhích lên trên thẻ ghim, hết chỗ thì sang bên cạnh.
-- **Trên đỉnh:** diễn biến mới nhất; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
+- **Trên đỉnh:** diễn biến mới nhất, bấm vào để mở `Lịch sử trận đấu` (lọc theo người và loại); ván đã bị Admin chỉnh thì có nhãn `Ván có Admin can thiệp`; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
 - **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
   - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại (cả thẻ phai màu).
   - Phải: tên (nhãn `Bạn`, hoặc tính cách của máy: `Liều` / `Buôn` / `Kỹ`), tiền mặt đếm mượt kèm số bay `+300k` / `-150k`, 3 ô con dấu nhóm màu (2/3 thì nhấp nháy viền vàng; chế độ Sinh tồn là các chấm màu đã gom), số đất và số công trình.
   - Hàng huy hiệu, rê chuột hoặc chạm để đọc giải thích: thiếu tiền trả nợ, mất kết nối, `Tù 1/3`, chuỗi đổ đôi `×1` / `×2`, Giấy Thoát Tù (`×2`), Lễ Hội, Cúp Điện. Huy hiệu mới nảy nhẹ vào chỗ. Quá nhiều cùng lúc thì bớt số `×2`, còn chật nữa thì xếp chồng nhau, không tràn khỏi thẻ.
   - Tới lượt: thẻ nhô lên, nhãn `Tới lượt` và thanh đếm giờ dọc mép dưới.
-- **Kết quả:** bảng Hạng 1 / 2 / 3 / 4 với huy chương vàng, bạc, đồng, trạng thái (`Người chiến thắng` / `Trụ tới hết ván` / `Phá sản ở lượt X`), số nhóm màu và tổng tài sản.
+- **Kết quả:** bảng Hạng 1 / 2 / 3 / 4 với huy chương vàng, bạc, đồng, trạng thái (`Người chiến thắng` / `Trụ tới hết ván` / `Phá sản ở lượt X`), số nhóm màu và tổng tài sản, danh hiệu (`Trùm bất động sản`, `Vua thu tiền thuê`, `Thánh đổ đôi`, `Khách quen nhà tù`, `Đại gia xây dựng`, `Vua đấu giá`). `Thống kê trận` mở ra số liệu từng người. `Chơi lại` đưa cả nhóm về phòng chờ cũ để đổi luật rồi bắt đầu ván mới.
 - **Điện thoại dọc, màn hình thấp:** các bảng hỏi và thẻ ô đất bung ra từ mép dưới, tạm phủ 2 thẻ dưới; không gì được che mất chữ hay nút của chúng. Bảng nào cao hơn màn hình thì cuộn bên trong.
-- **Tai thỏ và thanh vuốt:** bàn cờ phủ kín màn hình, mọi thứ bấm được nằm trong `safe-area-inset` (`safe-inset`, `safe-page`, `below-bar` trong `index.css`). Một ngón xoay bàn, hai ngón phóng to, chạm hai lần không làm trang bị zoom.
+- **Tai thỏ và thanh vuốt:** bàn cờ phủ kín màn hình, mọi thứ bấm được nằm trong `safe-area-inset` (`safe-inset`, `safe-page`, `below-bar` trong `index.css`). Ở cạnh trái có nút đổi nhanh `2D` / `3D` và nút đưa bàn cờ về giữa. Một ngón xoay bàn (ở 2D là kéo bàn), hai ngón phóng to, chạm hai lần không làm trang bị zoom.
