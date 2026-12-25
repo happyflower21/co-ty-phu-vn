@@ -215,7 +215,7 @@ describe('the ghost of a landing', () => {
     wait(pieces, DICE_MS + AIM_MS)
     pieces.sync(edit(skipTurn(newGame(2)), (d) => void (d.players[0].position = 5)))
     wait(pieces, 300)
-    expect([seen(pieces), pieces['landings'], said(pieces)]).toEqual([[], [], [{ kind: 'SUM', sum: 5, isDouble: false }]])
+    expect([seen(pieces), pieces['landings'], said(pieces)]).toEqual([[], [], [{ kind: 'SUM', sum: 5, isDouble: false, set: 'CREAM' }]])
   })
 })
 

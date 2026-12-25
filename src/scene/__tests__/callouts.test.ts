@@ -63,6 +63,26 @@ describe('what is written above the board', () => {
     expect([places()[0], places()[2]]).toEqual([before[0], before[2]])
   })
 
+  it('has the sum of the dice make room for the sign on the next tile, but only once, and in front of it', () => {
+    const callouts = new Callouts()
+    const [table, away] = [new Group(), new Group()]
+    const [badge, sign] = [element(90, 80), element(150, 30)]
+    const topOf = ({ style }: typeof badge) => +style.transform.match(/-?[\d.]+(?=px)/g)![1]
+    callouts.hang({ kind: 'SUM', sum: 10, isDouble: true, set: 'CREAM' }, table, new Vector3()).attach(badge as unknown as HTMLElement)
+    // Before there is a sign, it stands right above the dice.
+    callouts.place(camera(), SCREEN)
+    expect(topOf(badge)).toBe(150 - 80)
+    callouts.hang({ kind: 'LANDING', text: '+10 · Thăm Tù', color: '', isPerilous: false }, away, new Vector3(-0.5, 0, 0)).attach(sign as unknown as HTMLElement)
+    callouts.place(camera(), SCREEN)
+    expect(topOf(badge) + 80).toBeLessThan(topOf(sign))
+    expect(+badge.style.zIndex).toBeGreaterThan(+sign.style.zIndex)
+    const before = topOf(badge)
+    away.position.y = 2
+    away.updateMatrixWorld()
+    callouts.place(camera(), SCREEN)
+    expect(topOf(badge)).toBe(before)
+  })
+
   it('never goes behind the panels at the top', () => {
     const callouts = new Callouts()
     const card = element(100, 40)
@@ -76,7 +96,7 @@ describe('what is written above the board', () => {
     const listener = vi.fn()
     const stop = callouts.subscribe(listener)
     const parent = new Group()
-    const one = callouts.hang({ kind: 'SUM', sum: 7, isDouble: false }, parent, new Vector3())
+    const one = callouts.hang({ kind: 'SUM', sum: 7, isDouble: false, set: 'CREAM' }, parent, new Vector3())
     const list = callouts.list()
     callouts.place(camera(), SCREEN)
     callouts.take(null)

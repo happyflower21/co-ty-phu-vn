@@ -94,7 +94,7 @@ const VERMILION = new Color('#d5331f')
 const MOST_BITS = 260
 
 const SUM_MS = 1350
-const FADE_MS = 330
+const FADE_MS = 250
 /** From then on, the sum has been read, and the camera may look at something else. */
 const READ_MS = 800
 const JOLT_MS = 240
@@ -114,6 +114,7 @@ export class DiceCup {
   private label: Callout | null = null
   private readonly callouts: Callouts
   private values: readonly [number, number] = [1, 1]
+  private set: DiceSet = 'CREAM'
   /** Above the two of them. */
   private readonly middle = new Vector3()
   /** When both dice lie still. */
@@ -168,6 +169,7 @@ export class DiceCup {
     this.restsAt = thrownAt + DICE_MS
     this.endsAt = this.restsAt + SUM_MS
     this.values = values
+    this.set = set
     const [{ rest: one }, { rest: other }] = this.dice
     const { y, size } = this.ground
     this.middle.set((one.x + other.x) / 2, y + DIE_SIZE * (1 + size), (one.z + other.z) / 2)
@@ -186,7 +188,7 @@ export class DiceCup {
     if (now < this.restsAt || now >= this.endsAt) this.hush()
     else {
       const [one, other] = this.values
-      this.label ??= this.callouts.hang({ kind: 'SUM', sum: one + other, isDouble: one === other }, this.root, this.middle)
+      this.label ??= this.callouts.hang({ kind: 'SUM', sum: one + other, isDouble: one === other, set: this.set }, this.root, this.middle)
       this.label.opacity = clamp((this.endsAt - now) / FADE_MS, 0, 1)
     }
     return now < this.endsAt

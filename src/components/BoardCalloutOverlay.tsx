@@ -2,6 +2,7 @@ import { useSyncExternalStore, type FocusEvent, type MouseEvent, type PointerEve
 import { BOARD } from '../engine/boardData'
 import type { Callout, CalloutLook, Callouts } from '../scene/callouts'
 import CraftIcon from './CraftIcon'
+import DiceTotal from './DiceTotal'
 
 /** On a small screen, the tags are too small to hit the right one blindly. The same as `tight` in index.css. */
 const TIGHT = '(width < 40rem) or (height < 35rem)'
@@ -104,10 +105,5 @@ function Notice({ look }: { look: Exclude<CalloutLook, { kind: 'DEAL' }> }) {
       </span>
     )
   }
-  return (
-    <span className={`die-cut block text-5xl whitespace-nowrap motion-safe:animate-spring-up tight:text-4xl ${look.isDouble ? 'text-brick' : 'text-ink'}`}>
-      {look.sum}
-      {look.isDouble && <span className="text-3xl tight:text-2xl"> · ĐỔ ĐÔI!</span>}
-    </span>
-  )
+  return <DiceTotal set={look.set} sum={look.sum} isDouble={look.isDouble} />
 }

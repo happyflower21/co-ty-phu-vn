@@ -1,4 +1,5 @@
 import { MathUtils, Object3D, Vector3, type PerspectiveCamera } from 'three'
+import type { DiceSet } from '../engine/types'
 
 // Whatever is written above the board. The scene says what there is and which point it belongs to. The browser draws it
 // (see `BoardCalloutOverlay`), so that letters are sharp on every screen and a price can be a real button.
@@ -12,14 +13,14 @@ export type CalloutLook =
   | { kind: 'LANDING'; text: string; color: string; isPerilous: boolean }
   /** Money that has just come in. */
   | { kind: 'GAIN'; text: string }
-  | { kind: 'SUM'; sum: number; isDouble: boolean }
+  | { kind: 'SUM'; sum: number; isDouble: boolean; set: DiceSet }
 
 /** From one edge of the screen to a callout. */
 const MARGIN = 4
 /** From the side of a callout to the middle of its tip. */
 const TIP_INSET = 13
 /** What is raised comes before all of them. */
-const RANKS: Record<CalloutLook['kind'], number> = { DEAL: 0, SUM: 10_000, LANDING: 20_000, GAIN: 40_000 }
+const RANKS: Record<CalloutLook['kind'], number> = { DEAL: 0, LANDING: 10_000, SUM: 20_000, GAIN: 40_000 }
 const RAISED = 30_000
 
 /** Where a price tag can go when there is another one in its way: to a side of its tip, or up on a longer stem. */
@@ -56,6 +57,8 @@ export class Callout {
   /** While it is not raised, so that nothing else has to make room when it is. */
   private rest = { width: 0, height: 0 }
   private element: HTMLElement | null = null
+  /** How much further up it is, to leave something else in sight. Null until there has been something to look at. */
+  private lift: number | null = null
 
   constructor(look: CalloutLook) {
     this.look = look
@@ -92,6 +95,13 @@ export class Callout {
     return boxes[best]
   }
 
+  /** Moves above `note`, once and for all: it must not jump about while the camera is on its way. */
+  clear(note: Callout, screen: Screen): void {
+    if (this.lift !== null || !this.rest.width || !note.rest.width) return
+    const [own, other] = [this, note].map((callout) => callout.boxAt(PLACES[0], callout.rest, screen))
+    this.lift = overlap(own, other) ? own.top + own.height - other.top + MARGIN : 0
+  }
+
   place(screen: Screen): void {
     const { element, look, isRaised, tip, at } = this
     if (!element) return
@@ -109,10 +119,10 @@ export class Callout {
 
   /** On whole pixels, for letters in between two of them are blurred. */
   private boxAt({ stem, side }: (typeof PLACES)[number], { width, height }: Pick<Box, 'width' | 'height'>, screen: Screen): Box {
-    const { tip, lean, rest } = this
+    const { tip, lean, rest, lift } = this
     const room = Math.max(screen.width - width - MARGIN, MARGIN)
     const left = Math.round(clamp(tip.x - width / 2 + lean * side * (width / 2 - TIP_INSET), MARGIN, room))
-    return { left, top: Math.round(Math.max(tip.y - height - stem * rest.height * 0.85, screen.top)), width, height }
+    return { left, top: Math.round(Math.max(tip.y - height - (lift ?? 0) - stem * rest.height * 0.85, screen.top)), width, height }
   }
 }
 
@@ -155,7 +165,10 @@ export class Callouts {
     camera.updateMatrixWorld()
     // All of the reading before any of the writing, so that the browser works out the layout only once.
     for (const callout of this.all) callout.measure(camera, screen)
-    const tags = this.all.filter(({ look }) => look.kind === 'DEAL').sort((a, b) => b.height - a.height)
+    const those = (kind: CalloutLook['kind']) => this.all.filter(({ look }) => look.kind === kind)
+    // The sum of the dice is gone in a moment, so it is the one to make room for where the figure is going.
+    for (const sum of those('SUM')) for (const note of those('LANDING')) sum.clear(note, screen)
+    const tags = those('DEAL').sort((a, b) => b.height - a.height)
     const taken: Box[] = []
     for (const tag of tags) taken.push(tag.settle(taken, screen))
     for (const callout of this.all) callout.place(screen)

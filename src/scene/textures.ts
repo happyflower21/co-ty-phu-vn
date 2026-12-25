@@ -21,7 +21,8 @@ const BRICK = '#a8321f'
 export async function loadFonts(): Promise<void> {
   // The font comes in one file per script, picked by the letters asked for.
   const letters = BOARD.map((tile) => tile.name).join('') + 'CỜ TỶ PHÚ VIỆT NAM XUẤT PHÁT THẾ CHẤP'
-  await Promise.all(['500', '700', '800'].map((weight) => document.fonts.load(`${weight} 32px ${FONT}`, letters)))
+  // The heaviest one is for the sum of the dice, which is gone again before a file could get here.
+  await Promise.all([...['500', '700', '800'].map((weight) => document.fonts.load(`${weight} 32px ${FONT}`, letters)), document.fonts.load(`900 32px ${FONT}`, '0')])
 }
 
 // ---------- Canvas helpers ----------

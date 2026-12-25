@@ -561,6 +561,8 @@ describe('dashboard', () => {
   })
 
   it('stops the clocks of the match and of the turn, and lets them go on from there', () => {
+    // Not a throw that ends on a card which sends the figure on: nobody is timed while it walks.
+    vi.spyOn(Math, 'random').mockImplementation(seededRng(3))
     const { room, host, b } = table()
     vi.advanceTimersByTime(5000)
     const { matchElapsedSec } = host.sync

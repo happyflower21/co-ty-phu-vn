@@ -15,7 +15,8 @@ export type Exhibit = { kind: 'TOKEN'; choice: Token } | { kind: 'DICE'; choice:
 /** Distance, height of the camera's aim, and how steeply it looks down in degrees from above. */
 const SHOTS: Record<Exhibit['kind'], readonly [distance: number, aim: number, phi: number]> = {
   TOKEN: [3.8, 0.34, 68],
-  DICE: [3.9, 0.16, 58],
+  // With room above them for what they add up to.
+  DICE: [4.3, 0.45, 58],
   ARENA: [37, -0.6, 47],
 }
 const ENTRANCE_MS = 380
