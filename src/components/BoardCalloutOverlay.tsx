@@ -68,7 +68,7 @@ function PriceTag({ callout, look, isBlocked, onDeal, onPoint }: Omit<Props, 'ca
         </span>
         <span className="flex flex-col tight:justify-center">
           <span
-            className={`px-2 pt-[3px] pb-0.5 text-[11px] leading-none font-extrabold tracking-wide text-paper uppercase tight:hidden tight:group-data-raised/tag:block ${isSale ? 'bg-terracotta' : 'bg-bronze'}`}
+            className={`px-2 pt-[3px] pb-0.5 rounded-tr-[5px] text-xs leading-none font-extrabold tracking-wide text-paper uppercase tight:hidden tight:group-data-raised/tag:block ${isSale ? 'bg-terracotta' : 'bg-bronze'}`}
           >
             {isSale ? 'Bán nhà' : 'Thế chấp'}
           </span>
@@ -90,7 +90,7 @@ function Notice({ look }: { look: Exclude<CalloutLook, { kind: 'DEAL' }> }) {
         {look.text}
       </span>
     ) : (
-      <span className="landing-note">
+      <span className="slip landing-note">
         <span className="size-3 flex-none rounded-full border border-ink/40 shadow-[inset_-1px_-1.5px_0_rgb(47_25_8/0.3)]" style={{ background: look.color }} />
         {look.text}
       </span>

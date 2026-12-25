@@ -229,10 +229,22 @@
 /* Offset-printed card with a thin frame printed on it. */
 @utility sheet {
   border-radius: 5px;
-  outline: 1.5px solid var(--color-print);
+  outline: 1.5px solid #cfae70;
   outline-offset: -9px;
   background: var(--color-paper);
   box-shadow: var(--shadow-card);
+}
+
+/* A slip of paper in the frame of the cards, standing on an oak edge like the price tags. */
+@utility slip {
+  border-radius: 8px;
+  background: var(--color-paper);
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-bronze),
+    inset 0 0 0 3px var(--color-paper),
+    inset 0 0 0 4px #cfae70,
+    0 2.5px 0 #7c4d27,
+    0 6px 14px rgb(44 33 25 / 0.22);
 }
 
 /* A card of the game itself: art paper in a double frame of old bronze. */
@@ -438,12 +450,13 @@
   position: relative;
   display: flex;
   margin-bottom: 9px;
-  padding: 3px;
+  padding: 4px;
   border-radius: 9px;
   background: var(--color-paper);
   box-shadow:
     inset 0 0 0 1.5px var(--color-bronze),
     inset 0 0 0 3px var(--color-paper),
+    inset 0 0 0 4px #cfae70,
     0 2.5px 0 #7c4d27,
     0 6px 14px rgb(44 33 25 / 0.22);
   transform-origin: var(--tip) 100%;
@@ -481,6 +494,16 @@
     background: linear-gradient(90deg, #e3bd73 40%, #8b5e2a 40%);
     transform: translateX(-50%);
   }
+  /* Among many on a small board, every pixel counts. */
+  @variant tight {
+    :not([data-raised]) > & {
+      padding: 3px;
+      box-shadow:
+        inset 0 0 0 1.5px var(--color-bronze),
+        0 2px 0 #7c4d27,
+        0 5px 10px rgb(44 33 25 / 0.22);
+    }
+  }
   [data-raised] > & {
     scale: 1.08;
   }
@@ -493,6 +516,7 @@
     box-shadow:
       inset 0 0 0 1.5px var(--color-bronze),
       inset 0 0 0 3px var(--color-paper),
+      inset 0 0 0 4px #cfae70,
       0 0.5px 0 #7c4d27,
       0 2px 5px rgb(44 33 25 / 0.28);
   }
@@ -504,7 +528,7 @@
   display: grid;
   place-items: center;
   padding: 2px 3px;
-  border-radius: 6px 0 0 6px;
+  border-radius: 5px 0 0 5px;
   background: #d9b184 url(./assets/wood.svg);
   @variant tight {
     :not([data-raised]) > * > & {
@@ -514,20 +538,14 @@
   }
 }
 
-/* A note pinned above the tile where a figure is going to stand. */
+/* On a slip: pinned above the tile where a figure is going to stand. */
 @utility landing-note {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 9px;
-  padding: 5px 12px 5px 9px;
-  border-radius: 8px;
-  background: var(--color-paper);
-  box-shadow:
-    inset 0 0 0 1.5px var(--color-bronze),
-    0 2.5px 0 #7c4d27,
-    0 6px 14px rgb(44 33 25 / 0.22);
+  padding: 6px 13px 6px 10px;
   font-size: 17px;
   line-height: 1.3;
   font-weight: 800;
@@ -578,13 +596,13 @@
   }
 }
 
-/* Letters cut out along a thick border of the paper that they are printed on. */
+/* Letters cut out along a thick border of the paper that they are printed on, on the same edge as a slip. */
 @utility die-cut {
   padding: 0 6px 4px;
   font-weight: 800;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  -webkit-text-stroke: 9px var(--color-paper);
+  -webkit-text-stroke: 0.2em var(--color-paper);
   paint-order: stroke fill;
-  text-shadow: 0 3px 0 rgb(124 77 39 / 0.75);
+  filter: drop-shadow(0 2.5px 0 #7c4d27);
 }

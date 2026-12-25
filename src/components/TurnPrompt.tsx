@@ -44,32 +44,33 @@ export default function TurnPrompt({ game, state, folded, raising, isCrowded }: 
   const offers = offersFor(state, myId)
   const main = offers.find((offer) => offer.isMain)
   const next = folded ?? (main && { label: main.label, onOpen: () => game.play(main.move) })
-  // While somebody picks a tile, there is nothing else to do, and a phone needs the room for the board.
+  const isRaising = raising?.isOn ?? false
+  // While somebody picks a tile, there is nothing else to do, and the price tags need the room on the board.
   const button = raising?.isOn ? { label: 'Xong', onOpen: raising.onFlip } : next
   if (!button) return null
   const isWorthSaying =
     phase === 'ROLL' ? actor.inJail || doublesCount > 0 : OWNABLE_TILES.some((i) => properties[i].ownerId === myId)
   return (
-    <div className="flex flex-col items-center gap-3 motion-safe:animate-lay-down portrait:gap-2">
+    <div className={`flex items-center gap-3 motion-safe:animate-lay-down ${isRaising ? 'landscape:self-end' : 'flex-col portrait:gap-2'}`}>
       <button
         type="button"
         disabled={game.isBlocked}
         className="btn btn-brick pointer-events-auto min-h-13 rounded-full px-6 text-lg font-extrabold whitespace-nowrap lg:min-h-15 lg:px-8 lg:text-xl"
         onClick={button.onOpen}
       >
-        {phase === 'ROLL' && !raising?.isOn && <Dices aria-hidden size={24} />}
+        {phase === 'ROLL' && !isRaising && <Dices aria-hidden size={24} />}
         <span>
           {button.label} <Countdown {...clock} before="(" after="s)" />
         </span>
       </button>
-      {(raising?.isOn || (!folded && isWorthSaying)) && (
+      {(isRaising || (!folded && isWorthSaying)) && (
         <p
-          className={`max-w-64 rounded-md bg-paper px-3 py-1.5 text-sm leading-snug font-bold shadow-card lg:max-w-72 lg:text-[15px] portrait:-order-1 portrait:max-w-full ${isCrowded ? 'max-lg:hidden' : ''}`}
+          className={`slip px-3 py-2 text-sm leading-snug font-bold text-balance lg:max-w-72 lg:text-[15px] ${isRaising ? '-order-1 max-w-48' : 'max-w-64 portrait:-order-1 portrait:max-w-full'} ${isCrowded ? 'max-lg:hidden' : ''}`}
         >
-          {raising?.isOn ? 'Bấm bảng giá trên ô để bán nhà hoặc thế chấp.' : situation(state, myId)}
+          {isRaising ? 'Bấm bảng giá để bán nhà hoặc thế chấp.' : situation(state, myId)}
         </p>
       )}
-      {!raising?.isOn && (
+      {!isRaising && (
         <div className="flex flex-wrap justify-center gap-x-2 gap-y-2.5 lg:gap-x-3">
           <OfferButtons game={game} offers={offers.filter((offer) => offer !== main)} />
           {raising && (

@@ -66,7 +66,7 @@ interface Props {
 export default function TopBar({ game, state, due, children }: Props) {
   return (
     <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
-      <div className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] portrait:flex-none portrait:basis-full">
+      <div className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] landscape:max-lg:gap-2 landscape:max-lg:px-4 portrait:flex-none portrait:basis-full">
         <MatchClock startedAt={game.matchStartedAt} limitSec={state.rules.matchDurationSec} />
         <Headline item={useTicker(due)} state={state} myId={game.myId!} />
       </div>
@@ -87,7 +87,7 @@ function MatchClock({ startedAt, limitSec }: { startedAt: number | null; limitSe
       title={limitSec === null ? 'Đã chơi được chừng này, không giới hạn giờ' : 'Thời gian còn lại của trận'}
       className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums lg:sr-only ${isEnding ? 'text-brick' : ''}`}
     >
-      <Timer aria-hidden size={18} strokeWidth={2.5} />
+      <Timer aria-hidden size={18} strokeWidth={2.5} className="landscape:max-lg:hidden" />
       {clockText(seconds)}
     </p>
   )
@@ -104,12 +104,13 @@ function Headline({ item, state, myId }: { item: NewsItem | undefined; state: Ga
         <p key={item.id} className="flex items-center gap-2.5 motion-safe:animate-roll-in">
           <span
             aria-hidden
-            className="grid size-9 flex-none place-items-center rounded-full border-[3px] bg-[#fffdf8]"
+            className="grid size-9 flex-none landscape:max-lg:hidden place-items-center rounded-full border-[3px] bg-[#fffdf8]"
             style={{ borderColor: player && TOKEN_INK[player.token].primary }}
           >
             <Icon size={19} strokeWidth={2.2} />
           </span>
-          <span className="line-clamp-2 text-[15px] leading-[1.15] lg:text-[17px]">
+          {/* Capitals with two marks reach above their line, where the clamp would cut them off. */}
+          <span className="-mt-1 line-clamp-2 pt-1 text-[15px] leading-[1.15] lg:text-[17px] landscape:max-lg:text-sm landscape:max-lg:leading-[1.15]">
             {whoseNews(event, state, myId)} <b className="font-extrabold">{headlineOf(event, state, myId)}</b>
             <span className="sr-only">. {spotlightOf(event, undefined, state, myId)?.story}</span>
           </span>

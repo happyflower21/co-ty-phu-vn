@@ -268,7 +268,7 @@ export function situation(state: GameState, myId: string): string {
       if (!isMe) return `${who} đang xoay tiền trả ${name(creditorId)} ${money(amount)}.`
       const debt = `Bạn nợ ${name(creditorId)} ${money(amount)} mà chỉ còn ${money(actor.cash)}.`
       return getActionError(state, { type: 'DECLARE_BANKRUPTCY', playerId: myId })
-        ? `${debt} Chọn đất của bạn trên bàn cờ để bán nhà hoặc thế chấp.`
+        ? `${debt} Bấm bảng giá trên ô để bán nhà hoặc thế chấp.`
         : `${debt} Bán hết tài sản cũng không đủ trả.`
     }
     case 'END_TURN':

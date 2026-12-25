@@ -50,8 +50,8 @@ const UNFOLD: Record<Decision['kind'], string> = { BUY: 'Xem giá mua', UPGRADE:
 const CLEARING = {
   WHOLE: 'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-45 portrait:bottom-47 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-60',
   // The prices on the far tiles need some room below the buttons at the top.
-  PICK: 'inset-x-3 landscape:top-18 landscape:bottom-2 landscape:lg:top-24 landscape:lg:bottom-4 portrait:top-56 portrait:bottom-58 portrait:min-[472px]:top-66 portrait:min-[472px]:bottom-68',
-  PICK_PANEL: 'inset-x-3 landscape:top-18 landscape:bottom-26 landscape:lg:top-24 landscape:lg:bottom-32 portrait:top-56 portrait:bottom-80 portrait:min-[472px]:top-66 portrait:min-[472px]:bottom-90 low:bottom-42',
+  PICK: 'inset-x-3 landscape:top-18 landscape:bottom-18 landscape:lg:top-24 landscape:lg:bottom-24 portrait:top-62 portrait:bottom-50 portrait:min-[472px]:top-71 portrait:min-[472px]:bottom-60',
+  PICK_PANEL: 'inset-x-3 landscape:top-18 landscape:bottom-26 landscape:lg:top-24 landscape:lg:bottom-32 portrait:top-62 portrait:bottom-66 portrait:min-[472px]:top-71 portrait:min-[472px]:bottom-76 low:bottom-32',
   PANEL: 'inset-x-3 landscape:top-16 landscape:bottom-26 landscape:lg:top-18 landscape:lg:bottom-32 portrait:top-45 portrait:bottom-80 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-90 low:bottom-60',
   // Just the tile that it is about, above the sheet that asks. On a low screen, the sheet leaves no room for that.
   DECISION:
@@ -184,7 +184,8 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
         <LeaveButton game={game} isIcon />
       </TopBar>
 
-      <ul aria-label="Người chơi">
+      {/* On a low screen, a panel or a deed lies over the lower two cards, and no corner of them should stick out. */}
+      <ul aria-label="Người chơi" className={isCovered ? 'low:*:first:opacity-0 low:*:nth-4:opacity-0' : ''}>
         {cornersFor(state.players.length)
           .slice(0, state.players.length)
           .map((corner, i) => (
@@ -258,10 +259,10 @@ function ActionPanel({ game, state, isCrowded }: { game: Multiplayer; state: Gam
   // On a low screen, an open deed leaves room for a single line.
   const spare = isCrowded && !trade ? 'low:hidden' : ''
   return (
-    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down landscape:max-lg:gap-x-4 landscape:max-lg:px-4 landscape:absolute landscape:z-27 landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-24.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
+    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down tight:gap-x-4 tight:px-4 landscape:absolute landscape:z-27 landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-24.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
       {(choice === 'FESTIVAL' || choice === 'BLACKOUT') && (
         <div
-          className={`h-18 w-28 flex-none rounded-lg p-1.5 landscape:max-lg:h-13 landscape:max-lg:w-20 ${spare}`}
+          className={`h-18 w-28 flex-none rounded-lg p-1.5 tight:hidden ${spare}`}
           style={{ background: DECK_INK.CHANCE }}
         >
           <SpotlightArt art={choice} token="ROBOT" />
@@ -280,17 +281,14 @@ function ActionPanel({ game, state, isCrowded }: { game: Multiplayer; state: Gam
         </p>
       )}
       {!trade && (
-        <p>
-          Còn{' '}
-          <Countdown
-            endsAt={isAuction ? game.auctionEndsAt : game.turnEndsAt}
-            max={isAuction ? AUCTION_MS / 1000 : TURN_SEC[phase]}
-            className="text-xl font-extrabold text-brick"
-          />{' '}
-          giây
-        </p>
+        <Countdown
+          endsAt={isAuction ? game.auctionEndsAt : game.turnEndsAt}
+          max={isAuction ? AUCTION_MS / 1000 : TURN_SEC[phase]}
+          after="s"
+          className="rounded-full border-2 border-brick px-3 py-0.5 text-lg font-extrabold text-brick"
+        />
       )}
-      <div className={spare}>
+      <div className={`empty:hidden ${spare}`}>
         <OfferButtons game={game} offers={offersFor(state, myId)} />
       </div>
     </section>

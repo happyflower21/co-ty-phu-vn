@@ -57,7 +57,8 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
             <Medallion token={token} isOnTurn={isOnTurn} isLeading={isLeading} isJailed={player.inJail} isOut={bankrupt} presence={presence} />
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-[3px]">
               <p className="flex items-center gap-1 rounded-sm border-b-2 border-(--primary) bg-(--tint) px-1.5 py-px @min-[14rem]:py-0.5">
-                <span className="min-w-0 flex-1 truncate text-[15px] leading-tight font-extrabold @min-[14rem]:text-base">{name}</span>
+                {/* The padding is for the marks on capitals such as Ổ, which would be cut off. */}
+                <span className="-mt-1 min-w-0 flex-1 truncate pt-1 text-[15px] leading-tight font-extrabold @min-[14rem]:text-base">{name}</span>
                 {id === game.myId && <span className="flex-none rounded-sm bg-ink px-1 text-xs leading-[1.4] font-bold text-paper">Bạn</span>}
                 {bot && (
                   // Their names say so to anybody who has seen the lobby.
@@ -303,7 +304,7 @@ function MoneyInFlight({ cash }: { cash: number }) {
       {changes.map(({ id, amount }) => (
         <li
           key={id}
-          className={`animate-float-off rounded-full border-2 bg-paper px-2 text-base font-extrabold whitespace-nowrap shadow-card motion-reduce:animate-show-by @min-[14rem]:px-2.5 @min-[14rem]:text-lg ${amount > 0 ? 'border-leaf text-leaf' : 'border-brick text-brick'}`}
+          className={`die-cut animate-float-off text-2xl whitespace-nowrap motion-reduce:animate-show-by @min-[14rem]:text-[1.75rem] ${amount > 0 ? 'text-emerald' : 'text-brick'}`}
           onAnimationEnd={() => setChanges((all) => all.filter((change) => change.id !== id))}
         >
           {amount > 0 ? '+' : '-'}
