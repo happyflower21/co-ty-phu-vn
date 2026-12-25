@@ -42,7 +42,16 @@ export default function TokenFigure({ token, className = '' }: Props) {
   const file = `avatars/${token.toLowerCase()}`
   const url = dropIn(`${file}.webp`) ?? dropIn(`${file}.png`)
   if (!url || url === broken) return <DrawnFigure token={token} className={className} />
-  return <img src={url} alt="" className={`aspect-160/190 object-contain object-bottom ${className}`} onError={() => setBroken(url)} />
+  return (
+    <img
+      src={url}
+      alt=""
+      draggable={false}
+      // A tight shadow where it touches the table: the picture itself comes without any ground.
+      className={`aspect-160/190 object-contain object-bottom drop-shadow-[1px_2px_1.5px_rgb(47_25_8/0.4)] ${className}`}
+      onError={() => setBroken(url)}
+    />
+  )
 }
 
 function DrawnFigure({ token, className }: Props) {

@@ -40,7 +40,7 @@ interface Props {
   onReady: () => void
 }
 
-/** The three-dimensional table. Fills its nearest positioned ancestor. */
+/** The three-dimensional table. Fills the whole window, even around a notch; only the clearing keeps to its ancestor. */
 export default function Board3DCanvas(props: Props) {
   const { state, matchStartedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, picks, clearing } = props
   const { matchDurationSec } = state.rules
@@ -107,15 +107,17 @@ export default function Board3DCanvas(props: Props) {
 
   return (
     <>
-      <div ref={hostRef} role="img" aria-label="Bàn cờ" className="absolute inset-0" />
-      {stage && (
-        <BoardCalloutOverlay
-          callouts={stage.callouts}
-          isBlocked={props.isBlocked}
-          onDeal={props.onDeal}
-          onPoint={(tile) => stage.point(tile)}
-        />
-      )}
+      <div className="fixed inset-0">
+        <div ref={hostRef} role="img" aria-label="Bàn cờ" className="absolute inset-0" />
+        {stage && (
+          <BoardCalloutOverlay
+            callouts={stage.callouts}
+            isBlocked={props.isBlocked}
+            onDeal={props.onDeal}
+            onPoint={(tile) => stage.point(tile)}
+          />
+        )}
+      </div>
       <div ref={clearingRef} className={`pointer-events-none absolute grid place-items-center text-center ${clearing}`}>
         {isBroken && (
           <p className="sheet max-w-md px-7 py-6 text-lg">

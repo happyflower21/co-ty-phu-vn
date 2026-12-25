@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3, type MeshBasicMaterial, type Object3D } from 'three'
+import { Box3, BoxGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3, type MeshBasicMaterial, type Object3D } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, draw, edit, newGame, own, roll, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
 import { OWNABLE_TILES } from '../../engine/boardData'
@@ -8,7 +8,7 @@ import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
 import { DICE_SETS } from '../../network/protocol'
 import { RAIL_Y, SEA_Y } from '../boardBuilder'
 import { AIM_MS, BANDS, BOARD_YAW, CLOCK, DIE_FACES, onTile, SEA_HALF, spotOf, standingSpot, TILE_DEPTH, tileAt, walkOf } from '../layout'
-import { buildClock } from '../modelsBuilder'
+import { BASE_RADIUS, buildClock, buildFigure } from '../modelsBuilder'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
 import { WARNING_INK, type Picks } from '../print'
@@ -19,8 +19,8 @@ import { VIEWS } from '../stage'
 const drops = vi.hoisted(() => ({ areThere: false }))
 vi.mock('../assetLoader', async (importReal) => {
   const real = await importReal<typeof import('../assetLoader')>()
-  const modelOf: typeof real.modelOf = (_, size, primary, reach) =>
-    drops.areThere ? real.fitted(new Group().add(new Mesh(new BoxGeometry(...size), new MeshStandardMaterial())), size, primary, reach) : null
+  const modelOf: typeof real.modelOf = (_, size, ...rest) =>
+    drops.areThere ? real.fitted(new Group().add(new Mesh(new BoxGeometry(...size), new MeshStandardMaterial({ name: 'file' }))), size, ...rest) : null
   return { ...real, modelOf }
 })
 
@@ -82,6 +82,16 @@ const shown = (pieces: Pieces) =>
   )
 
 describe('figures and dice', () => {
+  it('from files stand right on the table, inside of a thin ring instead of our base', () => {
+    drops.areThere = true
+    const [figure, feet, ours] = [buildFigure(paints, 'CUB'), new Box3(), new Box3()]
+    figure.updateMatrixWorld()
+    figure.traverse((part) => part instanceof Mesh && (part.material.name === 'file' ? feet : ours).expandByObject(part))
+    expect(feet.min.y).toBeCloseTo(0)
+    expect(Math.hypot(feet.max.x, feet.max.z)).toBeLessThan(BASE_RADIUS - 0.03)
+    expect(ours.max.y).toBeLessThan(0.01)
+  })
+
   it('are always where the engine says by the time that a walk is reported to be over', () => {
     const rng = seededRng(5)
     const seen = new Set<string>()

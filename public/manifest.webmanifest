@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Cờ Tỷ Phú Việt Nam",
+  "short_name": "Cờ Tỷ Phú",
+  "description": "Mua đất từ Lào Cai tới Landmark 81, chơi online cùng bạn bè hoặc với máy.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#DCECE8",
+  "theme_color": "#5A3519",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -65,7 +65,7 @@ interface Props {
 /** What has just happened, and on small screens also how much longer the game lasts. */
 export default function TopBar({ game, state, due, children }: Props) {
   return (
-    <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
+    <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 landscape:max-[44rem]:w-[calc(100%-21.5rem)] lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
       <div className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] landscape:max-lg:gap-2 landscape:max-lg:px-4 portrait:flex-none portrait:basis-full">
         <MatchClock startedAt={game.matchStartedAt} limitSec={state.rules.matchDurationSec} />
         <Headline item={useTicker(due)} state={state} myId={game.myId!} />

@@ -1,10 +1,11 @@
 import { dropIn } from '../assets/dropIns'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
+import { barSeconds, notesOf, strike, type Music } from './folkTunes'
 
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
-// Only the music comes from files, if somebody has put any into public/audio/.
+// So is the music, unless somebody has put files into public/audio/.
 
 export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
 
@@ -41,9 +42,16 @@ export function prepareSound(): void {
     }
   }
   for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, wake, { passive: true })
-  // Nobody wants to hear the music of a page that they have put away.
-  addEventListener('visibilitychange', followMusic)
+  // Nobody wants to hear a page that they have put away, and it should not cost them any power either.
+  addEventListener('visibilitychange', () => {
+    followMusic()
+    if (!context) return
+    if (isHidden()) context.suspend().catch(() => {})
+    else context.resume().then(followMusic).catch(() => {})
+  })
 }
+
+const isHidden = (): boolean => globalThis.document?.visibilityState === 'hidden'
 
 export function setLoudness(wanted: typeof loudness): void {
   loudness = wanted
@@ -54,53 +62,94 @@ export function setLoudness(wanted: typeof loudness): void {
 
 // ---------- Music ----------
 
-export type Music = 'lobby' | 'match'
+export type { Music }
 const FADE_MS = 500
+/** Bars are written down this long before they are heard, which a busy page needs. */
+const AHEAD_SEC = 0.6
 
 interface Player {
-  audio: HTMLAudioElement
   gain: GainNode
   isPlaying: boolean
+  /** Goes on where it is, if it has not stopped yet. */
+  start(): void
+  stop(): void
 }
 const players = new Map<Music, Player>()
 let track: Music | null = null
+let isTense = false
 
-/** Goes over to another piece, or starts as soon as the page has been touched. Without its file, there is silence. */
+/** Goes over to another piece, or starts as soon as the page has been touched. */
 export function playMusic(wanted: Music): void {
   track = wanted
   followMusic()
 }
 
-function openPlayer(name: Music): Player | null {
-  const url = dropIn(`audio/bgm-${name}.mp3`)
-  if (!url) return null
-  const audio = new Audio(url)
-  audio.loop = true
+/** Has the piece that is made here hurry a little, from its next bar on. */
+export function setTension(isHigh: boolean): void {
+  isTense = isHigh
+}
+
+function openPlayer(name: Music): Player {
   const gain = context!.createGain()
   gain.gain.value = 0
+  gain.connect(context!.destination)
+  const url = dropIn(`audio/bgm-${name}.mp3`)
+  return { gain, isPlaying: false, ...(url ? recording(url, gain) : band(name, gain)) }
+}
+
+function recording(url: string, output: GainNode): Pick<Player, 'start' | 'stop'> {
+  const audio = new Audio(url)
+  audio.loop = true
   // Volume goes through the context, because phones ignore that of the element.
-  context!.createMediaElementSource(audio).connect(gain).connect(context!.destination)
-  return { audio, gain, isPlaying: false }
+  context!.createMediaElementSource(audio).connect(output)
+  return { start: () => void audio.play().catch(() => {}), stop: () => audio.pause() }
+}
+
+/** Plays it live, bar by bar. */
+function band(name: Music, output: GainNode): Pick<Player, 'start' | 'stop'> {
+  let timer: ReturnType<typeof setInterval> | undefined
+  let bar = 0
+  let barAt = 0
+  const goOn = () => {
+    const now = context!.currentTime
+    if (barAt > now + AHEAD_SEC) return
+    // After a break, or when the page was too busy: later, but in time.
+    barAt = Math.max(barAt, now + 0.06)
+    const seconds = barSeconds(name, isTense)
+    for (const note of notesOf(name, bar, isTense, Math.random)) strike(context!, output, note, barAt + (note.at / 4) * seconds)
+    bar++
+    barAt += seconds
+  }
+  return {
+    start: () => {
+      if (timer !== undefined) return
+      goOn()
+      timer = setInterval(goOn, 200)
+    },
+    stop: () => {
+      clearInterval(timer)
+      timer = undefined
+    },
+  }
 }
 
 /** Brings the music to what is wanted right now: which piece, how loud, or none at all. */
 function followMusic(): void {
   if (context?.state !== 'running') return
-  const wanted = loudness.music > 0 && !globalThis.document?.hidden ? track : null
+  const wanted = loudness.music > 0 && !isHidden() ? track : null
   let delay = 0
   for (const [name, player] of players) {
     if (name === wanted || !player.isPlaying) continue
     player.isPlaying = false
     fade(player.gain, 0, 0)
-    setTimeout(() => player.isPlaying || player.audio.pause(), FADE_MS)
+    setTimeout(() => player.isPlaying || player.stop(), FADE_MS)
     // One after the other: two pieces at once would only be noise.
     delay = FADE_MS / 1000
   }
   if (!wanted) return
   const player = players.get(wanted) ?? openPlayer(wanted)
-  if (!player) return
   players.set(wanted, player)
-  if (!player.isPlaying) player.audio.play().catch(() => {})
+  if (!player.isPlaying) player.start()
   player.isPlaying = true
   fade(player.gain, 0.6 * loudness.music, delay)
 }

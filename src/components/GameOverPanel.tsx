@@ -41,7 +41,7 @@ export default function GameOverPanel({ game, state, onFold }: { game: Multiplay
     <section
       role="dialog"
       aria-labelledby="result"
-      className="sheet absolute top-1/2 left-1/2 z-26 grid max-h-[calc(100dvh-1rem)] w-[min(34rem,calc(100%-1rem))] -translate-1/2 justify-items-center gap-3 overflow-y-auto px-6 max-sm:portrait:px-4.5 pt-5 pb-7 motion-safe:animate-lay-down sm:px-9 landscape:max-lg:w-[42rem] landscape:max-lg:grid-cols-[9rem_1fr] landscape:max-lg:gap-x-6 landscape:max-lg:gap-y-2 landscape:max-lg:pt-4 landscape:max-lg:pb-5"
+      className="sheet absolute top-1/2 left-1/2 z-26 grid max-h-[calc(100%-1rem)] w-[min(34rem,calc(100%-1rem))] -translate-1/2 justify-items-center gap-3 overflow-y-auto px-6 max-sm:portrait:px-4.5 pt-5 pb-7 motion-safe:animate-lay-down sm:px-9 landscape:max-lg:w-[min(42rem,calc(100%-1rem))] landscape:max-lg:grid-cols-[9rem_1fr] landscape:max-lg:gap-x-6 landscape:max-lg:gap-y-2 landscape:max-lg:pt-4 landscape:max-lg:pb-5"
     >
       <TokenFigure token={winner.token} className="w-28 max-sm:portrait:w-20 landscape:max-lg:row-span-2 landscape:max-lg:w-full landscape:max-lg:self-center" />
       <h2 id="result" className="text-center text-2xl leading-tight font-extrabold text-balance text-brick max-sm:portrait:text-xl lg:text-3xl landscape:max-lg:text-lg">

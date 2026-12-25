@@ -1,5 +1,6 @@
-import { Bot, DoorOpen, Shirt, Users } from 'lucide-react'
+import { Bot, DoorOpen, Download, Shirt, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useInstall } from '../hooks/useInstall'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
 import type { SoundSettings } from '../hooks/useSound'
@@ -22,6 +23,7 @@ export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Mult
   const [isJoining, setIsJoining] = useState(game.roomCode !== null)
   const roomCode = parseRoomCode(code)
   const isConnecting = game.status === 'CONNECTING'
+  const install = useInstall()
 
   const join = (event: FormEvent) => {
     event.preventDefault()
@@ -129,6 +131,12 @@ export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Mult
                 Tủ đồ
               </button>
             </div>
+            {install && (
+              <button type="button" className="btn btn-switch justify-self-center px-4 text-[15px]" onClick={install}>
+                <Download aria-hidden size={18} />
+                Cài App
+              </button>
+            )}
           </div>
         )
       }

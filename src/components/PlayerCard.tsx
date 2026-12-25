@@ -49,7 +49,7 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
     <li
       aria-current={isOnTurn}
       style={{ '--primary': faded(primary), '--tint': faded(tileTint) } as CSSProperties}
-      className={`@container absolute w-46 transition-[scale] duration-200 has-[button:is(:hover,:focus)]:z-28 aria-[current=true]:scale-104 lg:w-60 portrait:w-[calc(50%-0.75rem)] portrait:max-w-60 portrait:max-sm:aria-[current=true]:scale-102 ${corner.card}`}
+      className={`@container absolute w-46 transition-[scale] duration-200 has-[button:is(:hover,:focus)]:z-28 aria-[current=true]:scale-104 landscape:max-[44rem]:w-40 lg:w-60 portrait:w-[calc(50%-0.75rem)] portrait:max-w-60 portrait:max-sm:aria-[current=true]:scale-102 ${corner.card}`}
     >
       <div className={`rounded-xl bg-(--primary) py-[3px] pr-[3px] pl-1.5 transition-[box-shadow] ${isOnTurn ? 'shadow-lifted' : 'shadow-card'}`}>
         <div className={`game-card p-[5px] @min-[14rem]:p-2 ${bankrupt ? 'text-ink-soft brightness-95' : ''}`}>

@@ -10,21 +10,25 @@ vi.mock('../../assets/dropIns', () => ({ dropIn: (path: string) => (files.has(pa
 
 let engine: Engine
 let touch: () => void
+/** After `document.visibilityState` has changed. */
+let show: () => void
 
 /** A fresh engine in a page that has whatever is in `browser`. */
 async function open(browser: Record<string, unknown>) {
-  const listeners: (() => void)[] = []
-  vi.stubGlobal('addEventListener', (_: string, listener: () => void) => listeners.push(listener))
+  const [touches, shows]: (() => void)[][] = [[], []]
+  vi.stubGlobal('addEventListener', (type: string, listener: () => void) => (type === 'visibilitychange' ? shows : touches).push(listener))
   for (const [name, value] of Object.entries(browser)) vi.stubGlobal(name, value)
   vi.resetModules()
   engine = await import('../soundEngine')
   engine.prepareSound()
-  touch = () => listeners.forEach((listener) => listener())
+  touch = () => touches.forEach((listener) => listener())
+  show = () => shows.forEach((listener) => listener())
 }
 
 /** Notes down when every oscillator and every burst of noise starts. */
 function fakeAudio() {
   const starts: number[] = []
+  const contexts: { state: string; currentTime: number }[] = []
   const node = (): object =>
     new Proxy({ connect: (next: object) => next, start: (at: number) => starts.push(at), stop: () => {} } as Record<string, unknown>, {
       get: (known, key: string) => (known[key] ??= { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, value: 0 }),
@@ -41,8 +45,12 @@ function fakeAudio() {
     createMediaElementSource = node
     createBuffer = () => ({ getChannelData: () => new Float32Array(100) })
     resume = async () => void (this.state = 'running')
+    suspend = async () => void (this.state = 'suspended')
+    constructor() {
+      contexts.push(this)
+    }
   }
-  return { AudioContext, starts }
+  return { AudioContext, starts, contexts }
 }
 
 function fakeVoices(...langs: string[]) {
@@ -168,19 +176,60 @@ describe('music', () => {
     expect([...playing]).toEqual([LOBBY])
   })
 
-  it('is silence without its file', async () => {
+  it('is played live without its file, bar by bar, until something else is wanted', async () => {
     const { Audio, playing } = fakePlayer()
+    const { AudioContext, starts, contexts } = fakeAudio()
+    const listen = (seconds: number) => {
+      starts.length = 0
+      for (let ms = 0; ms < seconds * 1000; ms += 100) {
+        contexts[0].currentTime += 0.1
+        vi.advanceTimersByTime(100)
+      }
+      return starts.length
+    }
     files.add(LOBBY)
-    await open({ AudioContext: fakeAudio().AudioContext, Audio })
+    await open({ AudioContext, Audio })
     engine.playMusic('match')
+    expect(contexts).toEqual([])
     touch()
     await vi.advanceTimersByTimeAsync(0)
-    expect([...playing]).toEqual([])
+    expect(listen(10)).toBeGreaterThan(40)
+    expect(Math.min(...starts)).toBeGreaterThan(10)
+    // The one from a file takes over.
     engine.playMusic('lobby')
     expect([...playing]).toEqual([LOBBY])
+    listen(1)
+    expect(listen(5)).toBe(0)
     engine.playMusic('match')
-    vi.advanceTimersByTime(500)
+    expect(listen(5)).toBeGreaterThan(10)
     expect([...playing]).toEqual([])
+    engine.setLoudness(MUTE)
+    listen(1)
+    expect(listen(5)).toBe(0)
+  })
+
+  it('stands still for as long as nobody can see the page', async () => {
+    const { AudioContext, starts, contexts } = fakeAudio()
+    const document = { visibilityState: 'visible' }
+    await open({ AudioContext, document })
+    engine.playMusic('lobby')
+    touch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts.length).toBeGreaterThan(0)
+    document.visibilityState = 'hidden'
+    show()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(contexts[0].state).toBe('suspended')
+    starts.length = 0
+    contexts[0].currentTime += 5
+    engine.playSound('COIN')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(starts).toEqual([])
+    document.visibilityState = 'visible'
+    show()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(contexts[0].state).toBe('running')
+    expect(starts.length).toBeGreaterThan(0)
   })
 })
 

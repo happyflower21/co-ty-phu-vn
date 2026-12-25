@@ -3,8 +3,9 @@
 /* Room for two columns: a large screen, or a phone held sideways. */
 @custom-variant wide (@media (width >= 64rem) or ((width >= 40rem) and (orientation: landscape)));
 
-/* A phone held upright, less what the browser takes for itself: too low for sheets above the lower two cards. */
-@custom-variant low (@media (orientation: portrait) and (height < 50rem));
+/* A phone held upright, less what the browser takes for itself, or the notch where there is no browser around the page:
+   too low for sheets above the lower two cards. */
+@custom-variant low (@media (orientation: portrait) and ((height < 50rem) or ((display-mode: standalone) and (height < 56rem))));
 
 /* A phone, whichever way it is held: no room for much on the board itself. */
 @custom-variant tight (@media (width < 40rem) or (height < 35rem));
@@ -190,6 +191,11 @@
 }
 
 @layer base {
+  html {
+    /* A second tap on a price tag sells; it must not zoom into the page. Nor does pulling at a card load it anew. */
+    touch-action: manipulation;
+    overscroll-behavior: none;
+  }
   body {
     min-height: 100dvh;
     background:
@@ -202,6 +208,32 @@
     outline: 3px solid var(--color-ink);
     outline-offset: 2px;
   }
+}
+
+/* Clear of the notch and of the bar along the lower edge of a phone. */
+@utility safe-inset {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+@utility safe-page {
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  @variant sm {
+    padding-inline: max(24px, env(safe-area-inset-left, 0px)) max(24px, env(safe-area-inset-right, 0px));
+  }
+}
+/* What comes up right below the bar at the top of the match, wherever that is. */
+@utility below-bar {
+  --bar: 4.25rem;
+  @variant portrait {
+    --bar: 14.75rem;
+    @media (width >= 472px) {
+      --bar: 17.25rem;
+    }
+  }
+  top: calc(var(--bar) + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  max-height: calc(100dvh - var(--bar) - 0.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
 }
 
 /* Materials. The light comes from the upper left, so shade and shadow fall to the lower right,

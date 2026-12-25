@@ -29,7 +29,7 @@ export default function SettingsMenu({ sound, table }: Props) {
       <div
         id="settings"
         popover="auto"
-        className={`sheet fixed mx-auto w-max max-w-[calc(100vw-1rem)] gap-1 px-5 pt-6 pb-5 text-left text-ink open:grid sm:px-7 ${table ? 'inset-x-0 top-17 bottom-auto max-h-[calc(100dvh-4.75rem)] overflow-y-auto portrait:top-59 portrait:max-h-none portrait:min-[472px]:top-69' : 'inset-0 my-auto h-fit'}`}
+        className={`sheet fixed mx-auto w-max max-w-[calc(100vw-1rem)] gap-1 px-5 pt-6 pb-5 text-left text-ink open:grid sm:px-7 ${table ? 'inset-x-0 below-bar' : 'inset-0 my-auto h-fit'}`}
       >
         {table && (
           <div role="group" aria-label="Góc nhìn" className="mb-1.5 flex gap-2">

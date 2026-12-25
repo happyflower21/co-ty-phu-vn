@@ -4,8 +4,9 @@
 - Vite + React 19 + TypeScript + Tailwind CSS v4 + Lucide React
 - Test: Vitest (bắt buộc PASS 100% cho `src/engine/`)
 - Multiplayer: PeerJS (WebRTC P2P, Host-Authoritative) + Google STUN (`stun:stun.l.google.com:19302`)
-- Sound: Web Audio API tổng hợp cơ học (mỗi bộ xúc xắc một tiếng riêng, chuông khi đổ đôi, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc, trống hội) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nhạc nền là file tùy chọn (`bgm-lobby.mp3` ở trang chủ, tủ đồ và phòng chờ; `bgm-match.mp3` trong trận), bắt đầu sau lần chạm đầu tiên, mờ ra 0,5s rồi mờ vào 0,5s khi đổi màn, dừng khi tab bị ẩn. Nút loa tắt tất cả.
-- Deploy: Static build `npm run build` -> `dist/` trên Cloudflare Pages (không cần backend server)
+- Sound: Web Audio API tổng hợp cơ học (mỗi bộ xúc xắc một tiếng riêng, chuông khi đổ đôi, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc, trống hội) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nhạc nền ngũ cung cũng tổng hợp tại chỗ (`src/audio/folkTunes.ts`): đàn tranh 88 BPM ở trang chủ, tủ đồ và phòng chờ; marimba gỗ và mõ 112 BPM trong trận, nhanh hơn một chút khi còn dưới 2 phút hoặc có người đã đủ 2/3 nhóm màu. Có file `bgm-lobby.mp3` / `bgm-match.mp3` thì phát file. Nhạc bắt đầu sau lần chạm đầu tiên, mờ ra 0,5s rồi mờ vào 0,5s khi đổi màn; tab bị ẩn thì mọi âm thanh dừng hẳn. Nút loa tắt tất cả.
+- Deploy: Static build `npm run build` -> `dist/` trên Cloudflare Pages (không cần backend server, không cần `_redirects`: game chỉ có một trang, mã phòng nằm ở `?room=`). Mọi đường dẫn đều tương đối (`base: './'`).
+- PWA: `manifest.webmanifest`, `favicon.svg`, `icon-192.png`, `icon-512.png` và `sw.js` trong `public/`. Service worker chỉ đăng ký ở bản build, chỉ đụng tới file của chính game (PeerJS, máy chủ khác và mọi thứ không phải GET đi thẳng ra mạng), trang luôn lấy bản mới nhất trước, mất mạng vẫn chơi được với máy. Mỗi bản build có bộ nhớ đệm riêng, bản mới lên thì bản cũ tự xóa.
 
 ## 2. Phong cách Đồ họa & Mỹ thuật (Craft & Tabletop — Không mùi AI)
 - **Chủ đề:** Sài Gòn – Hà Nội ban ngày tươi sáng, ấm áp (như mô hình sa bàn thủ công đặt trên bàn gỗ).
@@ -41,7 +42,7 @@
 
 - **Nhận ra chủ đất từ xa bằng 3 lớp:** nền giấy của ô đổi sang `tileTint` với viền `primary` (chưa có chủ là kem `#FFFDF7`); mái ngói, mái hiên, khung cửa và bệ của công trình sơn theo màu chủ; đế quân cờ và thẻ người chơi ở góc cùng màu đó. Không dùng cột cờ. Đủ Monopoly thì cả nhóm ô có thêm viền vàng đồng.
 - **Công trình & Quân cờ:**
-  - **File tùy chọn** (danh sách và cách xuất: `public/ASSETS_README.txt`): mô hình `public/models/*.glb` (nén Draco được, bộ giải nén ở `public/draco/`) và ảnh linh vật `public/avatars/` được ưu tiên khi có; thiếu hoặc hỏng thì dùng mô hình và SVG thủ công có sẵn. `src/assets/dropIns.ts` biết sẵn file nào có từ lúc build nên không bao giờ hỏi máy chủ file không tồn tại. `src/scene/assetLoader.ts` tải mỗi file một lần, co cho vừa chỗ và không che tên đất, đặt đáy chạm đất, nhuộm vật liệu `OwnerTint` theo màu chủ. Đế quân cờ và bệ nhà luôn là của game để giữ màu chủ.
+  - **File tùy chọn** (danh sách và cách xuất: `public/ASSETS_README.txt`): mô hình `public/models/*.glb` (nén Draco được, bộ giải nén ở `public/draco/`) và ảnh linh vật `public/avatars/` được ưu tiên khi có; thiếu hoặc hỏng thì dùng mô hình và SVG thủ công có sẵn. `src/assets/dropIns.ts` biết sẵn file nào có từ lúc build nên không bao giờ hỏi máy chủ file không tồn tại. `src/scene/assetLoader.ts` tải mỗi file một lần, co cho vừa chỗ và không che tên đất, đặt đáy chạm đất, nhuộm vật liệu `OwnerTint` theo màu chủ. Bệ nhà luôn là của game để giữ màu chủ; quân cờ từ file thì đứng thẳng trên bàn, trong một vòng mảnh màu người chơi thay cho đế.
   - 4 trạng thái của ô đất đã có chủ: Cấp 0 hàng rào gỗ thấp + biển chủ đất → Cấp 1 nhà nhỏ mái ngói → Cấp 2 biệt thự 2 tầng có mái hiên → Cấp 3 khách sạn mái cong (riêng `Landmark 81` là tháp thu nhỏ).
   - 6 quân cờ miniature có đế tròn: Robot Nón Lá vỏ đồng, Xe Cub/Dream Đỏ, Bát Phở Gốm Sứ, Phin Cà Phê Sữa Đá, Rồng Con Đồng Cổ, Xích Lô Gỗ.
   - Ô `Thăm Tù / Trong Tù` có 2 vùng: người bị giam đứng trong khung song sắt, người ghé thăm đứng ở lối đi mép ngoài.
@@ -115,7 +116,7 @@
 - **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera.
 
 ## 6. Màn hình
-- **Sảnh chính:** hồ sơ (tên, đã chơi, thắng, tỉ lệ thắng) và 4 nút `Tạo phòng mới`, `Vào phòng bằng mã`, `Chơi với máy`, `Tủ đồ`.
+- **Sảnh chính:** hồ sơ (tên, đã chơi, thắng, tỉ lệ thắng) và 4 nút `Tạo phòng mới`, `Vào phòng bằng mã`, `Chơi với máy`, `Tủ đồ`. Trình duyệt cho cài thì có thêm nút nhỏ `Cài App`, cài rồi hoặc đang mở như ứng dụng thì ẩn.
 - **Cài đặt** (nút thanh trượt ở trang chủ, phòng chờ và trong trận): hai thanh `Nhạc nền (BGM)` và `Hiệu ứng (SFX)`; trong trận có thêm góc nhìn, camera và cảnh nền. Nút loa bên cạnh tắt tiếng ngay.
 - **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay. Mỗi bộ xúc xắc ghi rõ chất liệu và hiệu ứng, nút `Tung thử` nằm ngay trong khung xem trước.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.
@@ -133,4 +134,5 @@
   - Hàng huy hiệu, rê chuột hoặc chạm để đọc giải thích: thiếu tiền trả nợ, mất kết nối, `Tù 1/3`, chuỗi đổ đôi `×1` / `×2`, Giấy Thoát Tù (`×2`), Lễ Hội, Cúp Điện. Huy hiệu mới nảy nhẹ vào chỗ. Quá nhiều cùng lúc thì bớt số `×2`, còn chật nữa thì xếp chồng nhau, không tràn khỏi thẻ.
   - Tới lượt: thẻ nhô lên, nhãn `Tới lượt` và thanh đếm giờ dọc mép dưới.
 - **Kết quả:** bảng Hạng 1 / 2 / 3 / 4 với huy chương vàng, bạc, đồng, trạng thái (`Người chiến thắng` / `Trụ tới hết ván` / `Phá sản ở lượt X`), số nhóm màu và tổng tài sản.
-- **Điện thoại dọc, màn hình thấp:** các bảng hỏi và thẻ ô đất bung ra từ mép dưới, tạm phủ 2 thẻ dưới; không gì được che mất chữ hay nút của chúng.
+- **Điện thoại dọc, màn hình thấp:** các bảng hỏi và thẻ ô đất bung ra từ mép dưới, tạm phủ 2 thẻ dưới; không gì được che mất chữ hay nút của chúng. Bảng nào cao hơn màn hình thì cuộn bên trong.
+- **Tai thỏ và thanh vuốt:** bàn cờ phủ kín màn hình, mọi thứ bấm được nằm trong `safe-area-inset` (`safe-inset`, `safe-page`, `below-bar` trong `index.css`). Một ngón xoay bàn, hai ngón phóng to, chạm hai lần không làm trang bị zoom.

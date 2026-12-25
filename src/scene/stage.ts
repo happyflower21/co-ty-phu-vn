@@ -394,7 +394,7 @@ export class Stage {
     }
 
     const { clientWidth: width, clientHeight: height } = this.host
-    this.callouts.place(this.camera, { width, height, top: this.clearing.offsetTop - 10 })
+    this.callouts.place(this.camera, { width, height, top: this.clearing.getBoundingClientRect().top - 10 })
 
     const isDrifting = this.scenery?.root.visible === true && !isCalm()
     if (!this.isDirty && !(isDrifting && now - this.drawnAt >= DRIFT_FRAME_MS)) return

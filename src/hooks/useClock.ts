@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { completeColors, WINNING_COLORS } from '../engine/reducer'
+import type { GameState } from '../engine/types'
 import type { NewsItem } from '../network/multiplayerGame'
-import { matchSeconds } from '../network/pace'
+import { ENDING_SEC, matchSeconds } from '../network/pace'
 
 /** Long enough to read one line of news. */
 const READ_MS = 900
@@ -20,6 +22,19 @@ export function useSecondsLeft(endsAt: number | null): number | null {
 /** The same for the clock of the match. */
 export function useMatchSeconds(startedAt: number | null, limitSec: number | null): number | null {
   return useSyncExternalStore(everyTick, () => startedAt && matchSeconds(startedAt, limitSec, Date.now()))
+}
+
+/** Whether the match may be over soon: the time is running out, or somebody is one color short of winning. */
+export function isTense({ phase, rules, players }: GameState, startedAt: number | null, now: number, colorsOf: (playerId: string) => number): boolean {
+  if (phase === 'LOBBY' || phase === 'GAME_OVER') return false
+  const limitSec = rules.matchDurationSec
+  if (limitSec !== null && startedAt !== null && matchSeconds(startedAt, limitSec, now) < ENDING_SEC) return true
+  return !rules.survivalMode && players.some(({ id, bankrupt }) => !bankrupt && colorsOf(id) >= WINNING_COLORS - 1)
+}
+
+/** Only renders anew when that changes. */
+export function useTension(state: GameState | null, startedAt: number | null): boolean {
+  return useSyncExternalStore(everyTick, () => state !== null && isTense(state, startedAt, Date.now(), (id) => completeColors(state, id).length))
 }
 
 /** The news whose time has come, oldest first. */

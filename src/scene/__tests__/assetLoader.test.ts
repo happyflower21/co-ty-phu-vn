@@ -40,6 +40,14 @@ describe('a model from a file', () => {
     model.traverse((part) => part instanceof Mesh && expect([part.castShadow, part.receiveShadow]).toEqual([true, true]))
   })
 
+  it('may only touch the ground where there is some for it, but be wider further up', () => {
+    const widthOf = (...parts: Mesh[]) => new Box3().setFromObject(fitted(new Group().add(...parts), [0.6, 0.9, 0.6], '#ffffff', Infinity, 0.2)!).getSize(new Vector3()).x
+    const [foot, hat] = [block('foot', [3, 6, 4], [7, 3, 0]), block('hat', [10, 1, 10], [7, 6.5, 0])]
+    // Half of the diagonal of the foot is 2.5.
+    expect(widthOf(foot)).toBeCloseTo((3 * 0.2) / 2.5)
+    expect(widthOf(foot, hat)).toBeCloseTo(0.6)
+  })
+
   it('wears the color of its owner only where it is meant to, and lends it to nobody else', () => {
     const file = new Group().add(block('wall', [1, 1, 1], [0, 0, 0]), block('Roof_OwnerTint.001', [1, 1, 1], [0, 1, 0]))
     const [red, blue] = ['#c9332b', '#2469b3'].map((color) => fitted(file.clone(), [1, 1, 1], color)!)

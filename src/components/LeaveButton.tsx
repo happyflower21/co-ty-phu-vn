@@ -32,7 +32,7 @@ export default function LeaveButton({ game, isIcon = false }: Props) {
         <div
           id="leave"
           popover="auto"
-          className="sheet fixed inset-x-0 top-17 bottom-auto mx-auto w-72 gap-3 px-7 py-6 text-ink open:grid portrait:top-59 portrait:min-[472px]:top-69"
+          className="sheet fixed inset-x-0 below-bar mx-auto w-72 gap-3 px-7 py-6 text-ink open:grid"
         >
           <p>{consequence}</p>
           <div className="flex gap-3">

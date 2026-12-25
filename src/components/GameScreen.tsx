@@ -141,7 +141,7 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
   const clearing = CLEARING[isDeciding && hasAutoCamera ? 'DECISION' : picks ? (hasPanel ? 'PICK_PANEL' : 'PICK') : hasPanel ? 'PANEL' : 'WHOLE']
 
   return (
-    <div className="fixed inset-0 overflow-hidden">
+    <div className="fixed safe-inset">
       <h1 className="sr-only">Cờ Tỷ Phú Việt Nam</h1>
       <Board3DCanvas
         state={state}
@@ -202,7 +202,7 @@ export default function GameScreen({ game, state, sound }: { game: Multiplayer; 
         className={`portrait:absolute portrait:inset-x-2 portrait:bottom-33 portrait:z-26 portrait:mx-auto portrait:grid portrait:max-w-xl portrait:gap-2 low:gap-px portrait:min-[472px]:bottom-42 ${isCovered ? 'low:bottom-2' : ''}`}
       >
         <div
-          className={`pointer-events-none absolute z-10 grid place-items-center text-center landscape:top-16 landscape:right-3 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:inset-x-0 portrait:bottom-full ${selectedTile === null ? 'landscape:left-3' : 'landscape:left-[29rem] landscape:lg:left-3 portrait:pb-2'}`}
+          className={`pointer-events-none absolute z-10 grid place-items-center text-center landscape:top-16 landscape:right-3 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:inset-x-0 portrait:bottom-full ${selectedTile === null ? 'landscape:left-3' : 'landscape:left-[min(29rem,calc(100%-14.25rem))] landscape:lg:left-3 portrait:pb-2'}`}
         >
           {!isShowing && !isDeciding && !hasPanel && (!isOver || folded) && (
             <TurnPrompt
@@ -259,7 +259,7 @@ function ActionPanel({ game, state, isCrowded }: { game: Multiplayer; state: Gam
   // On a low screen, an open deed leaves room for a single line.
   const spare = isCrowded && !trade ? 'low:hidden' : ''
   return (
-    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down tight:gap-x-4 tight:px-4 landscape:absolute landscape:z-27 landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-24.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
+    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down tight:gap-x-4 tight:px-4 landscape:absolute landscape:z-27 landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-24.5rem)] landscape:max-[44rem]:w-[calc(100%-21.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
       {(choice === 'FESTIVAL' || choice === 'BLACKOUT') && (
         <div
           className={`h-18 w-28 flex-none rounded-lg p-1.5 tight:hidden ${spare}`}
@@ -308,7 +308,7 @@ function TileCard(props: {
   const myId = game.myId!
   return (
     <section
-      className={`landscape:absolute landscape:left-2 landscape:z-26 landscape:w-60 landscape:max-lg:top-2 landscape:max-lg:has-[table]:w-112 landscape:lg:bottom-42 ${isHidden ? 'portrait:hidden' : ''}`}
+      className={`landscape:absolute landscape:left-2 landscape:z-26 landscape:w-60 landscape:max-lg:top-2 landscape:max-lg:has-[table]:w-[min(28rem,calc(100%-14.75rem))] landscape:lg:bottom-42 ${isHidden ? 'portrait:hidden' : ''}`}
     >
       <select
         aria-label="Xem một ô trên bàn cờ"

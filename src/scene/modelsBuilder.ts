@@ -100,16 +100,24 @@ function topped(kit: Kit, model: Group | null, y: number, work: () => void): Gro
   return whole
 }
 
-/** One of the six miniatures from the lobby, in the round. Its base is in the color of whatever its player owns. */
+/**
+ * One of the six miniatures from the lobby, in the round. Its base is in the color of whatever its player owns.
+ * A model from a file stands on the table by itself, with only a thin ring of that color around it.
+ */
 export function buildFigure(paints: Paints, token: Token): Group {
   const kit = new Kit()
   const r = BASE_RADIUS
   const { primary: color } = TOKEN_INK[token]
+  const model = modelOf(token.toLowerCase() as Lowercase<Token>, [0.56, 0.76, 0.56], color, undefined, r - 0.032)
+  if (model) {
+    kit.turned(paints.glaze, [[r - 0.022, 0], [r - 0.018, 0.009], [r + 0.002, 0.009], [r + 0.008, 0]], [0, 0, 0], { color, sides: 48 })
+    return kit.build().add(model)
+  }
   kit.turned(paints.glaze, [[r - 0.03, 0], [r - 0.005, 0], [r + 0.008, 0.016], [r + 0.006, 0.05], [r - 0.006, 0.066]], [0, 0, 0], { color, sides: 40 })
   kit.turned(paints.metal, [[r - 0.006, 0.066], [r - 0.012, 0.076], [r - 0.028, 0.076], [r - 0.032, 0.066]], [0, 0, 0], { color: '#e6bd72', sides: 40 })
   kit.turned(paints.glaze, [[r - 0.03, 0.066], [r - 0.045, 0.074], [0, BASE_TOP]], [0, 0, 0], { color, sides: 32 })
-  const model = modelOf(token.toLowerCase() as Lowercase<Token>, [0.56, 0.7, 0.56], color)
-  return topped(kit, model, BASE_TOP, () => FIGURES[token](kit, paints))
+  FIGURES[token](kit, paints)
+  return kit.build()
 }
 
 const COPPER = '#c97d49'

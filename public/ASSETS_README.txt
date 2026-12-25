@@ -1,6 +1,6 @@
 CỜ TỶ PHÚ VIỆT NAM: CÁC FILE CÓ THỂ THẢ THÊM
 
-Thiếu file nào cũng được: game tự dùng mô hình, tranh vẽ có sẵn, còn nhạc thì im lặng.
+Thiếu file nào cũng được: game tự dùng mô hình, tranh vẽ và nhạc có sẵn.
 Tên file phải đúng từng chữ, toàn chữ thường.
 Khi chạy "npm run dev": thả file vào là trang tự nạp lại.
 Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" rồi mới đăng.
@@ -8,7 +8,7 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
 
 1. MÔ HÌNH 3D: public/models/*.glb
 
-  Quân cờ (đặt trên đế tròn màu người chơi):
+  Quân cờ (không kèm đế, vì game tự vẽ một vòng mảnh màu người chơi quanh chân):
     robot.glb              Robot Nón Lá
     cub.glb                Xe Cub Đỏ
     pho.glb                Bát Phở
@@ -55,7 +55,7 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     Đuôi .webp, vuông 512 x 512, nền trong suốt. Thiếu file thì game dùng hình vẽ sẵn.
 
 
-4. NHẠC NỀN: public/audio/
+4. NHẠC NỀN: public/audio/ (thiếu thì game tự gảy nhạc ngũ cung)
 
     bgm-lobby.mp3          Trang chủ, tủ đồ và phòng chờ
     bgm-match.mp3          Trong trận

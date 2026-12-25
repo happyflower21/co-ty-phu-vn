@@ -23,7 +23,7 @@ export default function TileDeedPopover({ state, myId, tile, onClose, children }
     // A phone held sideways is too low for one column.
     <article
       aria-labelledby="deed"
-      className="sheet relative grid gap-2 px-5 pt-4 pb-5 landscape:max-lg:gap-x-5 landscape:max-lg:has-[table]:grid-cols-[1fr_12.5rem]"
+      className="sheet relative grid gap-2 px-5 pt-4 pb-5 landscape:max-lg:gap-x-5 landscape:max-lg:has-[table]:grid-cols-[minmax(7rem,1fr)_minmax(0,12.5rem)]"
     >
       {deed && (
         <span

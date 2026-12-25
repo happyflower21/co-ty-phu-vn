@@ -9,7 +9,7 @@ export default function StartBanner({ state, myId, onSkip }: { state: GameState;
   return (
     <section
       aria-labelledby="start"
-      className="absolute inset-x-0 top-1/2 z-30 grid -translate-y-1/2 justify-items-center gap-3 border-y-4 border-brass bg-paper px-3 pt-5 pb-6 shadow-card motion-safe:animate-unroll landscape:max-lg:gap-1.5 landscape:max-lg:py-3"
+      className="fixed inset-x-0 top-1/2 z-30 grid -translate-y-1/2 justify-items-center gap-3 border-y-4 border-brass bg-paper px-3 pt-5 pb-6 shadow-card motion-safe:animate-unroll landscape:max-lg:gap-1.5 landscape:max-lg:py-3"
     >
       <h2 id="start" className="text-center text-3xl leading-tight font-extrabold text-brick lg:text-4xl">
         Trận đấu bắt đầu!

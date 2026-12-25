@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from gradio_client import Client, handle_file
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC, TMP = ROOT / "public", ROOT / "tmp_assets"
@@ -26,20 +26,22 @@ FIGURE_STYLE = (
     "proportions, warm daytime studio lighting, clean soft colors, centered single object, slight 3/4 front view, full "
     "body visible, solid pure white background #FFFFFF, no floor shadow, no text, no watermark"
 )
+# Nothing below them: the game puts every figure on a base of its own, in the color of its player.
 AVATARS = {
     "robot": "Cute retro copper miniature robot wearing a traditional Vietnamese woven straw conical hat (non la) and "
-    "holding a tiny lantern, friendly warm eyes, round antique brass pedestal base, ",
+    "holding a tiny lantern, friendly warm eyes, both feet planted firmly and flat, directly on a plain white surface, no pedestal, no base, ",
     "cub": "Cute vintage Vietnamese red and cream Honda Super Cub motorbike with round headlight and brown leather seat, "
-    "standing neatly on a round antique brass pedestal base, ",
+    "standing upright and steady with both wheels directly on a plain white surface, no pedestal, no base, ",
     "pho": "Steaming Vietnamese Pho noodle soup in a traditional blue-and-white Bat Trang ceramic porcelain bowl with "
-    "beef slices, green herbs, and a pair of wooden chopsticks resting on top, standing on a round antique brass "
-    "pedestal base, ",
+    "beef slices, green herbs, and a pair of wooden chopsticks resting on top, the foot of the bowl sitting firmly and "
+    "flat, directly on a plain white surface, no pedestal, no base, ",
     "phin": "Traditional Vietnamese aluminum coffee drip filter (phin ca phe) perched on top of a small ribbed glass "
-    "filled with layered brown iced coffee and white condensed milk, resting on a round antique brass pedestal base, ",
+    "filled with layered brown iced coffee and white condensed milk, the bottom of the glass standing firmly and flat, "
+    "directly on a plain white surface, no pedestal, no base, ",
     "dragon": "Adorable little Vietnamese golden-bronze dragon statue inspired by Ly dynasty art with tiny emerald mane "
-    "accents, curled playfully sitting upright on a round antique brass pedestal base, ",
+    "accents, curled playfully sitting upright, paws and belly resting firmly, directly on a plain white surface, no pedestal, no base, ",
     "cyclo": "Charming traditional Vietnamese wooden passenger cyclo rickshaw with a folded teal-green cloth canopy and "
-    "warm red seat cushion, standing neatly on a round antique brass pedestal base, ",
+    "warm red seat cushion, standing steady with all three wheels directly on a plain white surface, no pedestal, no base, ",
 }
 ICON_STYLE = (
     "handcrafted painted clay tabletop board game icon, chunky simple shape readable at a very small size, warm daytime "
@@ -52,7 +54,6 @@ ICONS = {
     "gold-coin": "One thick embossed antique gold coin with a square hole in the middle, old Vietnamese coin style, ",
     "warning-pin": "Red wooden rubber stamp with a turned wooden handle and an exclamation mark, ",
 }
-HOLLOW = {"gold-coin"}
 MODELS = {
     "go-gate": "Miniature traditional Vietnamese three-arched village gate with curved red tiled roofs, front view, ",
     "parking-pavilion": "Miniature open Vietnamese communal pavilion with a curved red tiled roof on wooden pillars, ",
@@ -136,38 +137,6 @@ def is_whole(file: Path) -> bool:
         return False
 
 
-def cut_out(source: Path) -> Image.Image:
-    """Takes the white ground and the faint shadow on it away from around the thing, and all empty borders."""
-    picture = Image.open(source).convert("RGB")
-    width, height = picture.size
-    red, green, blue = picture.split()
-    lightest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
-    # 255 for whatever is as light as paper and has as little color.
-    bright = darkest.point(lambda level: 255 if level > 188 else 0)
-    ground = ImageChops.darker(bright, ImageChops.subtract(lightest, darkest).point(lambda level: 255 if level < 16 else 0))
-    # The same inside of the thing stays, except for the hole in the coin.
-    starts = [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)]
-    for start in [*starts, (width // 2, height // 2)] if source.stem in HOLLOW else starts:
-        if ground.getpixel(start) == 255:
-            ImageDraw.floodfill(ground, start, 128)
-    # Specks of the ground, and the outermost pixels of the thing, which still have some white in them.
-    mask = ground.point(lambda level: 0 if level == 128 else 255).filter(ImageFilter.MedianFilter(7))
-    mask = mask.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
-    picture.putalpha(mask)
-    return picture.crop(mask.getbbox())
-
-
-def save_picture(source: Path, target: Path, stands: bool, size: int = 512) -> None:
-    """Figures stand on the lower edge. Icons hover in the middle."""
-    thing = cut_out(source)
-    thing.thumbnail((size, size), Image.Resampling.LANCZOS)
-    sheet = Image.new("RGBA", (size, size))
-    sheet.paste(thing, ((size - thing.width) // 2, size - thing.height if stands else (size - thing.height) // 2))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(target, quality=88)
-
-
 def make(target: Path, ways, *order) -> bool:
     """Asks one Space after the other. What is there already stays, and nothing is ever left half written."""
     if is_whole(target):
@@ -197,11 +166,15 @@ def paint(name: str, prompt: str) -> Path | None:
     return original if make(original, PAINTERS, prompt) else None
 
 
-def make_pictures(folder: str, prompts: dict[str, str], style: str, stands: bool) -> list[Path]:
+def finish(script: str, *names: str) -> None:
+    subprocess.run([shutil.which("node") or "node", ROOT / "scripts" / script, *names], check=False)
+
+
+def make_pictures(folder: str, prompts: dict[str, str], style: str) -> list[Path]:
     targets = [PUBLIC / folder / f"{name}.webp" for name in prompts]
-    for target, (name, prompt) in zip(targets, prompts.items()):
-        if not is_whole(target) and (original := paint(name, prompt + style)):
-            save_picture(original, target, stands)
+    missing = [target.stem for target in targets if not is_whole(target)]
+    if painted := [name for name in missing if paint(name, prompts[name] + style)]:
+        finish("cut-out.mjs", *painted)
     return targets
 
 
@@ -211,7 +184,7 @@ def make_models() -> list[Path]:
     for target, (name, prompt) in zip(targets, prompts.items()):
         if not is_whole(target) and (original := paint(name, prompt)):
             make(TMP / "raw_glb" / f"{name}.glb", SCULPTORS, original)
-    subprocess.run([shutil.which("node") or "node", ROOT / "scripts" / "optimize-glb.mjs"], check=False)
+    finish("optimize-glb.mjs")
     return targets
 
 
@@ -224,8 +197,8 @@ def make_music() -> list[Path]:
 
 KINDS = {
     "music": make_music,
-    "avatars": lambda: make_pictures("avatars", AVATARS, FIGURE_STYLE, True),
-    "icons": lambda: make_pictures("icons", ICONS, ICON_STYLE, False),
+    "avatars": lambda: make_pictures("avatars", AVATARS, FIGURE_STYLE),
+    "icons": lambda: make_pictures("icons", ICONS, ICON_STYLE),
     "models": make_models,
 }
 
