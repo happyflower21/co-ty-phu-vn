@@ -120,12 +120,13 @@ describe('sound', () => {
 })
 
 describe('recordings', () => {
-  /** A page with these files, and what is played from them: which, when, and how loud the music is after each change. */
+  /** A page with these files, and what is played from them: which, from when, until when if it is cut off, and every volume that something fades to. */
   const broken = new Set<string>()
   async function withFiles(...names: string[]) {
     for (const name of names) files.add(`audio/${name}.mp3`)
     const asked: string[] = []
     const played: [name: string, at: number][] = []
+    const stopped: typeof played = []
     const volumes: number[] = []
     const { AudioContext, starts, contexts } = fakeAudio()
     class Recorder extends AudioContext {
@@ -134,7 +135,7 @@ describe('recordings', () => {
         return { name: bytes, duration: 4 }
       }
       createBufferSource = () => {
-        const source = { buffer: null as { name?: string } | null, connect: (next: object) => next, start: (at: number) => (source.buffer?.name ? played.push([source.buffer.name, at]) : starts.push(at)), stop() {} }
+        const source = { buffer: null as { name?: string } | null, connect: (next: object) => next, start: (at: number) => (source.buffer?.name ? played.push([source.buffer.name, at]) : starts.push(at)), stop: (at: number) => source.buffer?.name && stopped.push([source.buffer.name, at]) }
         return source as never
       }
     }
@@ -151,7 +152,7 @@ describe('recordings', () => {
     })
     touch()
     await vi.advanceTimersByTimeAsync(0)
-    return { asked, played, volumes, starts, contexts }
+    return { asked, played, stopped, volumes, starts, contexts }
   }
 
   it('take the place of what is made here, and nobody asks for those that are not there', async () => {
@@ -203,9 +204,38 @@ describe('recordings', () => {
     // The next one starts before the first is over: it alone decides when the music comes back.
     engine.playSound('OPENING', 2000)
     vi.advanceTimersByTime(5900)
-    expect(volumes).toEqual([0.3, 0.09, 0.3, 0, 0.09])
+    // Twice more to 0: that is each fanfare making way for the next one.
+    expect(volumes).toEqual([0.3, 0.09, 0.3, 0, 0, 0, 0.09])
     vi.advanceTimersByTime(100)
     expect(volumes.at(-1)).toBe(0.3)
+  })
+
+  it('of a fanfare are cut off as soon as somebody leaves for the lobby, or for the next match', async () => {
+    const { stopped, volumes, contexts } = await withFiles('bgm-lobby', 'bgm-match', 'fanfare-win')
+    for (const [next, now] of [['lobby', 10], ['match', 20]] as const) {
+      contexts[0].currentTime = now
+      stopped.length = 0
+      // The end of a match: the screen plays its fanfare, and only then does the music go.
+      engine.playSound('FANFARE')
+      engine.playMusic(null)
+      vi.advanceTimersByTime(1000)
+      expect(stopped).toEqual([])
+      volumes.length = 0
+      engine.playMusic(next)
+      expect(stopped).toEqual([['audio/fanfare-win.mp3', now + 0.25]])
+      // The fanfare goes down, and the music comes up at once instead of waiting for the other three seconds.
+      expect(volumes).toEqual([0, 0.3])
+      vi.advanceTimersByTime(5000)
+      expect(volumes).toEqual([0, 0.3])
+    }
+  })
+
+  it('of one fanfare make way for another', async () => {
+    const { played, stopped } = await withFiles('fanfare-start', 'fanfare-win')
+    engine.playSound('OPENING')
+    engine.playSound('FANFARE')
+    expect(played.map(([name]) => name)).toEqual(['audio/fanfare-start.mp3', 'audio/fanfare-win.mp3'])
+    expect(stopped).toEqual([['audio/fanfare-start.mp3', 10.25]])
   })
 })
 

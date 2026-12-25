@@ -99,6 +99,8 @@ export function setLoudness(wanted: typeof loudness): void {
 
 export type { Music }
 const FADE_MS = 500
+/** Somebody has left: a fanfare has to make way sooner than that. */
+const CUT_MS = 250
 /** Bars are written down this long before they are heard, which a busy page needs. */
 const AHEAD_SEC = 0.6
 
@@ -115,11 +117,24 @@ let isTense = false
 /** What a fanfare leaves of the music, from 0 to 1. */
 let share = 1
 let hushTimers: ReturnType<typeof setTimeout>[] = []
+/** The last one that was played from its file. */
+let fanfare: { source: AudioBufferSourceNode; gain: GainNode } | null = null
 
 /** Goes over to another piece, or to none, or starts as soon as the page has been touched. */
 export function playMusic(wanted: Music | null): void {
   track = wanted
+  // It belongs to the screen that has just been left. The end of a match asks for no music, and must not lose its own.
+  if (wanted) cutFanfare()
   followMusic()
+}
+
+function cutFanfare(): void {
+  hushTimers.forEach(clearTimeout)
+  share = 1
+  if (!fanfare) return
+  fade(fanfare.gain, 0, 0, CUT_MS)
+  fanfare.source.stop(context!.currentTime + CUT_MS / 1000)
+  fanfare = null
 }
 
 /** Has the piece that is made here hurry a little, from its next bar on. */
@@ -134,7 +149,6 @@ function hush(left: number, delay: number, seconds: number): void {
       share = to
       followMusic()
     }, after * 1000)
-  hushTimers.forEach(clearTimeout)
   hushTimers = [turn(left, delay), turn(1, delay + seconds)]
 }
 
@@ -203,11 +217,11 @@ function followMusic(): void {
   fade(player.gain, 0.6 * loudness.music * share, delay)
 }
 
-function fade({ gain }: GainNode, to: number, delay: number): void {
+function fade({ gain }: GainNode, to: number, delay: number, ms = FADE_MS): void {
   const now = context!.currentTime
   gain.cancelScheduledValues(now)
   gain.setValueAtTime(gain.value, now + delay)
-  gain.linearRampToValueAtTime(to, now + delay + FADE_MS / 1000)
+  gain.linearRampToValueAtTime(to, now + delay + ms / 1000)
 }
 
 // ---------- Instruments ----------
@@ -385,10 +399,14 @@ function replay(sound: Sound, recording: AudioBuffer, at: number): void {
   lastStarts.set(recording, at)
   const source = context!.createBufferSource()
   source.buffer = recording
-  source.connect(output)
   source.start(at)
   const left = HUSHED[sound]
-  if (left !== undefined) hush(left, at - context!.currentTime, recording.duration)
+  if (left === undefined) return void source.connect(output)
+  cutFanfare()
+  const gain = context!.createGain()
+  source.connect(gain).connect(output)
+  fanfare = { source, gain }
+  hush(left, at - context!.currentTime, recording.duration)
 }
 
 /** A wooden figure hops along: every step is one knock, and each a little brighter than the one before. */

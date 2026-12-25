@@ -62,9 +62,9 @@ Bản đưa lên mạng: thả file xong phải chạy lại "npm run build" r�
     bgm-lobby.mp3          Trang chủ, tủ đồ và phòng chờ
     bgm-match.mp3          Trong trận, dừng khi ván kết thúc
 
-  Nhạc hiệu ngắn (YuE 2), phát một lần:
-    fanfare-start.mp3      Kéo rèm "Trận đấu bắt đầu!", nhạc nền tự nhỏ lại tới khi phát xong. Nên dài 3 đến 5 giây.
-    fanfare-win.mp3        Mở bảng kết quả. Nên dài 5 đến 10 giây.
+  Nhạc hiệu ngắn, phát một lần, dừng ngay khi rời màn hình (đã có cả hai, tổng hợp bằng script; thay bằng bản YuE 2 lúc nào cũng được):
+    fanfare-start.mp3      Kéo rèm "Trận đấu bắt đầu!", nhạc nền tự nhỏ lại tới khi phát xong. Dài 6 đến 8 giây.
+    fanfare-win.mp3        Mở bảng kết quả. Dài 12 đến 15 giây.
 
   Tiếng động (SFX), nạp sẵn vào bộ nhớ nên cắt sát, không để khoảng lặng ở đầu:
     sfx-dice.mp3           Xúc xắc Ngà Cổ Điển và Gỗ Trắc Sơn Mài. Gốm Lam Bát Tràng và Rồng Vàng giữ tiếng riêng.
@@ -97,9 +97,26 @@ TỰ TẠO FILE BẰNG SCRIPT (tùy chọn, cần Python 3 và mạng)
 
     Chỉ tạo một loại: thêm music, avatars, icons hoặc models vào cuối lệnh.
     Tranh trên thẻ chỉ tạo khi được gọi tên: thêm --only cards vào cuối lệnh.
-    Nhạc hiệu và tiếng động chưa có trong script này, bạn tự tạo rồi thả vào public/audio/.
+    Tiếng động chưa có trong script này, bạn tự tạo rồi thả vào public/audio/. Nhạc hiệu thì xem phần dưới.
     File nào có rồi thì giữ nguyên, nên hết lượt miễn phí trong ngày thì hôm sau chạy lại lệnh cũ là làm tiếp.
     Có token Hugging Face thì được nhiều lượt hơn: đặt vào biến môi trường HF_TOKEN trước khi chạy, đừng ghi vào file.
+
+
+NHẠC HIỆU: TỔNG HỢP LẠI HOẶC THAY BẰNG BẢN TỪ YUE 2
+
+    Hai bản đang dùng do script viết ra từng nốt: đàn tranh, sáo trúc, phách gỗ, trống hội, chiêng đồng. Muốn sửa giai điệu
+    hay nhịp thì sửa trong scripts/synth-fanfare.py rồi chạy:
+    .venv-assets\Scripts\python -m pip install numpy               Một lần
+    .venv-assets\Scripts\python scripts\synth-fanfare.py win       Hoặc start. Lệnh này ghi đè win_raw.wav trong tmp_assets/raw_audio/
+    .venv-assets\Scripts\python scripts\trim-fanfare.py win
+
+    Thay bằng bản từ YuE 2: đặt file thô vào tmp_assets/raw_audio/, tên win_raw và start_raw, đuôi nào cũng được (.mp3, .wav, .flac), rồi chạy:
+    .venv-assets\Scripts\python -m pip install imageio-ffmpeg       Một lần, nếu máy chưa có ffmpeg
+    .venv-assets\Scripts\python scripts\trim-fanfare.py
+    File thô của script vẫn nằm đó: file .wav cùng tên thì ghi đè lên, còn .mp3 và .flac để cạnh nó sẽ được lấy trước.
+    Script tự lấy đoạn sôi động nhất, chỉnh về khoảng -14 LUFS, nén MP3 128 kbps và ghi vào public/audio/.
+    Nó không nghe được lời hát, nên bạn nghe lại. Muốn đoạn khác thì tự chỉ giây bắt đầu:
+    .venv-assets\Scripts\python scripts\trim-fanfare.py win --from 41.5
 
 
 BIẾN MÔ HÌNH THÔ TỪ HUNYUAN3D THÀNH ĐỒ THỦ CÔNG (cần Blender 4.2 trở lên)
