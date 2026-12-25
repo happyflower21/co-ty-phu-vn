@@ -98,6 +98,7 @@ export function deedWorth(s: GameState, playerId: string, index: number): number
 
 /** Whether the player would win on the spot by getting hold of this deed. */
 function winsWith(s: GameState, playerId: string, index: number): boolean {
+  if (s.rules.survivalMode) return false
   const deed = { ...s.properties[index], ownerId: playerId, mortgaged: false }
   return completeColors({ ...s, properties: { ...s.properties, [index]: deed } }, playerId).length >= WINNING_COLORS
 }
@@ -203,7 +204,7 @@ function wantsBuyout(s: GameState, bot: Player, style: Style): boolean {
   const price = buyoutPrice(s, tile)
   const missing = setOf(tile).filter((i) => s.properties[i].ownerId !== ownerId).length
   // One color short of winning: this is the moment to break into what the owner has, or is about to have.
-  if (missing <= 1 && completeColors(s, ownerId!).length === WINNING_COLORS - 1) {
+  if (!s.rules.survivalMode && missing <= 1 && completeColors(s, ownerId!).length === WINNING_COLORS - 1) {
     return bot.cash - price >= style.reserve / 3
   }
   const worth = deedWorth(s, bot.id, tile) + builtCost(tile, level)

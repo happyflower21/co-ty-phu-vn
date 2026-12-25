@@ -23,7 +23,7 @@ export default function TileDeedPopover({ state, myId, tile, onClose, children }
     // A phone held sideways is too low for one column.
     <article
       aria-labelledby="deed"
-      className="sheet relative grid gap-2 px-5 pt-4 pb-5 landscape:max-lg:gap-x-5 landscape:max-lg:has-[table]:grid-cols-2"
+      className="sheet relative grid gap-2 px-5 pt-4 pb-5 landscape:max-lg:gap-x-5 landscape:max-lg:has-[table]:grid-cols-[1fr_12.5rem]"
     >
       {deed && (
         <span
@@ -50,10 +50,10 @@ export default function TileDeedPopover({ state, myId, tile, onClose, children }
           <tbody>
             {rentRows(state, tile).map(({ label, rent, isCurrent }) => (
               <tr key={label} aria-current={isCurrent} className="border-t border-print aria-[current=true]:bg-river-deep">
-                <th scope="row" className={`px-1.5 py-1 text-left text-[15px] ${isCurrent ? 'font-extrabold' : 'font-medium'}`}>
+                <th scope="row" className={`px-1 py-1 text-left text-[15px] low:py-0.5 ${isCurrent ? 'font-extrabold' : 'font-medium'}`}>
                   {label}
                 </th>
-                <td className="px-1.5 py-1 text-right font-extrabold tabular-nums">{rent}</td>
+                <td className="px-1 py-1 text-right font-extrabold tabular-nums low:py-0.5">{rent}</td>
               </tr>
             ))}
           </tbody>
@@ -61,7 +61,7 @@ export default function TileDeedPopover({ state, myId, tile, onClose, children }
       )}
       {deed?.kind === 'STREET' && (
         // A low screen has no room for it, and the buttons name the price that counts.
-        <p className="text-sm leading-snug text-ink-soft landscape:max-lg:hidden">
+        <p className="text-sm leading-snug text-ink-soft landscape:max-lg:hidden low:hidden">
           {isMonopoly(state, tile) && 'Độc quyền nên tiền thuê đã nhân đôi. '}
           Giá xây từng cấp {deed.buildCosts.map(money).join(', ')}.
         </p>

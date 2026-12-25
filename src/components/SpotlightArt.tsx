@@ -92,8 +92,8 @@ const ART: Record<Exclude<Art, 'AHEAD' | 'BACK'>, ReactNode> = {
       <g transform="rotate(-7 120 70)">
         <path d="M38 34h164v24a12 12 0 0 0 0 24v24H38V82a12 12 0 0 0 0-24z" fill={PAPER} />
         <path d="M50 44h140v52H50z" fill="none" stroke={RED} strokeWidth="2.4" />
-        <text x="120" y="80" fontSize="29" fill={RED} stroke="none" {...FONT}>
-          MIỄN TÙ
+        <text x="120" y="79" fontSize="25" fill={RED} stroke="none" {...FONT}>
+          THOÁT TÙ
         </text>
       </g>
       <g transform="translate(150 117) rotate(-16)" fill={GOLD}>

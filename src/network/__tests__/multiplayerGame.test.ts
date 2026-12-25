@@ -388,11 +388,11 @@ describe('playing', () => {
     expect(host.view.state!.properties[HA_GIANG].ownerId).toBe(b.view.myId)
   })
 
-  it('counts turns and the game down on every screen', () => {
+  it('times turns and the game on every screen', () => {
     const { host, b } = game()
     const left = (tab: Tab) =>
-      [tab.view.turnEndsAt, tab.view.matchEndsAt].map((time) => time && Math.round((time - Date.now()) / 100) / 10)
-    expect(left(host)).toEqual([18, 903]) // 15 s and 15 min, after 3.2 s of opening, 0.2 s of which are over
+      [tab.view.turnEndsAt, tab.view.matchStartedAt].map((time) => time && Math.round((time - Date.now()) / 100) / 10)
+    expect(left(host)).toEqual([18, 3]) // 15 s after the 3.2 s of opening, 0.2 s of which are over
     expect(left(b)).toEqual(left(host))
     rollOneAndTwo()
     host.play({ type: 'ROLL_DICE' })

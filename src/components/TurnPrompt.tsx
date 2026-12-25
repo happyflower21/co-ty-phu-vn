@@ -46,7 +46,7 @@ export default function TurnPrompt({ game, state, folded, isCrowded }: Props) {
   const isWorthSaying =
     phase === 'ROLL' ? actor.inJail || doublesCount > 0 : OWNABLE_TILES.some((i) => properties[i].ownerId === myId)
   return (
-    <div className="grid justify-items-center gap-3 motion-safe:animate-lay-down">
+    <div className="flex flex-col items-center gap-3 motion-safe:animate-lay-down portrait:gap-2">
       <button
         type="button"
         disabled={game.isBlocked}
@@ -60,7 +60,7 @@ export default function TurnPrompt({ game, state, folded, isCrowded }: Props) {
       </button>
       {!folded && isWorthSaying && (
         <p
-          className={`max-w-64 rounded-md bg-paper px-3 py-1.5 text-sm leading-snug font-bold shadow-card lg:max-w-72 lg:text-[15px] ${isCrowded ? 'max-lg:hidden' : ''}`}
+          className={`max-w-64 rounded-md bg-paper px-3 py-1.5 text-sm leading-snug font-bold shadow-card lg:max-w-72 lg:text-[15px] portrait:-order-1 portrait:max-w-full ${isCrowded ? 'max-lg:hidden' : ''}`}
         >
           {situation(state, myId)}
         </p>

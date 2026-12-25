@@ -73,7 +73,7 @@ export interface Card {
 export type Token = 'ROBOT' | 'CUB' | 'PHO' | 'PHIN' | 'DRAGON' | 'CYCLO'
 
 /** Only for show, but everybody at the table sees them roll. */
-export type DiceSet = 'CREAM' | 'VERMILION' | 'CERAMIC' | 'WOOD'
+export type DiceSet = 'CREAM' | 'CERAMIC' | 'WOOD' | 'DRAGON'
 
 /** Hổ báo, Cò đất, Chắc cốp. */
 export type BotPersonality = 'AGGRESSIVE' | 'TRADER' | 'CAUTIOUS'
@@ -93,6 +93,8 @@ export interface Player {
   /** Ids of the get-out-of-jail cards in hand; they stay out of the deck meanwhile. */
   jailCards: string[]
   bankrupt: boolean
+  /** The `GameState.turn` in which the player went bankrupt. */
+  eliminatedAtTurn: number | null
 }
 
 /** What the lobby knows about a player before the game starts. */
@@ -156,8 +158,13 @@ export interface HouseRules {
   /** Landing exactly on GO pays double. */
   doubleGoBonus: boolean
   startingCash: 2000 | 3000 | 5000
-  /** After this many seconds, the richest player wins. The clock itself runs outside of the engine. */
-  matchDurationSec: 900 | 1200 | 1800
+  /**
+   * After this many seconds, the richest player wins; null together with `survivalMode`.
+   * The clock itself runs outside of the engine.
+   */
+  matchDurationSec: 900 | 1200 | 1800 | null
+  /** Played until a single player is not bankrupt: neither the clock nor three colors end the game. */
+  survivalMode: boolean
 }
 
 /** Three colors in one hand, nobody else left, or the most assets when the clock ran out. */
@@ -207,6 +214,8 @@ export interface GameState {
   lastCard: { playerId: string; cardId: string } | null
   /** Free Parking pot; stays 0 when the house rule is off. */
   jackpot: number
+  /** Everybody who went bankrupt, the first one first. */
+  eliminatedOrder: string[]
   winnerId: string | null
   endReason: EndReason | null
   /** What the latest action led to, in order. */

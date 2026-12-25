@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { callOut, playHops, playSound, setSoundOn, type Sound } from '../audio/soundEngine'
-import type { GameEvent, GameState } from '../engine/types'
+import type { DiceSet, GameEvent, GameState } from '../engine/types'
 import type { NewsItem } from '../network/multiplayerGame'
 import { DICE_MS } from '../network/pace'
 import { walkKey, walkOf } from '../scene/layout'
@@ -8,11 +8,13 @@ import { walkKey, walkOf } from '../scene/layout'
 /** From the moment that a house appears above its tile until it has come down on it. */
 const FALL_MS = 430
 
-/** What an event sounds like to one of the players, and how long after it is shown. */
-export function soundsOf(event: GameEvent, myId: string | null): [sound: Sound, delayMs: number][] {
+/** What an event sounds like to one of the players, and how long after it is shown. `set`: the dice of whoever it is about. */
+export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [sound: Sound, delayMs: number][] {
   switch (event.kind) {
-    case 'ROLL':
-      return [['DICE', -DICE_MS]]
+    case 'ROLL': {
+      const [a, b] = event.dice
+      return [[`DICE_${set}`, -DICE_MS], ...(a === b ? [['BELL', 0] as [Sound, number]] : [])]
+    }
     case 'GO':
     case 'JACKPOT':
     case 'SELL':
@@ -47,15 +49,19 @@ export function useSoundtrack(news: NewsItem[], state: GameState, myId: string |
   useEffect(() => setSoundOn(isOn), [isOn])
 
   const lastHeard = useRef(0)
+  const play = useEffectEvent(({ event, showAt }: NewsItem) => {
+    const wait = showAt - Date.now()
+    const { dice } = state.players.find(({ id }) => id === event.playerId)!
+    for (const [sound, delayMs] of soundsOf(event, myId, dice)) playSound(sound, wait + delayMs)
+    if (event.kind === 'ROLL') callOut(event.dice, wait)
+  })
   useEffect(() => {
-    for (const { id, event, showAt } of news) {
-      if (id <= lastHeard.current) continue
-      lastHeard.current = id
-      const wait = showAt - Date.now()
-      for (const [sound, delayMs] of soundsOf(event, myId)) playSound(sound, wait + delayMs)
-      if (event.kind === 'ROLL') callOut(event.dice, wait)
+    for (const item of news) {
+      if (item.id <= lastHeard.current) continue
+      lastHeard.current = item.id
+      play(item)
     }
-  }, [news, myId])
+  }, [news])
 
   const walk = walkKey(state)
   const playWalk = useEffectEvent(() => {

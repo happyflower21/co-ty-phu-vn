@@ -1,7 +1,10 @@
-import { ArrowLeft } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowLeft, Dices } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { playSound, setSoundOn } from '../audio/soundEngine'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
+import { soundsOf } from '../hooks/useSoundtrack'
+import { DICE_MS } from '../network/pace'
 import { DICE_SETS, TOKENS } from '../network/protocol'
 import { ARENA_NAMES, ARENAS, DICE_LOOKS, TOKEN_NAMES } from '../scene/print'
 import type { Exhibit } from '../scene/showcase'
@@ -17,7 +20,7 @@ interface Tab {
   /** What is on show, which is also what has been chosen. */
   exhibit: Exhibit
   picture: ReactNode
-  options: { id: string; name: string; picture: ReactNode; onPick: () => void }[]
+  options: { id: string; name: string; badge?: string; picture: ReactNode; onPick: () => void }[]
 }
 
 const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
@@ -32,7 +35,10 @@ const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
 export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; onClose: () => void }) {
   const { profile } = game
   const [arena, setArena] = useRemembered('arena', ARENAS)
+  const [sound] = useRemembered('sound', ['ON', 'OFF'])
+  useEffect(() => setSoundOn(sound === 'ON'), [sound])
   const [open, setOpen] = useState(0)
+  const [throws, setThrows] = useState(0)
   const tabList = useRef<HTMLDivElement>(null)
 
   const tabs: Tab[] = [
@@ -56,6 +62,7 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
       options: DICE_SETS.map((dice) => ({
         id: dice,
         name: DICE_LOOKS[dice].name,
+        badge: DICE_LOOKS[dice].badge,
         picture: pair(dice, 'w-11 sm:w-12'),
         onPick: () => game.updateProfile({ ...profile, dice }),
       })),
@@ -74,6 +81,11 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
     },
   ]
   const { title, note, exhibit, picture, options } = tabs[open]
+
+  /** As it is going to sound on the board. */
+  const hearThrow = (dice: [number, number]) => {
+    for (const [sound, delayMs] of soundsOf({ kind: 'ROLL', playerId: '', dice }, null, profile.dice)) playSound(sound, DICE_MS + delayMs)
+  }
 
   const move = (event: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
@@ -117,7 +129,15 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
         // As high as the tallest drawer, so that nothing jumps from tab to tab.
         <div className="grid items-center wide:max-lg:sticky wide:max-lg:top-2 lg:min-h-[38.75rem]">
           <div className="relative h-[min(20rem,42dvh)] wide:max-lg:h-[min(20rem,85dvh)] lg:h-[34rem]">
-            <ShowcaseCanvas exhibit={exhibit}>{picture}</ShowcaseCanvas>
+            <ShowcaseCanvas exhibit={exhibit} throws={throws} onThrow={hearThrow}>
+              {picture}
+            </ShowcaseCanvas>
+            {exhibit.kind === 'DICE' && (
+              <button type="button" className="btn absolute bottom-2 left-1/2 -translate-x-1/2" onClick={() => setThrows(throws + 1)}>
+                <Dices aria-hidden size={20} />
+                Tung thử
+              </button>
+            )}
           </div>
         </div>
       }
@@ -126,10 +146,10 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
           <fieldset className="min-w-0">
             <legend className="sr-only">{title}</legend>
             <div className={`grid gap-2.5 ${options.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-              {options.map(({ id, name, picture: small, onPick }) => (
+              {options.map(({ id, name, badge, picture: small, onPick }) => (
                 <label
                   key={id}
-                  className="grid cursor-pointer content-between gap-1.5 rounded-lg border-2 border-print bg-[#fffdf8] px-2 pt-3 pb-2.5 text-center has-checked:border-brick has-checked:bg-[#fbeee0] has-checked:text-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2"
+                  className="grid cursor-pointer content-start gap-1.5 rounded-lg border-2 border-print bg-[#fffdf8] px-2 pt-3 pb-2.5 text-center has-checked:border-brick has-checked:bg-[#fbeee0] has-checked:text-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2"
                 >
                   <input
                     type="radio"
@@ -140,6 +160,11 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
                   />
                   {small}
                   <span className="text-[15px] leading-tight font-bold text-balance">{name}</span>
+                  {badge && (
+                    <span className="mx-auto rounded-md bg-brick px-2 py-1 text-[13px] leading-tight font-bold text-balance text-[#fff3cf]">
+                      {badge}
+                    </span>
+                  )}
                 </label>
               ))}
             </div>

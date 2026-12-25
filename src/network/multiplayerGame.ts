@@ -90,8 +90,8 @@ export interface MultiplayerView {
   auctionEndsAt: number | null
   /** When the host decides for whoever has to. */
   turnEndsAt: number | null
-  /** When the richest player wins. */
-  matchEndsAt: number | null
+  /** When the curtain of the running game opened, or will. */
+  matchStartedAt: number | null
   /** The host has not answered the last move yet, and no other can be sent until it does. */
   isBusy: boolean
   /** Why something did not work, worded for the player. */
@@ -116,7 +116,7 @@ const HOME: Omit<MultiplayerView, 'profile' | 'stats'> = {
   presence: {},
   auctionEndsAt: null,
   turnEndsAt: null,
-  matchEndsAt: null,
+  matchStartedAt: null,
   isBusy: false,
   notice: null,
   pingMs: null,
@@ -429,7 +429,7 @@ export class MultiplayerGame {
       presence,
       auctionEndsAt: sync.auctionMsLeft === null ? null : now + sync.auctionMsLeft,
       turnEndsAt: sync.turnRemainingSec === null ? null : now + sync.turnRemainingSec * 1000,
-      matchEndsAt: sync.matchRemainingSec === null ? null : now + sync.matchRemainingSec * 1000,
+      matchStartedAt: sync.matchElapsedSec === null ? null : now - sync.matchElapsedSec * 1000,
       isBusy: this.pendingMoveId !== null,
       notice: isAnswered ? answer.error : notice,
       news: [...news, ...latest].slice(-NEWS_LINES),

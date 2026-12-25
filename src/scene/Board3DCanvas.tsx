@@ -7,6 +7,8 @@ import { loadFonts } from './textures'
 
 interface Props {
   state: GameState
+  /** Null while the clock of the match stands still. */
+  matchStartedAt: number | null
   /** Whose color the pictures for the panels are taken in. */
   seat: number
   /** Every new object moves the camera there, even back to the view it was already told to show. */
@@ -32,7 +34,8 @@ interface Props {
 
 /** The three-dimensional table. Fills its nearest positioned ancestor. */
 export default function Board3DCanvas(props: Props) {
-  const { state, view, hasAutoCamera, arena, light, hasScenery, selectedTile, clearing } = props
+  const { state, matchStartedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, clearing } = props
+  const { matchDurationSec } = state.rules
   const hostRef = useRef<HTMLDivElement>(null)
   const clearingRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -74,6 +77,7 @@ export default function Board3DCanvas(props: Props) {
   useEffect(() => stage?.setScenery(hasScenery), [stage, hasScenery])
   useEffect(() => stage?.setLight(light), [stage, light])
   useEffect(() => stage?.setAutoCamera(hasAutoCamera), [stage, hasAutoCamera])
+  useEffect(() => stage?.setClock(matchStartedAt, matchDurationSec), [stage, matchStartedAt, matchDurationSec])
   useEffect(() => stage?.sync(state), [stage, state])
   useEffect(() => stage?.look(view.name), [stage, view])
   useEffect(() => stage?.select(selectedTile), [stage, selectedTile])

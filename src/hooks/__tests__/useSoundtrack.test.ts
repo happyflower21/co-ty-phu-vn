@@ -3,7 +3,7 @@ import type { GameEvent } from '../../engine/types'
 import { DICE_MS } from '../../network/pace'
 import { soundsOf } from '../useSoundtrack'
 
-const heard = (event: GameEvent, myId = 'a') => soundsOf(event, myId).map(([sound]) => sound)
+const heard = (event: GameEvent, myId = 'a') => soundsOf(event, myId, 'CREAM').map(([sound]) => sound)
 
 describe('the sound of an event', () => {
   it('is coins for whoever gets the rent, and paying for everybody else', () => {
@@ -21,6 +21,11 @@ describe('the sound of an event', () => {
   })
 
   it('starts with the throw of the dice, which is over by the time that the roll is news', () => {
-    expect(soundsOf({ kind: 'ROLL', playerId: 'a', dice: [3, 4] }, 'a')).toEqual([['DICE', -DICE_MS]])
+    expect(soundsOf({ kind: 'ROLL', playerId: 'a', dice: [3, 4] }, 'a', 'CERAMIC')).toEqual([['DICE_CERAMIC', -DICE_MS]])
+  })
+
+  it('has a bell for a double, but not before the dice lie still', () => {
+    const double: GameEvent = { kind: 'ROLL', playerId: 'b', dice: [4, 4] }
+    expect(soundsOf(double, 'a', 'DRAGON')).toEqual([['DICE_DRAGON', -DICE_MS], ['BELL', 0]])
   })
 })

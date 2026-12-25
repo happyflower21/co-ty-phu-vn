@@ -12,8 +12,11 @@ export const SEA_HALF = 4.5
 export const BOARD_HALF = SEA_HALF + TILE_DEPTH
 /** Turns the square board into a diamond with Xuất Phát at six o'clock. */
 export const BOARD_YAW = -Math.PI / 4
-/** Depth of the color strip, where the houses stand. */
-const STRIP_DEPTH = 0.36
+/**
+ * The bands of a side tile, by their distance from its inner edge: what it costs, the color of its group, its
+ * name, and the ground for buildings. Those stand at the outer edge, so low that they never hide what is printed.
+ */
+export const BANDS = { price: [0, 0.43], group: [0.43, 0.53], name: [0.53, 1.04], site: [1.04, TILE_DEPTH] } as const
 
 export interface Point {
   x: number
@@ -85,10 +88,13 @@ const CORNER_CROWD: readonly (readonly Offset[])[] = [
   [[-0.3, 0], [0.3, 0], [0, 0.38]],
   [[0, -0.34], [-0.34, 0], [0.34, 0], [0, 0.34]],
 ]
-/** Visitors keep to the path that runs around the cell. */
-const VISITORS: readonly Offset[] = [[-0.72, 0], [-0.36, 0.42], [-0.36, -0.42], [0, 0.8]]
-/** Middle of the cell, which fills the inner corner of the jail tile. */
-export const CELL: Offset = [0.44, 0]
+/** The cell fills the inner corner of the jail tile. It stands square to the tile, not to its reader. */
+export const CELL_SIZE = 1.1
+export const CELL: Offset = [(TILE_DEPTH - CELL_SIZE) / Math.SQRT2 - 0.03, 0]
+/** Visitors keep to the path along the two outer edges, and as long as there is room, off its name in the lower one. */
+const VISITORS: readonly Offset[] = [[-0.52, -0.3], [-0.14, -0.68], [-0.02, 0.8], [-0.39, 0.43]]
+/** As far apart as the bars around them allow. */
+const INMATES: readonly Offset[] = [[-0.32, 0], [0.32, 0], [0, 0.32], [0, -0.32]]
 
 type Seated = Pick<Player, 'position' | 'inJail' | 'bankrupt'>
 
@@ -99,15 +105,15 @@ export function standingSpot(players: readonly Seated[], seat: number): Point {
   const rank = players.slice(0, seat).filter(isNeighbour).length
   const count = Math.min(Math.max(players.filter(isNeighbour).length, 1), CROWD.length)
   const spot = spotOf(position)
-  if (position === JAIL_TILE && !inJail) {
-    const [right, down] = VISITORS[rank % VISITORS.length]
-    return onTile(spot, right, down)
+  if (inJail) {
+    const [right, down] = count > 1 ? INMATES[rank % INMATES.length] : [0, 0]
+    return onTile(spot, CELL[0] + right, CELL[1] + down)
   }
+  if (position === JAIL_TILE) return onTile(spot, ...VISITORS[rank % VISITORS.length])
   const crowd = (spot.isCorner ? CORNER_CROWD : CROWD)[count - 1]
   const [right, down] = crowd[rank % crowd.length]
-  if (inJail) return onTile(spot, CELL[0] + right * 0.8, CELL[1] + down * 0.8)
-  // Corners carry their building at the back, side tiles their houses along the inner edge.
-  return onTile(spot, right, down + (spot.isCorner ? 0.4 : (-spot.inner * STRIP_DEPTH) / 2))
+  // Corners carry their building at the back. On side tiles, one row fits between the name and the sea.
+  return onTile(spot, right, down + (spot.isCorner ? 0.4 : spot.inner * (count > 2 ? 0.33 : 0.58)))
 }
 
 // ---------- Moving ----------

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DICE_MS } from '../../network/pace'
+import { DICE_BOUNCES, DICE_MS } from '../../network/pace'
+import { DICE_SETS } from '../../network/protocol'
 
 type Engine = typeof import('../soundEngine')
 
@@ -89,8 +90,16 @@ describe('sound', () => {
     engine.playHops(3, 1000, 500)
     const knocks = [...new Set(starts.map((at) => Math.round(at * 100) / 100))]
     expect(knocks).toEqual([11.38, 12.38, 13.38])
-    starts.length = 0
-    engine.playSound('DICE')
+  })
+
+  it.each(DICE_SETS)('has the dice %s heard exactly when they are seen to hit the table', async (set) => {
+    const { AudioContext, starts } = fakeAudio()
+    await open({ AudioContext })
+    touch()
+    engine.playSound(`DICE_${set}`)
+    // The first of the two is 90 ms ahead of the other, as on the board.
+    const hits = DICE_BOUNCES.flatMap((share) => [90, 0].map((lead) => Math.round(10_000 + share * DICE_MS - lead)))
+    expect(new Set(starts.map((at) => Math.round(at * 1000)))).toEqual(new Set(hits))
     expect(Math.max(...starts)).toBeLessThan(10 + DICE_MS / 1000)
   })
 })

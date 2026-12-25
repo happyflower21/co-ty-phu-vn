@@ -1,9 +1,10 @@
+import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
 
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
 
-export type Sound = 'DICE' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
+export type Sound = `DICE_${DiceSet}` | 'BELL' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
 
 let context: AudioContext | null = null
 let output: GainNode
@@ -86,13 +87,47 @@ function pluck(at: number, pitch: number, volume = 0.26): void {
 /** The scale of the đàn tranh. */
 const STRINGS = [587, 659, 784, 880, 988, 1175, 1319, 1568]
 
-const RECIPES: Record<Sound, (at: number) => void> = {
-  DICE(at) {
+/** Two dice bounce until they lie still. The one that comes down first is a little lower in pitch. */
+const rolling =
+  (knock: (at: number, volume: number, pitch: number, isFirst: boolean) => void) =>
+  (at: number): void => {
     for (const [i, share] of DICE_BOUNCES.entries()) {
-      for (const lead of [0.09, 0]) {
-        const [hit, volume] = [at + (share * DICE_MS) / 1000 - lead, 0.7 / 1.9 ** i]
-        hiss(hit, [2700 - lead * 4000, 1900], 0.045, volume, 2.5)
-        tone(hit, [520 - lead * 900, 310], 0.06, volume * 0.6, 'triangle')
+      for (const lead of [0.09, 0]) knock(at + (share * DICE_MS) / 1000 - lead, 0.7 / 1.9 ** i, lead ? 0.86 : 1, i === 0 && lead > 0)
+    }
+  }
+
+const RECIPES: Record<Sound, (at: number) => void> = {
+  DICE_CREAM: rolling((at, volume, pitch) => {
+    hiss(at, [2700 * pitch, 1900], 0.045, volume, 2.5)
+    tone(at, [520 * pitch, 310], 0.06, volume * 0.6, 'triangle')
+  }),
+  /** The clear ring of thin porcelain. */
+  DICE_CERAMIC: rolling((at, volume, pitch) => {
+    for (const [partial, share] of [[1, 0.4], [1.83, 0.22], [2.76, 0.12]]) {
+      tone(at, [2620 * pitch * partial * 1.01, 2620 * pitch * partial], 0.17, volume * share)
+    }
+    hiss(at, [6200, 4800], 0.02, volume * 0.5, 2)
+  }),
+  /** Heavy rosewood on a thick board. */
+  DICE_WOOD: rolling((at, volume, pitch) => {
+    tone(at, [262 * pitch, 128], 0.12, volume * 1.1, 'triangle')
+    tone(at, [610 * pitch, 380], 0.045, volume * 0.4, 'triangle')
+    hiss(at, [900, 520], 0.05, volume * 0.6, 1.2)
+  }),
+  /** Solid metal, and under its first blow the deep voice of a bronze drum. */
+  DICE_DRAGON: rolling((at, volume, pitch, isFirst) => {
+    for (const [partial, share] of [[1, 0.34], [2.32, 0.18], [4.25, 0.08]]) {
+      tone(at, [930 * pitch * partial * 1.02, 930 * pitch * partial], 0.15, volume * share)
+    }
+    hiss(at, [3400, 2100], 0.03, volume * 0.5, 2)
+    if (!isFirst) return
+    for (const [drum, share, seconds] of [[98, 0.5, 1.3], [147, 0.34, 1], [235, 0.22, 0.7], [312, 0.12, 0.5]]) tone(at, [drum * 1.05, drum], seconds, share)
+  }),
+  /** For a double. */
+  BELL(at) {
+    for (const [i, pitch] of [1047, 1319, 1568].entries()) {
+      for (const [partial, volume, seconds] of [[1, 0.2, 0.9], [2, 0.1, 0.6], [3.01, 0.06, 0.4], [4.2, 0.03, 0.25]]) {
+        tone(at + i * 0.11, [pitch * partial, pitch * partial], seconds, volume)
       }
     }
   },

@@ -7,6 +7,8 @@ import { DICE_MS } from '../../network/pace'
 import {
   BOARD_HALF,
   BOARD_YAW,
+  CELL,
+  CELL_SIZE,
   DIE_FACES,
   DIE_TURNS,
   frameBoard,
@@ -21,6 +23,7 @@ import {
   walkOf,
   type Point,
 } from '../layout'
+import { BASE_RADIUS } from '../modelsBuilder'
 
 const TILES = BOARD.map((_, i) => i)
 const Y = new Vector3(0, 1, 0)
@@ -84,6 +87,7 @@ describe('the 40 tiles', () => {
 })
 
 describe('figures at rest', () => {
+  const PRISONER = { position: JAIL_TILE, inJail: true, bankrupt: false }
   const at = (...tiles: number[]) => tiles.map((position) => ({ position, inJail: false, bankrupt: false }))
 
   it('stand on their own tile, also in a crowd', () => {
@@ -107,12 +111,22 @@ describe('figures at rest', () => {
     expect(standingSpot([...at(7), { position: 7, inJail: false, bankrupt: true }], 0)).toEqual(alone)
     expect(standingSpot(at(7, 7), 0)).not.toEqual(alone)
 
-    const prisoner = { position: JAIL_TILE, inJail: true, bankrupt: false }
-    const table = [prisoner, ...at(JAIL_TILE)]
-    const [inside, outside] = [standingSpot(table, 0), standingSpot(table, 1)]
-    expect(inside).toEqual(standingSpot([prisoner], 0))
-    // The cell is at the inner corner of the tile, the visitors' path at the outer one.
-    expect(Math.hypot(inside.x, inside.z)).toBeLessThan(Math.hypot(outside.x, outside.z))
+    const table = [{ ...PRISONER }, ...at(JAIL_TILE)]
+    expect(standingSpot(table, 0)).toEqual(standingSpot([PRISONER], 0))
+  })
+
+  it('are behind bars in jail and clear of them on a visit, however many there are', () => {
+    const cell = onTile(spotOf(JAIL_TILE), ...CELL)
+    /** From the middle of the cell, which stands square to the board, to the farther of two walls. */
+    const reach = ({ x, z }: Point) => Math.max(Math.abs(x - cell.x), Math.abs(z - cell.z))
+    for (let inside = 0; inside <= 4; inside++) {
+      const table = [...Array.from({ length: inside }, () => PRISONER), ...at(...Array.from({ length: 4 - inside }, () => JAIL_TILE))]
+      for (const [seat, { inJail }] of table.entries()) {
+        const place = reach(standingSpot(table, seat))
+        if (inJail) expect(place, `prisoner ${seat} of ${inside}`).toBeLessThan(CELL_SIZE / 2 - BASE_RADIUS)
+        else expect(place, `visitor ${seat - inside}`).toBeGreaterThan(CELL_SIZE / 2 + BASE_RADIUS)
+      }
+    }
   })
 })
 

@@ -1,5 +1,5 @@
 import type { GameState } from '../engine/types'
-import { SEAT_INK } from '../scene/print'
+import { TOKEN_INK } from '../scene/print'
 import TokenFigure from './TokenFigure'
 
 /** Across the whole table when the curtain opens: who plays, and in which order. */
@@ -19,8 +19,8 @@ export default function StartBanner({ state, myId, onSkip }: { state: GameState;
           <li key={seat} className="grid min-w-0 flex-1 basis-0 justify-items-center text-center sm:max-w-40">
             <TokenFigure token={players[seat].token} className="w-16 lg:w-24" />
             <span
-              className="mt-1 grid size-7 place-items-center rounded-full font-extrabold text-paper"
-              style={{ background: SEAT_INK[seat] }}
+              className="mt-1 grid size-8 place-items-center rounded-full border-4 bg-[#fffdf8] font-extrabold"
+              style={{ borderColor: TOKEN_INK[players[seat].token].primary }}
             >
               {i + 1}
             </span>

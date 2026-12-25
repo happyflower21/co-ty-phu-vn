@@ -20,9 +20,11 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { GameState } from '../engine/types'
-import { buildBoard, FRAME_HALF, TRAY_RADIUS } from './boardBuilder'
+import { clockText, LAST_MINUTE, matchSeconds } from '../network/pace'
+import { buildBoard, FRAME_HALF, SEA_Y, TRAY_RADIUS } from './boardBuilder'
 import { Kit } from './kit'
 import { BOARD_YAW, frameBoard, tileAt, type Framing } from './layout'
+import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena } from './print'
 import { Pieces } from './pieces'
@@ -35,7 +37,7 @@ export type Light = 'day' | 'dusk'
 const { degToRad, lerp, smootherstep } = MathUtils
 
 /** Seen from the front at six o'clock, except for the flat view, which has the edges upright instead. */
-const VIEWS: Record<View | 'chase', { theta: number; phi: number; fov: number }> = {
+export const VIEWS: Record<View | 'chase', { theta: number; phi: number; fov: number }> = {
   diamond: { theta: 0, phi: degToRad(46), fov: 30 },
   // The same board from nearer by, along with whoever is walking.
   chase: { theta: 0, phi: degToRad(51), fov: 30 },
@@ -66,7 +68,7 @@ const FRAMED: Record<View | 'chase', Vector3[]> = {
 }
 
 /** For pictures of what `lookOf` numbers: how far away the camera is, and how high it aims. */
-const PORTRAITS = [[2.6, 0.12], [2.4, 0.15], [2.9, 0.22], [3.7, 0.35], [5.1, 0.58]] as const
+const PORTRAITS = [[1.9, 0.14], [1.7, 0.16], [1.95, 0.2], [2.25, 0.25], [2.15, 0.27]] as const
 /** As wide as the widest place for them. Narrower ones cut off some of the lawn at the sides. */
 const PORTRAIT_SIZE = { width: 1088, height: 340 }
 
@@ -74,6 +76,8 @@ const FLIGHT_MS = 900
 /** How long the camera stays after the last thing to see up close, and after the viewer has let go of the board. */
 const LINGER_MS = 900
 const RETURN_MS = 1200
+/** Pixels: just enough to feel the weight of the dice. */
+const JOLT = 5
 /** The river and the clouds are slow enough for half the usual frames. */
 const DRIFT_FRAME_MS = 30
 const DRIFT_SHADOW_MS = 300
@@ -108,12 +112,17 @@ export class Stage {
   private readonly sky: Mesh<SphereGeometry, MeshBasicMaterial>
   private readonly board: Group
   private readonly pieces: Pieces
+  private readonly clock: ReturnType<typeof buildClock>
+  private match: { startedAt: number | null; limitSec: number | null } = { startedAt: null, limitSec: null }
+  private secondsShown = -1
   private readonly river = buildRiver()
   private scenery: Scenery | null = null
   private room: WebGLRenderTarget | null = null
 
   private view: View | null = null
   private shift = { x: 0, y: 0 }
+  /** What dice that hit the table add to it. */
+  private jolt = 0
   private flight: { from: Pose; to: Pose; startsAt: number } | null = null
   /** The camera has not been touched since it got to the current view. */
   private isUntouched = true
@@ -155,9 +164,13 @@ export class Stage {
     shadowMap.autoUpdate = false
 
     this.paints = mixPaints(arena)
-    this.board = buildBoard(this.paints, { pixelsPerTile: isHandheld ? 224 : 384 })
-    this.pieces = new Pieces(this.paints, state)
+    const pixelsPerTile = isHandheld ? 224 : 384
+    this.board = buildBoard(this.paints, { pixelsPerTile })
+    this.pieces = new Pieces(this.paints, state, pixelsPerTile)
     this.board.add(this.pieces.root)
+    // In the near corner of the sea, where there is nothing behind it but water.
+    this.clock = buildClock(this.paints)
+    this.clock.root.position.set(0, SEA_Y, 4.62)
     this.sky = new Mesh(
       new SphereGeometry(150, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       new MeshBasicMaterial({ side: BackSide, fog: false, toneMapped: false, depthWrite: false }),
@@ -165,7 +178,7 @@ export class Stage {
     // One and the same color, so that nothing shows where the river ends and the sky begins.
     const haze = new Fog(0)
     Object.assign(this.scene, { fog: haze, background: haze.color })
-    this.scene.add(this.board, this.river.root, this.sky, this.sun)
+    this.scene.add(this.board, this.clock.root, this.river.root, this.sky, this.sun)
 
     this.sun.castShadow = true
     Object.assign(this.sun.shadow, { radius: 3, normalBias: 0.02, bias: -0.0002 })
@@ -233,6 +246,12 @@ export class Stage {
     this.isOnSpot = state.phase === 'MOVING' || ['BUY', 'UPGRADE', 'BUYOUT'].includes(state.choice ?? '')
     this.pieces.sync(state)
     this.redraw()
+  }
+
+  /** Without a start, the clock stands still. */
+  setClock(startedAt: number | null, limitSec: number | null): void {
+    this.match = { startedAt, limitSec }
+    if (this.secondsShown < 0) this.showTime(limitSec ?? 0)
   }
 
   select(tile: number | null): void {
@@ -313,6 +332,12 @@ export class Stage {
     // Including the frame in which something has come to rest.
     if (isMoving || this.wasMoving) this.redraw()
     this.wasMoving = isMoving
+    const jolt = isCalm() ? 0 : this.pieces.cup.joltAt(now) * JOLT
+    if (jolt !== this.jolt) {
+      this.jolt = jolt
+      this.applyLens()
+    }
+    if (this.match.startedAt !== null) this.showTime(matchSeconds(this.match.startedAt, this.match.limitSec, Date.now()))
     this.focus.lerp(this.whereToLook(), 1 - Math.exp(-3.2 * seconds))
     this.steer(now)
     if (this.flight) this.fly(this.flight, now)
@@ -344,6 +369,13 @@ export class Stage {
     // Changes when the page is zoomed or moved to another screen.
     renderer.setPixelRatio(Math.min(devicePixelRatio, this.finest))
     renderer.render(scene, camera)
+  }
+
+  private showTime(seconds: number): void {
+    if (seconds === this.secondsShown) return
+    this.secondsShown = seconds
+    this.clock.write(clockText(seconds), this.match.limitSec !== null && seconds <= LAST_MINUTE)
+    this.isDirty = true
   }
 
   /** For whatever changes more than the point of view. */
@@ -409,7 +441,8 @@ export class Stage {
       this.walker = this.mode === 'CHASE' ? this.walker : this.seat
       this.mode = 'CHASE'
       this.homeAt = Infinity
-      return this.flyTo('chase')
+      // Everybody gets to read the sum first.
+      return this.flyTo('chase', Math.max(now, this.pieces.cup.readAt))
     }
     if (this.mode === 'CHASE' && !this.isOnSpot && departure === Infinity) {
       this.homeAt = Math.min(this.homeAt, now + LINGER_MS)
@@ -417,13 +450,13 @@ export class Stage {
     if (this.mode !== 'HOME' && now >= this.homeAt) this.look(this.view!)
   }
 
-  private flyTo(view: View | 'chase'): void {
+  private flyTo(view: View | 'chase', startsAt = performance.now()): void {
     // What is left of the viewer's last push would otherwise go on after the landing.
     this.controls.enableDamping = false
     this.controls.update()
     this.controls.enableDamping = true
     this.isUntouched = true
-    this.flight = { from: this.currentPose(), to: this.poseFor(view), startsAt: performance.now() }
+    this.flight = { from: this.currentPose(), to: this.poseFor(view), startsAt }
   }
 
   private currentPose(): Pose {
@@ -452,7 +485,7 @@ export class Stage {
   private applyLens(): void {
     const { clientWidth: width, clientHeight: height } = this.host
     this.camera.aspect = width / height
-    this.camera.setViewOffset(width, height, -this.shift.x, -this.shift.y, width, height)
+    this.camera.setViewOffset(width, height, -this.shift.x, -this.shift.y - this.jolt, width, height)
     this.isDirty = true
   }
 

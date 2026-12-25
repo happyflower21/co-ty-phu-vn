@@ -36,7 +36,7 @@ export const nameFor = (state: GameState, myId: string, id: string | null): stri
 export const upperFirst = (text: string): string => text[0].toUpperCase() + text.slice(1)
 
 const describeSide = ({ cash, tiles, jailCards }: TradeSide): string =>
-  [cash && money(cash), ...tiles.map((i) => BOARD[i].name), jailCards && `${jailCards} thẻ Miễn Tù`]
+  [cash && money(cash), ...tiles.map((i) => BOARD[i].name), jailCards && `${jailCards} Giấy Thoát Tù`]
     .filter(Boolean)
     .join(' + ') || 'không gì cả'
 
@@ -63,7 +63,7 @@ export function offersFor(state: GameState, myId: string): Offer[] {
     { move: { type: 'PASS_BID' }, label: 'Bỏ' },
     { move: { type: 'ROLL_DICE' }, label: 'Đổ xúc xắc', isMain: true },
     { move: { type: 'PAY_JAIL_FINE' }, label: `Nộp ${money(JAIL_FINE)} ra tù` },
-    { move: { type: 'USE_JAIL_CARD' }, label: 'Dùng thẻ Miễn Tù' },
+    { move: { type: 'USE_JAIL_CARD' }, label: 'Dùng Giấy Thoát Tù' },
     { move: { type: 'DECLARE_BANKRUPTCY' }, label: 'Tuyên bố phá sản' },
     { move: { type: 'END_TURN' }, label: 'Kết thúc lượt', isMain: true },
   ])

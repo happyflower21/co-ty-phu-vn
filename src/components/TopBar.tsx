@@ -23,10 +23,11 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { GameEvent, GameState } from '../engine/types'
-import { useSecondsLeft, useTicker } from '../hooks/useClock'
+import { useMatchSeconds, useTicker } from '../hooks/useClock'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import type { NewsItem } from '../network/multiplayerGame'
-import { SEAT_INK } from '../scene/print'
+import { clockText, LAST_MINUTE } from '../network/pace'
+import { TOKEN_INK } from '../scene/print'
 import { headlineOf, spotlightOf, whoseNews } from './newsTalk'
 
 const ICONS: Record<GameEvent['kind'], LucideIcon> = {
@@ -64,10 +65,9 @@ interface Props {
 /** How much longer the game lasts, and what has just happened in it. */
 export default function TopBar({ game, state, due, children }: Props) {
   return (
-    // Its menus come down over everything but the cards that announce something.
-    <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-23.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 lg:w-[calc(100%-32rem)] portrait:top-26 portrait:w-[calc(100%-1rem)] portrait:flex-wrap portrait:justify-end">
-      <div className="sheet flex h-13 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] portrait:flex-none portrait:basis-full">
-        <MatchClock endsAt={game.matchEndsAt} max={state.rules.matchDurationSec} />
+    <header className="absolute top-2 left-1/2 z-25 flex w-[calc(100%-24.5rem)] max-w-2xl -translate-x-1/2 items-center gap-2 lg:w-[calc(100%-32rem)] portrait:top-32 portrait:w-[calc(100%-1rem)] portrait:min-[472px]:top-41 portrait:flex-wrap portrait:justify-end">
+      <div className="sheet flex h-13 portrait:h-12 min-w-0 flex-1 items-center gap-3 rounded-full px-5 outline-offset-[-6px] portrait:flex-none portrait:basis-full">
+        <MatchClock startedAt={game.matchStartedAt} limitSec={state.rules.matchDurationSec} />
         <Headline item={useTicker(due)} state={state} myId={game.myId!} />
       </div>
       <div className="flex flex-none gap-1.5">{children}</div>
@@ -75,19 +75,19 @@ export default function TopBar({ game, state, due, children }: Props) {
   )
 }
 
-function MatchClock({ endsAt, max }: { endsAt: number | null; max: number }) {
-  const left = useSecondsLeft(endsAt)
-  if (left === null) return null
-  const seconds = Math.min(left, max)
+function MatchClock({ startedAt, limitSec }: { startedAt: number | null; limitSec: number | null }) {
+  const seconds = useMatchSeconds(startedAt, limitSec)
+  if (seconds === null) return null
+  const isEnding = limitSec !== null && seconds <= LAST_MINUTE
   return (
     <p
       role="timer"
-      aria-label="Trận đấu còn"
-      title="Thời gian còn lại của trận"
-      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums ${seconds <= 60 ? 'text-brick' : ''}`}
+      aria-label={limitSec === null ? 'Trận đấu đã qua' : 'Trận đấu còn'}
+      title={limitSec === null ? 'Đã chơi được chừng này, không giới hạn giờ' : 'Thời gian còn lại của trận'}
+      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums ${isEnding ? 'text-brick' : ''}`}
     >
       <Timer aria-hidden size={18} strokeWidth={2.5} />
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      {clockText(seconds)}
     </p>
   )
 }
@@ -95,6 +95,7 @@ function MatchClock({ endsAt, max }: { endsAt: number | null; max: number }) {
 function Headline({ item, state, myId }: { item: NewsItem | undefined; state: GameState; myId: string }) {
   const event = item?.event
   const Icon = event && ICONS[event.kind]
+  const player = event && state.players.find((p) => p.id === event.playerId)
   return (
     <div aria-live="polite" className="min-w-0 flex-1">
       {!event && <p className="text-[15px] font-bold lg:text-[17px]">Lượt {state.turn}</p>}
@@ -103,7 +104,7 @@ function Headline({ item, state, myId }: { item: NewsItem | undefined; state: Ga
           <span
             aria-hidden
             className="grid size-9 flex-none place-items-center rounded-full border-[3px] bg-[#fffdf8]"
-            style={{ borderColor: SEAT_INK[state.players.findIndex((p) => p.id === event.playerId)] }}
+            style={{ borderColor: player && TOKEN_INK[player.token].primary }}
           >
             <Icon size={19} strokeWidth={2.2} />
           </span>

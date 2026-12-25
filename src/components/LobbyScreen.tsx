@@ -21,7 +21,8 @@ const RULES: { key: 'speedMode' | 'freeParkingJackpot' | 'doubleGoBonus'; name: 
 ]
 
 const STARTING_CASH: HouseRules['startingCash'][] = [2000, 3000, 5000]
-const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800]
+/** Without a limit, the game goes on until only one player is left. */
+const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800, null]
 
 const BOTS: { bot: BotPersonality; habit: string }[] = [
   { bot: 'AGGRESSIVE', habit: 'Thấy đất là mua' },
@@ -309,7 +310,9 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
     <fieldset disabled={!onChange}>
       <legend className="text-lg font-bold">Luật riêng của ván</legend>
       <p className="mt-1 text-[15px] leading-snug">
-        Gom trọn 3 nhóm màu hoặc còn lại một mình là thắng ngay. Hết giờ thì ai nhiều tài sản nhất thắng.
+        {rules.survivalMode
+          ? 'Không giới hạn giờ, gom đủ 3 nhóm màu vẫn chơi tiếp. Ai trụ lại cuối cùng thì thắng, phá sản càng muộn hạng càng cao.'
+          : 'Gom trọn 3 nhóm màu hoặc còn lại một mình là thắng ngay. Hết giờ thì ai nhiều tài sản nhất thắng.'}
       </p>
       <Choice
         title="Tiền khởi điểm"
@@ -319,9 +322,9 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
       />
       <Choice
         title="Thời gian trận"
-        options={MATCH_DURATIONS.map((sec) => [sec, `${sec / 60}'`])}
+        options={MATCH_DURATIONS.map((sec) => [sec, sec === null ? 'Phá sản tới cùng' : `${sec / 60} phút`])}
         value={rules.matchDurationSec}
-        onPick={(matchDurationSec) => onChange?.({ ...rules, matchDurationSec })}
+        onPick={(matchDurationSec) => onChange?.({ ...rules, matchDurationSec, survivalMode: matchDurationSec === null })}
       />
       {RULES.map(({ key, name, effect }) => (
         <label key={key} className={`mt-3 flex items-center justify-between gap-4 ${onChange ? 'cursor-pointer' : ''}`}>
@@ -342,21 +345,21 @@ function Rules({ rules, onChange }: { rules: HouseRules; onChange: ((rules: Hous
   )
 }
 
-interface ChoiceProps<T extends number> {
+interface ChoiceProps<T extends number | null> {
   title: string
   options: [value: T, label: string][]
   value: T
   onPick: (value: T) => void
 }
 
-function Choice<T extends number>({ title, options, value, onPick }: ChoiceProps<T>) {
+function Choice<T extends number | null>({ title, options, value, onPick }: ChoiceProps<T>) {
   return (
-    <div role="radiogroup" aria-label={title} className="mt-3 flex items-center justify-between gap-3">
+    <div role="radiogroup" aria-label={title} className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <span className="font-bold">{title}</span>
-      <span className="flex gap-1.5">
+      <span className="flex flex-wrap gap-1.5">
         {options.map(([option, label]) => (
           <label
-            key={option}
+            key={label}
             className="btn min-h-11 px-3 whitespace-nowrap has-checked:btn-brick has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-disabled:cursor-default"
           >
             <input type="radio" name={title} className="sr-only" checked={option === value} onChange={() => onPick(option)} />

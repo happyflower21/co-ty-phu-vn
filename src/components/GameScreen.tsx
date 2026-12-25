@@ -10,7 +10,7 @@ import { AUCTION_MS } from '../network/hostRoom'
 import { INTRO_MS, SPOTLIGHT_MS, TURN_SEC } from '../network/pace'
 import Board3DCanvas from '../scene/Board3DCanvas'
 import { lookOf } from '../scene/layout'
-import { ARENAS, DECK_INK } from '../scene/print'
+import { ARENAS, DECK_INK, money } from '../scene/print'
 import type { Light, View } from '../scene/stage'
 import { tilePicture } from '../scene/textures'
 import Countdown from './Countdown'
@@ -37,10 +37,10 @@ const SHORT_INTRO_MS = 1800
 
 /** Clockwise from the lower left, like the way around the board. Two players sit opposite each other. */
 const CORNERS = [
-  { card: 'bottom-2 left-2', money: 'landscape:left-full landscape:bottom-3 landscape:ml-2 portrait:bottom-full portrait:left-2 portrait:mb-1' },
-  { card: 'top-2 left-2', money: 'landscape:top-3 landscape:left-full landscape:ml-2 portrait:top-full portrait:left-2 portrait:mt-1' },
-  { card: 'top-2 right-2', money: 'landscape:top-3 landscape:right-full landscape:mr-2 portrait:top-full portrait:right-2 portrait:mt-1' },
-  { card: 'right-2 bottom-2', money: 'landscape:right-full landscape:bottom-3 landscape:mr-2 portrait:right-2 portrait:bottom-full portrait:mb-1' },
+  { card: 'bottom-2 left-2 origin-bottom-left', tip: 'bottom-full left-0 mb-2' },
+  { card: 'top-2 left-2 origin-top-left', tip: 'top-full left-0 mt-2' },
+  { card: 'top-2 right-2 origin-top-right', tip: 'top-full right-0 mt-2' },
+  { card: 'right-2 bottom-2 origin-bottom-right', tip: 'right-0 bottom-full mb-2' },
 ]
 const cornersFor = (count: number) => (count === 2 ? [CORNERS[0], CORNERS[2]] : CORNERS)
 
@@ -48,14 +48,12 @@ const UNFOLD: Record<Decision['kind'], string> = { BUY: 'Xem giá mua', UPGRADE:
 
 /** The part of the screen for the board. Upright, there is always room for a panel below it. */
 const CLEARING = {
-  WHOLE: 'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-54 portrait:bottom-60',
-  PANEL: 'inset-x-3 landscape:top-16 landscape:bottom-26 landscape:lg:top-18 landscape:lg:bottom-32 portrait:top-54 portrait:bottom-60',
-  // Just the tile that it is about, above the sheet that asks.
-  DECISION: 'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-42 portrait:bottom-[33.5rem]',
+  WHOLE: 'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-45 portrait:bottom-47 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-60',
+  PANEL: 'inset-x-3 landscape:top-16 landscape:bottom-26 landscape:lg:top-18 landscape:lg:bottom-32 portrait:top-45 portrait:bottom-80 portrait:min-[472px]:top-56 portrait:min-[472px]:bottom-90 low:bottom-60',
+  // Just the tile that it is about, above the sheet that asks. On a low screen, the sheet leaves no room for that.
+  DECISION:
+    'inset-x-3 landscape:top-16 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:top-42 portrait:bottom-[33.5rem] low:top-45 low:bottom-47',
 }
-/** What an open deed leaves of it for a button. The board itself stays where it is. */
-const BESIDE_DEED =
-  'landscape:top-16 landscape:right-3 landscape:bottom-2 landscape:left-[28rem] landscape:lg:left-3 portrait:inset-x-3 portrait:top-54 portrait:bottom-[33rem]'
 
 const isPurchase = (event: GameEvent): event is GameEvent & { kind: 'BUY' | 'BUYOUT' } =>
   event.kind === 'BUY' || event.kind === 'BUYOUT'
@@ -108,7 +106,11 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
     return () => clearTimeout(timer)
   }, [isCurtainUp, introEndsAt, endIntro])
 
-  const isShowing = isIntro || spotlit !== null || due.length < game.news.length
+  const isBehind = due.length < game.news.length
+  const isShowing = isIntro || spotlit !== null || isBehind
+  // The cards in the corners do not tell what the dice are going to show, nor what a card does before it has been read.
+  const [told, setTold] = useState(state)
+  if (told !== state && !isBehind && !spotlit) setTold(state)
 
   const decision = decisionFor(state, myId)
   const decisionKey = decision && `${state.turn} ${state.doublesCount} ${decision.tile} ${decision.options[0].level}`
@@ -126,6 +128,8 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
     : decision && !isDeciding && { label: UNFOLD[decision.kind], onOpen: () => setFoldedKey(null) }
 
   const hasAutoCamera = camera === 'AUTO'
+  /** Whether there is a deed or a panel, which on a low screen lie over the lower two cards. */
+  const isCovered = selectedTile !== null || hasPanel
   const clearing = CLEARING[isDeciding && hasAutoCamera ? 'DECISION' : hasPanel ? 'PANEL' : 'WHOLE']
 
   return (
@@ -133,6 +137,7 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
       <h1 className="sr-only">Cờ Tỷ Phú Việt Nam</h1>
       <Board3DCanvas
         state={state}
+        matchStartedAt={game.matchStartedAt}
         seat={mySeat}
         view={view}
         hasAutoCamera={hasAutoCamera}
@@ -179,7 +184,7 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
         {cornersFor(state.players.length)
           .slice(0, state.players.length)
           .map((corner, i) => (
-            <PlayerCard key={corner.card} game={game} state={state} seat={(mySeat + i) % state.players.length} corner={corner} />
+            <PlayerCard key={corner.card} game={game} state={told} seat={(mySeat + i) % state.players.length} corner={corner} />
           ))}
       </ul>
 
@@ -187,21 +192,25 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
         {!isShowing && situation(state, myId)}
       </p>
 
-      <div className={`pointer-events-none absolute z-10 grid place-items-center text-center ${selectedTile === null ? clearing : BESIDE_DEED}`}>
-        {!isShowing && !isDeciding && !hasPanel && (!isOver || folded) && (
-          <TurnPrompt
-            key={`${state.turn} ${state.phase}`}
-            game={game}
-            state={state}
-            folded={folded || null}
-            isCrowded={selectedTile !== null}
-          />
-        )}
-      </div>
-
-      <div className="portrait:absolute portrait:inset-x-2 portrait:bottom-28 portrait:mx-auto portrait:grid portrait:max-w-xl portrait:gap-2">
+      {/* Upright, one above the other: the next step, the deed, the panel. */}
+      <div
+        className={`portrait:absolute portrait:inset-x-2 portrait:bottom-33 portrait:z-26 portrait:mx-auto portrait:grid portrait:max-w-xl portrait:gap-2 low:gap-px portrait:min-[472px]:bottom-42 ${isCovered ? 'low:bottom-2' : ''}`}
+      >
+        <div
+          className={`pointer-events-none absolute z-10 grid place-items-center text-center landscape:top-16 landscape:right-3 landscape:bottom-2 landscape:lg:top-18 landscape:lg:bottom-4 portrait:inset-x-0 portrait:bottom-full ${selectedTile === null ? 'landscape:left-3' : 'landscape:left-[29rem] landscape:lg:left-3 portrait:pb-2'}`}
+        >
+          {!isShowing && !isDeciding && !hasPanel && (!isOver || folded) && (
+            <TurnPrompt
+              key={`${state.turn} ${state.phase}`}
+              game={game}
+              state={state}
+              folded={folded || null}
+              isCrowded={selectedTile !== null}
+            />
+          )}
+        </div>
         <TileCard game={game} state={state} tile={selectedTile} isHidden={isDeciding} onSelect={setSelectedTile} />
-        {hasPanel && <ActionPanel game={game} state={state} />}
+        {hasPanel && <ActionPanel game={game} state={state} isCrowded={selectedTile !== null} />}
       </div>
       {isDeciding && (
         <PropertyActionModal
@@ -236,18 +245,35 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
 }
 
 /** At the bottom: bids, debts and offers, and what to do when a card asks for a tile. */
-function ActionPanel({ game, state }: { game: Multiplayer; state: GameState }) {
-  const { phase, choice, trade } = state
+function ActionPanel({ game, state, isCrowded }: { game: Multiplayer; state: GameState; isCrowded: boolean }) {
+  const { phase, choice, trade, debts, players } = state
   const myId = game.myId!
+  const { cash } = players.find((p) => p.id === myId)!
   const isAuction = phase === 'AUCTION'
+  // On a low screen, an open deed leaves room for a single line.
+  const spare = isCrowded && !trade ? 'low:hidden' : ''
   return (
-    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down landscape:max-lg:gap-x-4 landscape:absolute landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-23.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
+    <section className="sheet z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 px-6 pt-3.5 pb-4 motion-safe:animate-lay-down landscape:max-lg:gap-x-4 landscape:max-lg:px-4 landscape:absolute landscape:z-27 landscape:bottom-2 landscape:left-1/2 landscape:w-[calc(100%-24.5rem)] landscape:max-w-3xl landscape:-translate-x-1/2 landscape:lg:w-[calc(100%-32rem)] portrait:text-center">
       {(choice === 'FESTIVAL' || choice === 'BLACKOUT') && (
-        <div className="h-18 w-28 flex-none rounded-lg p-1.5 landscape:max-lg:h-13 landscape:max-lg:w-20" style={{ background: DECK_INK.CHANCE }}>
+        <div
+          className={`h-18 w-28 flex-none rounded-lg p-1.5 landscape:max-lg:h-13 landscape:max-lg:w-20 ${spare}`}
+          style={{ background: DECK_INK.CHANCE }}
+        >
           <SpotlightArt art={choice} token="ROBOT" />
         </div>
       )}
-      <p className="flex-1 basis-40 leading-snug font-bold lg:text-[17px]">{situation(state, myId)}</p>
+      <p className={`flex-1 basis-40 leading-snug font-bold lg:text-[17px] ${spare}`}>{situation(state, myId)}</p>
+      {/* The panel may cover the card that says so. */}
+      {isAuction && (
+        <p className="hidden low:block">
+          Bạn có <b className="text-xl font-extrabold">{money(cash)}</b>
+        </p>
+      )}
+      {isCrowded && phase === 'DEBT_RESOLUTION' && (
+        <p className="hidden low:block">
+          Còn thiếu <b className="text-xl font-extrabold text-brick">{money(debts[0].amount - cash)}</b>
+        </p>
+      )}
       {!trade && (
         <p>
           Còn{' '}
@@ -259,7 +285,9 @@ function ActionPanel({ game, state }: { game: Multiplayer; state: GameState }) {
           giây
         </p>
       )}
-      <OfferButtons game={game} offers={offersFor(state, myId)} />
+      <div className={spare}>
+        <OfferButtons game={game} offers={offersFor(state, myId)} />
+      </div>
     </section>
   )
 }
@@ -277,7 +305,7 @@ function TileCard(props: {
   const myId = game.myId!
   return (
     <section
-      className={`landscape:absolute landscape:bottom-26 landscape:left-2 landscape:w-60 landscape:lg:bottom-34 landscape:max-lg:has-[table]:w-108 ${isHidden ? 'portrait:hidden' : ''}`}
+      className={`landscape:absolute landscape:left-2 landscape:z-26 landscape:w-60 landscape:max-lg:top-2 landscape:max-lg:has-[table]:w-112 landscape:lg:bottom-42 ${isHidden ? 'portrait:hidden' : ''}`}
     >
       <select
         aria-label="Xem một ô trên bàn cờ"

@@ -19,8 +19,8 @@ import {
   TubeGeometry,
   Vector2,
   Vector3,
+  Shape,
   type Material,
-  type Shape,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -61,6 +61,21 @@ export function cutSheet(shape: Shape, thickness: number, { bevel = 0, grow = 0,
   cut.translate(0, 0, bevel)
   return upright ? cut : cut.rotateX(-Math.PI / 2)
 }
+
+/** Seen from above, with y pointing away from the viewer. */
+export function roundedRect(width: number, height: number, radius: number): Shape {
+  const [x, y] = [width / 2, height / 2]
+  const shape = new Shape()
+  shape.moveTo(-x + radius, -y).lineTo(x - radius, -y).quadraticCurveTo(x, -y, x, -y + radius)
+  shape.lineTo(x, y - radius).quadraticCurveTo(x, y, x - radius, y)
+  shape.lineTo(-x + radius, y).quadraticCurveTo(-x, y, -x, y - radius)
+  shape.lineTo(-x, -y + radius).quadraticCurveTo(-x, -y, -x + radius, -y)
+  return shape
+}
+
+/** `color` with this share of another one in it. */
+export const mixed = (color: string, other: string, share: number): string =>
+  `#${new Color(color).lerp(new Color(other), share).getHexString()}`
 
 const UP = new Vector3(0, 1, 0)
 
@@ -196,7 +211,12 @@ export class Kit {
 
 // ---------- Roofs ----------
 
-interface SweptRoof {
+interface RoofLook {
+  /** Of glazed tiles; plain ones are brick red. */
+  color?: string
+}
+
+interface SweptRoof extends RoofLook {
   /** Length of the ridge relative to the eaves. */
   ridge?: number
   /** How far the corners sweep up. */
@@ -205,8 +225,13 @@ interface SweptRoof {
   rows?: number
 }
 
-const RIDGE_TILE = '#c9714b'
 const RIDGE_PLASTER = '#e8d7b4'
+
+/** Tiles, and the wood, eaves and ridge that go with them. */
+const roofing = ({ roof, shingles }: Paints, color?: string) =>
+  color
+    ? { paint: shingles, look: { color }, wood: mixed(color, '#1c0f06', 0.6), eaves: mixed(color, '#1c0f06', 0.35), ridge: mixed(color, '#fff1d0', 0.22) }
+    : { paint: roof, look: {}, wood: '#7a3a22', eaves: '#8d4426', ridge: '#c9714b' }
 
 /**
  * The roof of a communal house or temple: slopes that sag a little and corners that sweep upwards.
@@ -217,8 +242,9 @@ export function sweptRoof(
   paints: Paints,
   [width, rise, depth]: Vec,
   at: Vec,
-  { ridge = 0.55, lift = rise * 0.45, rows = 8 }: SweptRoof = {},
+  { ridge = 0.55, lift = rise * 0.45, rows = 8, color }: SweptRoof = {},
 ): void {
+  const { paint, look, wood, eaves: eavesColor } = roofing(paints, color)
   const thickness = Math.min(width, depth) * 0.045
   // Sides: front, right, back, left. `along` goes from corner to corner, `down` from ridge to eaves.
   const point = (side: number, along: number, down: number): [number, number, number] => {
@@ -256,15 +282,15 @@ export function sweptRoof(
     return shape
   }
   for (let side = 0; side < 4; side++) {
-    kit.put(paints.roof, slope(side, 0, false), at)
-    kit.put(paints.clay, slope(side, thickness, true), at, { color: '#7a3a22' })
+    kit.put(paint, slope(side, 0, false), at, look)
+    kit.put(paints.clay, slope(side, thickness, true), at, { color: wood })
   }
   const shift = ([x, y, z]: Vec): Vec => [x + at[0], y + at[1], z + at[2]]
   const eaves = [0, 1, 2, 3].flatMap((side) => {
     const line = Array.from({ length: 9 }, (_, i) => point(side, (i / 4 - 1) * (side === 0 || side === 3 ? 1 : -1), 1))
     return line.slice(0, -1).map(([x, y, z]) => shift([x, y - thickness / 2, z]))
   })
-  kit.rod(paints.clay, eaves, thickness * 0.62, { color: '#8d4426', closed: true, sides: 5 })
+  kit.rod(paints.clay, eaves, thickness * 0.62, { color: eavesColor, closed: true, sides: 5 })
   for (const side of [0, 2]) {
     for (const along of [-1, 1]) {
       // Past the eaves, where the same curve keeps rising: the horn at each corner.
@@ -279,7 +305,14 @@ export function sweptRoof(
 }
 
 /** An ordinary house roof with its ridge along x. `at` is the middle of the eaves. */
-export function gableRoof(kit: Kit, paints: Paints, [width, rise, depth]: Vec, at: Vec, { rows }: { rows: number }): void {
+export function gableRoof(
+  kit: Kit,
+  paints: Paints,
+  [width, rise, depth]: Vec,
+  at: Vec,
+  { rows, color }: RoofLook & { rows: number },
+): void {
+  const { paint, look, ridge } = roofing(paints, color)
   const length = Math.hypot(rise, depth / 2)
   const tilt = Math.atan2(rise, depth / 2)
   const thickness = length * 0.09
@@ -291,11 +324,11 @@ export function gableRoof(kit: Kit, paints: Paints, [width, rise, depth]: Vec, a
       const uphill = side === 1 ? uv.getY(i) : 1 - uv.getY(i)
       uv.setXY(i, (uv.getX(i) * width * rows) / 8, (uphill * length * rows) / 8)
     }
-    kit.put(paints.roof, plate, [at[0], at[1] + rise / 2, at[2] + (side * depth) / 4], { turn: [side * tilt, 0, 0] })
+    kit.put(paint, plate, [at[0], at[1] + rise / 2, at[2] + (side * depth) / 4], { ...look, turn: [side * tilt, 0, 0] })
   }
   const end = width / 2
   kit.rod(paints.clay, [[at[0] - end, at[1] + rise, at[2]], [at[0] + end, at[1] + rise, at[2]]], thickness * 0.8, {
-    color: RIDGE_TILE,
+    color: ridge,
     sides: 6,
   })
 }

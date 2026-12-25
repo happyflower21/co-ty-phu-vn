@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Showcase, type Exhibit } from './showcase'
 import { loadFonts } from './textures'
 
-/** One piece in three dimensions. `children` stand in for it until it is ready, and where it cannot be drawn. */
-export default function ShowcaseCanvas({ exhibit, children }: { exhibit: Exhibit; children: ReactNode }) {
+interface Props {
+  exhibit: Exhibit
+  /** How often the dice on show have been thrown again. */
+  throws: number
+  onThrow: (dice: [number, number]) => void
+  /** Stand in for the exhibit until it is ready, and where it cannot be drawn. */
+  children: ReactNode
+}
+
+/** One piece in three dimensions. */
+export default function ShowcaseCanvas({ exhibit, throws, onThrow, children }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [showcase, setShowcase] = useState<Showcase | null>(null)
   const { kind, choice } = exhibit
@@ -29,7 +38,11 @@ export default function ShowcaseCanvas({ exhibit, children }: { exhibit: Exhibit
     }
   }, [])
 
-  useEffect(() => showcase?.show({ kind, choice } as Exhibit), [showcase, kind, choice])
+  const show = useEffectEvent(() => {
+    const dice = showcase?.show(exhibit)
+    if (dice) onThrow(dice)
+  })
+  useEffect(() => show(), [showcase, kind, choice, throws])
 
   return (
     <>

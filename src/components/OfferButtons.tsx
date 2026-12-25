@@ -9,7 +9,7 @@ export default function OfferButtons({ game, offers }: { game: Multiplayer; offe
         <button
           key={JSON.stringify(move)}
           type="button"
-          className={`btn landscape:max-lg:px-2.5 ${isMain ? 'btn-brick' : ''}`}
+          className={`btn landscape:max-lg:px-2.5 low:px-2.5 ${isMain ? 'btn-brick' : ''}`}
           disabled={game.isBlocked}
           onClick={() => game.play(move)}
         >

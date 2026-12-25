@@ -41,7 +41,7 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
       role="dialog"
       aria-labelledby="decision"
       tabIndex={-1}
-      className="sheet absolute z-20 grid gap-3 px-5 pt-4 pb-6 motion-safe:animate-lay-down sm:px-6 landscape:top-1/2 landscape:max-h-[calc(100dvh-1rem)] landscape:-translate-y-1/2 landscape:overflow-y-auto landscape:lg:left-[calc(50%+4.5rem)] landscape:lg:w-[27rem] landscape:max-lg:left-1/2 landscape:max-lg:w-[40rem] landscape:max-lg:-translate-x-1/2 portrait:inset-x-2 portrait:bottom-2 portrait:mx-auto portrait:max-w-xl landscape:max-lg:grid-cols-[13rem_1fr] landscape:max-lg:gap-x-5 landscape:max-lg:gap-y-2 landscape:max-lg:py-3"
+      className="sheet absolute z-26 grid gap-3 px-5 pt-4 pb-6 motion-safe:animate-lay-down sm:px-6 landscape:top-1/2 landscape:max-h-[calc(100dvh-1rem)] landscape:-translate-y-1/2 landscape:overflow-y-auto landscape:lg:left-[calc(50%+4.5rem)] landscape:lg:w-[27rem] landscape:max-lg:left-1/2 landscape:max-lg:w-[40rem] landscape:max-lg:-translate-x-1/2 portrait:inset-x-2 portrait:bottom-2 portrait:mx-auto portrait:max-w-xl landscape:max-lg:grid-cols-[13rem_1fr] landscape:max-lg:gap-x-5 landscape:max-lg:gap-y-2 landscape:max-lg:py-3"
     >
       <header className="flex items-center gap-2.5 landscape:max-lg:col-span-2">
         <span aria-hidden className="size-5 flex-none rounded-full border-2 border-ink" style={{ background: inkOf(tile) }} />
@@ -65,7 +65,7 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
         </button>
       </header>
 
-      <div className="grid h-26 place-items-center overflow-hidden rounded-md bg-river-deep sm:h-42 landscape:max-lg:row-span-3 landscape:max-lg:h-full">
+      <div className="grid h-26 low:hidden place-items-center overflow-hidden rounded-md bg-river-deep sm:h-42 landscape:max-lg:row-span-3 landscape:max-lg:h-full">
         {picture && (
           <img src={picture} alt="" className={BOARD[tile].kind === 'STREET' ? 'size-full object-cover' : 'h-4/5 sm:h-28'} />
         )}
@@ -103,7 +103,8 @@ export default function PropertyActionModal({ game, decision, pictureOf, onFold 
         </fieldset>
       )}
 
-      <p className="leading-snug">
+      {/* A phone held sideways has no room to say again what the options say. */}
+      <p className={`leading-snug ${options.length > 1 && isAffordable ? '[@media(height<23rem)]:hidden' : ''}`}>
         {owner && `Ô này đang của ${owner}${level > 0 ? `, mua lại được cả ${LEVEL_NAMES[level].toLowerCase()}` : ''}. `}
         {isAffordable
           ? `Người khác dừng ở đây phải trả bạn ${rent}.`

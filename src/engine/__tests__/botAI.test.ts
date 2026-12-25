@@ -16,12 +16,15 @@ import {
   seededRng,
   setPlayer,
   skipTurn,
+  SURVIVAL,
 } from './helpers'
 
 const ALL: BotPersonality[] = ['AGGRESSIVE', 'TRADER', 'CAUTIOUS']
 
 /** Everyone else is human, so only "a" ever answers. */
 const botGame = (personality: BotPersonality, count = 4) => newGame(count, {}, [personality])
+
+const inSurvival = (s: GameState) => edit(s, (d) => void Object.assign(d.rules, SURVIVAL))
 
 /** Player "a" at the end of a turn in which they rolled `dice`. */
 const endOfTurn = (s: GameState, dice: [number, number] = [6, 5]) =>
@@ -193,6 +196,7 @@ describe('taking streets over', () => {
     expect(decide(landed([37, 39, 1, 3]))!.type).toBe('DECLINE_BUYOUT') // still far from it
     expect(decide(landed([8, 37, 39, 1, 3], 180 + 380 + 84))!.type).toBe('BUYOUT_PROPERTY')
     expect(decide(landed([8, 37, 39, 1, 3], 180 + 380 + 83))!.type).toBe('DECLINE_BUYOUT')
+    expect(decide(inSurvival(landed([8, 9, 1, 3])))!.type).toBe('DECLINE_BUYOUT') // three colors win nothing there
   })
 })
 
@@ -212,6 +216,10 @@ describe('the deed that decides the game', () => {
   it('is kept from a rival who would win with it', () => {
     expect(decide(landOn(poor(almost('b'), 120), 9))!.type).toBe('BUY_PROPERTY')
     expect(decide(landOn(poor(almost('b'), 119), 9))!.type).toBe('DECLINE_BUY')
+  })
+
+  it('is nothing special in survival mode', () => {
+    expect(decide(inSurvival(landOn(poor(almost('b'), 120), 9)))!.type).toBe('DECLINE_BUY')
   })
 
   it('takes a bot to its last bid, unless somebody harmless is about to get it', () => {
@@ -347,13 +355,15 @@ describe('whose decision it is', () => {
 describe('bot-only games', () => {
   it.each(Array.from({ length: 50 }, (_, i) => i + 1))('are played to the end with legal moves only (seed %i)', (seed) => {
     const rng = seededRng(seed)
+    const isSurvival = seed > 35
     const bots = Array.from({ length: 2 + (seed % 3) }, (_, i) => ALL[(i + seed) % 3])
     const rules: HouseRules = {
       speedMode: seed % 2 === 0,
       freeParkingJackpot: seed % 3 === 0,
       doubleGoBonus: seed % 4 === 0,
       startingCash: ([2000, 3000, 5000] as const)[seed % 5 % 3],
-      matchDurationSec: 900,
+      matchDurationSec: isSurvival ? null : 900,
+      survivalMode: isSurvival,
     }
     let s = applyAction(createLobby('a', seats(bots.length, bots), rules), { type: 'START_GAME', playerId: 'a' }, rng)
 
@@ -369,6 +379,7 @@ describe('bot-only games', () => {
       if (broken.length > 0) throw new Error(`${broken.join(', ')} after ${JSON.stringify(action)}`)
     }
     expect([s.phase, s.winnerId]).toEqual(['GAME_OVER', expect.any(String)])
+    if (isSurvival) expect([s.endReason, s.eliminatedOrder.length]).toEqual(['BANKRUPTCY', bots.length - 1])
     expect(s.turn).toBeLessThan(400)
   })
 })

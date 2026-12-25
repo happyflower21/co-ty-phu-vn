@@ -18,8 +18,8 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BOARD } from '../engine/boardData'
-import { cutSheet, Kit, sweptRoof, type Vec } from './kit'
-import { BOARD_HALF, BOARD_YAW, CELL, onTile, SEA_HALF, spotOf, TILE_DEPTH } from './layout'
+import { cutSheet, Kit, roundedRect, sweptRoof, type Vec } from './kit'
+import { BOARD_HALF, BOARD_YAW, CELL, CELL_SIZE, onTile, SEA_HALF, spotOf, TILE_DEPTH } from './layout'
 import { addNationalFlag, star } from './modelsBuilder'
 import type { Paints } from './paints'
 import { cardBack, namePlate, paintedSea, paperGrain, printedTiles, randomFrom, signboard } from './textures'
@@ -39,6 +39,9 @@ import {
 /** Tops of the tiles are at zero; everything else is measured from there. */
 export const SEA_Y = -0.05
 const TABLE_Y = -0.62
+const RAIL_HEIGHT = 0.78
+/** Top of the wooden frame. */
+export const RAIL_Y = TABLE_Y + RAIL_HEIGHT
 const RAIL_WIDTH = 0.56
 export const FRAME_HALF = BOARD_HALF + 0.14 + RAIL_WIDTH
 /** The round lacquer tray that carries the board. */
@@ -87,16 +90,6 @@ function perSide(kit: Kit, work: (side: number) => void): void {
   for (let side = 0; side < 4; side++) kit.within([0, 0, 0], (side * Math.PI) / 2, 1, () => work(side))
 }
 
-function roundedRect(width: number, height: number, radius: number): Shape {
-  const [x, y] = [width / 2, height / 2]
-  const shape = new Shape()
-  shape.moveTo(-x + radius, -y).lineTo(x - radius, -y).quadraticCurveTo(x, -y, x, -y + radius)
-  shape.lineTo(x, y - radius).quadraticCurveTo(x, y, x - radius, y)
-  shape.lineTo(-x + radius, y).quadraticCurveTo(-x, y, -x, y - radius)
-  shape.lineTo(-x, -y + radius).quadraticCurveTo(-x, -y, -x + radius, -y)
-  return shape
-}
-
 // ---------- Tray and frame ----------
 
 function addTray(kit: Kit, paints: Paints): void {
@@ -129,7 +122,7 @@ function addFrame(kit: Kit, paints: Paints): void {
   kit.box(paints.clay, [size + 0.2, 0.4, size + 0.2], [0, TABLE_Y + 0.12, 0], { color: '#4a2d17', soft: 0 })
   const middle = BOARD_HALF + 0.14 + RAIL_WIDTH / 2
   perSide(kit, () => {
-    kit.box(paints.frame, [2 * FRAME_HALF - 0.1, 0.78, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
+    kit.box(paints.frame, [2 * FRAME_HALF - 0.1, RAIL_HEIGHT, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
     // Inlaid old brass between wood and card.
     kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', soft: 0.02 })
     kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', soft: 0.015 })
@@ -403,15 +396,15 @@ function addGate(kit: Kit, paints: Paints): void {
 
 /** The lock-up: bars all around, no roof, so that whoever sits inside can be seen. */
 function addCell(kit: Kit, paints: Paints): void {
-  const [side, height, iron] = [0.92, 0.44, '#4b4744']
+  const [side, height, iron] = [CELL_SIZE, 0.44, '#4b4744']
   kit.within([CELL[0], 0, CELL[1]], BOARD_YAW, 1, () => {
     for (let edge = 0; edge < 4; edge++) {
       kit.within([0, 0, 0], (edge * Math.PI) / 2, 1, () => {
         const reach = side / 2 - 0.03
         kit.box(paints.clay, [side, 0.05, 0.075], [0, 0, reach], { color: '#a89680', soft: 0.012 })
         for (const y of [0.24, height - 0.02]) kit.box(paints.metal, [side, 0.032, 0.036], [0, y, reach], { color: iron, soft: 0.008 })
-        for (let i = 1; i < 8; i++) {
-          kit.column(paints.metal, [0.0125, 0.0125, height - 0.05], [-side / 2 + (i * side) / 8, 0.05, reach], { color: iron, sides: 6 })
+        for (let i = 1; i < 9; i++) {
+          kit.column(paints.metal, [0.0125, 0.0125, height - 0.05], [-side / 2 + (i * side) / 9, 0.05, reach], { color: iron, sides: 6 })
         }
         kit.box(paints.wall, [0.1, height + 0.05, 0.1], [reach, 0, reach], { color: '#c9b592', soft: 0.014 })
         kit.box(paints.clay, [0.135, 0.035, 0.135], [reach, height + 0.05, reach], { color: '#a43a26', soft: 0.01 })

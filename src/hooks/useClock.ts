@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { NewsItem } from '../network/multiplayerGame'
+import { matchSeconds } from '../network/pace'
 
 /** Long enough to read one line of news. */
 const READ_MS = 900
@@ -14,6 +15,11 @@ const everyBlink = every(50)
 /** Whole seconds until `endsAt`. Re-renders once a second, so only the smallest component possible should use it. */
 export function useSecondsLeft(endsAt: number | null): number | null {
   return useSyncExternalStore(everyTick, () => endsAt && Math.max(Math.ceil((endsAt - Date.now()) / 1000), 0))
+}
+
+/** The same for the clock of the match. */
+export function useMatchSeconds(startedAt: number | null, limitSec: number | null): number | null {
+  return useSyncExternalStore(everyTick, () => startedAt && matchSeconds(startedAt, limitSec, Date.now()))
 }
 
 /** The news whose time has come, oldest first. */

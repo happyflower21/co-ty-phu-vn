@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import type { GameEvent } from '../../engine/types'
-import { DICE_MS, INTRO_MS, isSpotlight, paceOf, SPOTLIGHT_MS } from '../pace'
+import { clockText, DICE_MS, INTRO_MS, isSpotlight, matchSeconds, paceOf, SPOTLIGHT_MS } from '../pace'
 
 type Kind = GameEvent['kind']
 const news = (...kinds: Kind[]) => kinds.map((kind) => ({ playerId: 'a', kind }) as GameEvent)
+
+describe('the clock of the match', () => {
+  it.each<[sinceMs: number, limitSec: number | null, shown: string]>([
+    [-3000, 900, '15:00'], // the curtain is still closed
+    [0, 900, '15:00'],
+    [1, 900, '15:00'],
+    [1000, 900, '14:59'],
+    [899_001, 900, '0:01'],
+    [900_000, 900, '0:00'],
+    [999_000, 900, '0:00'], // the host is late
+    [-3000, null, '0:00'],
+    [999, null, '0:00'],
+    [65_000, null, '1:05'],
+    [3_600_000, null, '60:00'],
+  ])('%i ms after the start of a game of %j seconds shows %s', (sinceMs, limitSec, shown) => {
+    expect(clockText(matchSeconds(5000, limitSec, 5000 + sinceMs))).toBe(shown)
+  })
+})
 
 describe('pace', () => {
   it.each<[kinds: Kind[], startMs: number[], endMs: number]>([

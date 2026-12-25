@@ -1,5 +1,6 @@
 import { BOARD } from '../engine/boardData'
-import type { ColorGroup, DeckKind, DiceSet, Token } from '../engine/types'
+import { getRent } from '../engine/reducer'
+import type { ColorGroup, DeckKind, DiceSet, GameState, Token } from '../engine/types'
 
 // What the printed board and the panels around it have in common.
 
@@ -35,8 +36,25 @@ export function inkOf(index: number): string {
   return tile.kind === 'STREET' ? GROUP_INK[tile.group] : tile.kind === 'STATION' ? '#47290f' : '#8a9a93'
 }
 
-/** By seat: whatever the player owns on the board, and the edge of their card. */
-export const SEAT_INK = ['#c0392b', '#2368ab', '#2f8f4e', '#e0941b'] as const
+export interface TokenInk {
+  primary: string
+  /** Paper of the tiles that the player owns. */
+  tileTint: string
+  /** Glazed roof tiles. */
+  roof: string
+  /** Trims next to `primary`. */
+  accent: string
+}
+
+/** Everything a player owns is in the colors of the figure they play with, which nobody else at the table has. */
+export const TOKEN_INK: Record<Token, TokenInk> = {
+  ROBOT: { primary: '#d96b27', tileTint: '#f9dfcc', roof: '#e0732c', accent: '#f0dcaa' },
+  CUB: { primary: '#c9332b', tileTint: '#f6d6d3', roof: '#cc372e', accent: '#f6ead0' },
+  PHO: { primary: '#2469b3', tileTint: '#d4e6f7', roof: '#2c74c2', accent: '#fbf7ec' },
+  PHIN: { primary: '#633c22', tileTint: '#e8d8c8', roof: '#744827', accent: '#f7f1e5' },
+  DRAGON: { primary: '#d4941a', tileTint: '#f8e9c2', roof: '#e3a326', accent: '#fff3cf' },
+  CYCLO: { primary: '#1f8a70', tileTint: '#cfefe6', roof: '#249a7d', accent: '#f0e0bb' },
+}
 
 export const TOKEN_NAMES: Record<Token, string> = {
   ROBOT: 'Robot Nón Lá',
@@ -47,12 +65,21 @@ export const TOKEN_NAMES: Record<Token, string> = {
   CYCLO: 'Xích Lô',
 }
 
+interface DiceLook {
+  name: string
+  /** What sets it apart from the others in the wardrobe. */
+  badge?: string
+  face: string
+  pip: string
+  rim?: string
+}
+
 /** The four sets of dice that players can choose from. */
-export const DICE_LOOKS: Record<DiceSet, { name: string; face: string; pip: string; one: string }> = {
-  CREAM: { name: 'Kem Cổ Điển', face: '#fbf1d9', pip: '#231812', one: '#c1301f' },
-  VERMILION: { name: 'Đỏ Son', face: '#bf2f1e', pip: '#fdf3dc', one: '#fdf3dc' },
-  CERAMIC: { name: 'Lam Gốm', face: '#24539b', pip: '#f6f3e6', one: '#f6f3e6' },
-  WOOD: { name: 'Gỗ Đậm', face: '#5a3721', pip: '#e7bd6c', one: '#e7bd6c' },
+export const DICE_LOOKS: Record<DiceSet, DiceLook> = {
+  CREAM: { name: 'Ngà Cổ Điển', face: '#fbf1d9', pip: '#231812' },
+  CERAMIC: { name: 'Gốm Lam Bát Tràng', face: '#f4f7f4', pip: '#1d4790' },
+  WOOD: { name: 'Gỗ Trắc Sơn Mài', face: '#6b2817', pip: '#f7e7bd', rim: '#dfb055' },
+  DRAGON: { name: '★ Rồng Vàng Hoàng Gia', badge: '★ Đặc biệt · Full hiệu ứng', face: '#cf9b3f', pip: '#c81f1a', rim: '#f7da8e' },
 }
 
 /** The table and the frame of the board, which everyone chooses for their own screen only. */
@@ -67,3 +94,26 @@ export const ARENAS = Object.keys(ARENA_NAMES) as Arena[]
 
 /** 600 -> 600k, 1500 -> 1.5M */
 export const money = (amount: number): string => (amount >= 1000 ? `${amount / 1000}M` : `${amount}k`)
+
+/** How a tile is printed once it belongs to somebody. */
+export interface Face {
+  owner: Token
+  /** What a visitor pays there at the moment. */
+  rent: string
+  state: 'OPEN' | 'FESTIVAL' | 'BLACKOUT' | 'MORTGAGED'
+}
+
+export function faceOf(state: GameState, index: number): Face | null {
+  const { ownerId, mortgaged, festivalUntil, blackoutUntil } = state.properties[index]
+  const owner = state.players.find(({ id }) => id === ownerId)
+  if (!owner) return null
+  // A company charges by the pips of the roll, so its tile says what a single one costs.
+  const rent = getRent({ ...state, dice: [1, 0] }, index)
+  const unit = BOARD[index].kind === 'UTILITY' ? '/nút' : ''
+  const [isDark, hasFestival] = [blackoutUntil >= state.turn, festivalUntil >= state.turn]
+  return {
+    owner: owner.token,
+    rent: rent === 0 ? '0' : money(rent) + unit,
+    state: mortgaged ? 'MORTGAGED' : isDark ? 'BLACKOUT' : hasFestival ? 'FESTIVAL' : 'OPEN',
+  }
+}

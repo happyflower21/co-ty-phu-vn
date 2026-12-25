@@ -25,9 +25,9 @@ export const MIN_RAISE = 20
 const EARLY_BUILD = [1.2, 1.35]
 /** What a street costs its new owner, relative to everything the old one would have paid at base prices. */
 const BUYOUT = 1.5
-/** This many colors in one hand, complete and free of mortgages, win the game on the spot. */
+/** This many colors in one hand, complete and free of mortgages, win the game on the spot, except in survival mode. */
 export const WINNING_COLORS = 3
-const MAX_JAIL_TURNS = 3
+export const MAX_JAIL_TURNS = 3
 const FESTIVAL_ROUNDS = 3
 const BLACKOUT_ROUNDS = 1
 
@@ -104,11 +104,20 @@ export function netWorth(s: GameState, playerId: string): number {
   }, assets)
 }
 
-/** Richest first, more cash ahead between equals, and whoever is bankrupt last. */
-export const ranking = (s: GameState): Player[] =>
-  s.players.toSorted(
-    (a, b) => Number(a.bankrupt) - Number(b.bankrupt) || netWorth(s, b.id) - netWorth(s, a.id) || b.cash - a.cash,
+/**
+ * First place first: the winner, then whoever is still in the game by assets (more cash ahead between equals),
+ * then the bankrupt, the last one to go ahead of the others. Their places are final while the game goes on.
+ */
+export function getFinalRankings(s: GameState): Player[] {
+  const lasted = ({ id, bankrupt }: Player) => (bankrupt ? s.eliminatedOrder.indexOf(id) : s.players.length)
+  return s.players.toSorted(
+    (a, b) =>
+      Number(b.id === s.winnerId) - Number(a.id === s.winnerId) ||
+      lasted(b) - lasted(a) ||
+      netWorth(s, b.id) - netWorth(s, a.id) ||
+      b.cash - a.cash,
   )
+}
 
 /** Rent an opponent would pay on this tile right now. */
 export function getRent(s: GameState, index: number): number {
@@ -200,7 +209,7 @@ export function getActionError(s: GameState, a: GameAction): string | null {
       return player.cash >= JAIL_FINE ? null : NO_CASH
     case 'USE_JAIL_CARD':
       if (!player.inJail) return 'Bạn đâu có ở trong tù.'
-      return player.jailCards.length > 0 ? null : 'Bạn không có thẻ Miễn Tù.'
+      return player.jailCards.length > 0 ? null : 'Bạn không có Giấy Thoát Tù.'
 
     case 'BUY_PROPERTY': {
       if (s.choice !== 'BUY') return 'Không có ô đất nào đang chờ mua.'
@@ -270,10 +279,12 @@ export function getActionError(s: GameState, a: GameAction): string | null {
         ? null
         : 'Bạn vẫn đủ tài sản để trả nợ, hãy bán nhà hoặc thế chấp đất.'
 
+    case 'END_BY_TIMEOUT':
+      return s.rules.survivalMode ? 'Ván này chơi tới khi chỉ còn một người trụ lại.' : null
+
     case 'ROLL_DICE':
     case 'FINISH_MOVE':
     case 'END_TURN':
-    case 'END_BY_TIMEOUT':
       return null
   }
 }
@@ -351,7 +362,7 @@ function tradeSideError(s: GameState, owner: Player, side: TradeSide): string | 
     return 'Đề nghị giao dịch không hợp lệ.'
   }
   if (side.cash > owner.cash) return `${owner.name} không đủ tiền mặt.`
-  if (side.jailCards > owner.jailCards.length) return `${owner.name} không đủ thẻ Miễn Tù.`
+  if (side.jailCards > owner.jailCards.length) return `${owner.name} không đủ Giấy Thoát Tù.`
   for (const index of side.tiles) {
     if (!Number.isInteger(index) || s.properties[index]?.ownerId !== owner.id) {
       return `${owner.name} không sở hữu ô đất này.`
@@ -397,6 +408,7 @@ export function createLobby(hostId: string, seats: Seat[], rules: HouseRules): G
       jailTurns: 0,
       jailCards: [],
       bankrupt: false,
+      eliminatedAtTurn: null,
     })),
     currentPlayerIndex: 0,
     turn: 1,
@@ -413,6 +425,7 @@ export function createLobby(hostId: string, seats: Seat[], rules: HouseRules): G
     decks: { CHANCE: [], FORTUNE: [] },
     lastCard: null,
     jackpot: 0,
+    eliminatedOrder: [],
     winnerId: null,
     endReason: null,
     news: [],
@@ -570,7 +583,7 @@ export function applyAction(state: GameState, action: GameAction, rng: Rng): Gam
       nextTurn(s)
       break
     case 'END_BY_TIMEOUT':
-      endGame(s, ranking(s)[0], 'TIME_UP')
+      endGame(s, getFinalRankings(s)[0], 'TIME_UP')
       break
   }
   announceMonopolies(state, s)
@@ -604,7 +617,7 @@ function settle(s: GameState): void {
   // From the player on turn onwards, because a trade can give both sides their last color at once.
   const order = [...s.players.slice(s.currentPlayerIndex), ...s.players.slice(0, s.currentPlayerIndex)]
   const collector = order.find(({ id }) => completeColors(s, id).length >= WINNING_COLORS)
-  if (collector && !s.winnerId) endGame(s, collector, 'TRIPLE_MONOPOLY')
+  if (collector && !s.winnerId && !s.rules.survivalMode) endGame(s, collector, 'TRIPLE_MONOPOLY')
   if (s.winnerId) {
     s.phase = 'GAME_OVER'
     return
@@ -835,7 +848,8 @@ function goBankrupt(s: GameState, player: Player): void {
   } else {
     payBank(s, cash)
   }
-  Object.assign(player, { cash: 0, jailCards: [], bankrupt: true, inJail: false, jailTurns: 0 })
+  Object.assign(player, { cash: 0, jailCards: [], bankrupt: true, eliminatedAtTurn: s.turn, inJail: false, jailTurns: 0 })
+  s.eliminatedOrder.push(player.id)
   tell(s, player, { kind: 'BANKRUPT' })
 
   s.debts = s.debts.filter((d) => d.debtorId !== player.id && d.creditorId !== player.id)

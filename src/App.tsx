@@ -21,7 +21,7 @@ export default function App() {
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center px-3 py-5 sm:px-6">
       <div
         aria-live="polite"
-        className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'top-17 portrait:top-54' : 'top-3'}`}
+        className={`pointer-events-none fixed inset-x-3 z-10 grid justify-items-center gap-2 ${isPlaying ? 'top-17 portrait:top-59 portrait:min-[472px]:top-69' : 'top-3'}`}
       >
         {status === 'RECONNECTING' && state && (
           <p className="rounded-md bg-walnut px-5 py-3 font-bold text-paper shadow-card">

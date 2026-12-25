@@ -1,19 +1,20 @@
 import { DirectionalLight, Group, MathUtils, PerspectiveCamera, Scene, type WebGLRenderer, type WebGLRenderTarget } from 'three'
 import type { DiceSet, Token } from '../engine/types'
 import { buildBoard } from './boardBuilder'
+import { DiceCup } from './dice'
 import { Kit } from './kit'
-import { DIE_TURNS } from './layout'
-import { buildDice, buildFigure, DIE_SIZE, dressDice } from './modelsBuilder'
+import { buildFigure } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena } from './print'
 import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
+import { softSpot } from './textures'
 
 export type Exhibit = { kind: 'TOKEN'; choice: Token } | { kind: 'DICE'; choice: DiceSet } | { kind: 'ARENA'; choice: Arena }
 
 /** Distance, height of the camera's aim, and how steeply it looks down in degrees from above. */
 const SHOTS: Record<Exhibit['kind'], readonly [distance: number, aim: number, phi: number]> = {
   TOKEN: [3.8, 0.34, 68],
-  DICE: [3.7, 0.12, 58],
+  DICE: [3.9, 0.16, 58],
   ARENA: [37, -0.6, 47],
 }
 const ENTRANCE_MS = 380
@@ -29,7 +30,7 @@ export class Showcase {
   private readonly observer: ResizeObserver
   /** For everything but arenas, which come with paints of their own. */
   private readonly paints: Paints = mixPaints()
-  private shown: { model: Group; paints: Paints; since: number } | null = null
+  private shown: { model: Group; paints: Paints; since: number; dice?: { cup: DiceCup; set: DiceSet | null } } | null = null
   private turn = 0
 
   constructor(host: HTMLElement) {
@@ -61,13 +62,50 @@ export class Showcase {
     this.observer.observe(host)
   }
 
-  show(exhibit: Exhibit): void {
+  /** Returns what the dice are going to show if they are thrown now. The same set again is thrown again. */
+  show(exhibit: Exhibit): [number, number] | null {
+    if (exhibit.kind !== 'DICE') {
+      this.exhibit(exhibit)
+      return null
+    }
+    if (!this.shown?.dice) this.exhibit(exhibit)
+    const { cup, set } = this.shown!.dice!
+    const isAgain = set === exhibit.choice
+    const any = () => 1 + Math.floor(Math.random() * 6)
+    // A set that is new here comes with its finest face on top.
+    const values: [number, number] = isAgain ? [any(), any()] : [1, 6]
+    // Whoever prefers less motion has to ask for it.
+    const isThrown = isAgain || !isCalm()
+    this.shown!.dice!.set = exhibit.choice
+    cup.play(values, exhibit.choice, isThrown ? performance.now() : -Infinity, Math.random)
+    return isThrown ? values : null
+  }
+
+  dispose(): void {
+    this.observer.disconnect()
+    if (this.shown) this.discard(this.shown)
+    Object.values(this.paints).forEach(releasePaint)
+    this.sun.dispose()
+    this.room.dispose()
+    closeRenderer(this.renderer)
+  }
+
+  private exhibit(exhibit: Exhibit): void {
     const before = this.shown
     const { kind } = exhibit
     const paints = kind === 'ARENA' ? mixPaints(exhibit.choice) : this.paints
-    const model = kind === 'ARENA' ? buildBoard(paints, { pixelsPerTile: 128 }) : this.onTurntable(exhibit)
-    this.scene.add(model)
+    const model = kind === 'ARENA' ? buildBoard(paints, { pixelsPerTile: 128 }) : this.turntable()
     this.shown = { model, paints, since: performance.now() }
+    if (exhibit.kind === 'TOKEN') {
+      const figure = buildFigure(this.paints, exhibit.choice)
+      figure.scale.setScalar(1.25)
+      model.add(figure)
+    } else if (exhibit.kind === 'DICE') {
+      const cup = new DiceCup(softSpot(), { rests: [{ x: -0.36, z: 0.16 }, { x: 0.38, z: -0.1 }], y: 0, flight: 0.4, size: 0.5 })
+      model.add(cup.root)
+      this.shown.dice = { cup, set: null }
+    }
+    this.scene.add(model)
     this.turn = 0
 
     const [distance, aim, phi] = SHOTS[kind]
@@ -88,49 +126,25 @@ export class Showcase {
     this.renderer.setAnimationLoop(() => this.draw(performance.now()))
   }
 
-  dispose(): void {
-    this.observer.disconnect()
-    if (this.shown) this.discard(this.shown)
-    Object.values(this.paints).forEach(releasePaint)
-    this.sun.dispose()
-    this.room.dispose()
-    closeRenderer(this.renderer)
-  }
-
-  private onTurntable(exhibit: Exclude<Exhibit, { kind: 'ARENA' }>): Group {
+  private turntable(): Group {
     const kit = new Kit()
     kit.turned(this.paints.oak, [[0, -0.2], [0.98, -0.2], [1.02, -0.17], [1.02, -0.06], [0.98, 0], [0, 0]], [0, 0, 0], {
       color: '#d9b184',
       sides: 72,
     })
     kit.ring(this.paints.metal, 0.86, 0.012, [0, 0, 0], { color: '#d2a75c', turn: [Math.PI / 2, 0, 0], sides: 72 })
-    const model = kit.build()
-    if (exhibit.kind === 'TOKEN') {
-      const figure = buildFigure(this.paints, exhibit.choice)
-      figure.scale.setScalar(1.25)
-      return model.add(figure)
-    }
-    const dice = buildDice()
-    dressDice(dice, exhibit.choice)
-    for (const [i, die] of dice.entries()) {
-      const [x, z] = DIE_TURNS[i === 0 ? 1 : 6]
-      const stand = new Group()
-      die.rotation.set(x, 0, z)
-      stand.add(die)
-      stand.position.set(i === 0 ? -0.36 : 0.38, DIE_SIZE / 2, i === 0 ? 0.16 : -0.1)
-      stand.rotation.y = i === 0 ? 0.5 : -0.3
-      model.add(stand)
-    }
-    return model
+    return kit.build()
   }
 
-  private discard({ model, paints }: NonNullable<Showcase['shown']>): void {
+  private discard({ model, paints, dice }: NonNullable<Showcase['shown']>): void {
     release(model, Object.values(this.paints))
+    dice?.cup.dispose()
     if (paints !== this.paints) Object.values(paints).forEach(releasePaint)
   }
 
   private draw(now: number): void {
-    const { model, since } = this.shown!
+    const { model, since, dice } = this.shown!
+    dice?.cup.animate(now)
     const t = isCalm() ? 1 : Math.min((now - since) / ENTRANCE_MS, 1)
     // Never with its back to the viewer, unless they turn it around.
     const swing = isCalm() ? 0.35 : Math.sin((now - since) / 1900 + 0.36) * 0.7

@@ -1,26 +1,24 @@
-import { Group, MathUtils, Quaternion, Vector3, type Material, type Mesh, type Object3D } from 'three'
+import { Group, MathUtils, Vector3, type Material, type Mesh, type Object3D } from 'three'
 import { BOARD, OWNABLE_TILES } from '../engine/boardData'
 import { isMonopoly } from '../engine/reducer'
 import type { GameState } from '../engine/types'
-import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../network/pace'
-import { SEA_Y } from './boardBuilder'
+import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
+import { RAIL_Y, SEA_Y } from './boardBuilder'
+import { DiceCup } from './dice'
 import {
   BOARD_YAW,
-  DIE_TURNS,
   lookOf,
   rollKey,
   spotOf,
   standingSpot,
-  TILE_DEPTH,
   walkKey,
   walkOf,
   type Point,
 } from './layout'
 import {
   buildBlackout,
-  buildDecal,
-  buildDice,
   buildDust,
+  buildFace,
   buildFestival,
   buildFigure,
   buildHotel,
@@ -31,18 +29,13 @@ import {
   buildOwnerMark,
   buildSelection,
   buildVilla,
-  DIE_SIZE,
-  dressDice,
-  onBase,
-  type DieModel,
+  groundShadow,
 } from './modelsBuilder'
 import type { Paints } from './paints'
-import { SEAT_INK } from './print'
-import { mortgageStamp, randomFrom, softSpot } from './textures'
+import { faceOf, TOKEN_INK, type TokenInk } from './print'
+import { paperGrain, printedFace, randomFrom, softSpot } from './textures'
 
 const { clamp, damp, lerp } = MathUtils
-
-const SHADE = '#2b1a0c'
 
 /** One movement of a figure: a hop, a slide or a long arc. Times are those of `performance.now()`. */
 interface Leg {
@@ -59,18 +52,6 @@ interface Figure {
   shadow: Mesh
   /** Under way or still to come. */
   legs: Leg[]
-}
-
-interface Die {
-  mesh: DieModel
-  shadow: Mesh
-  from: Point
-  rest: Point
-  axis: Vector3
-  /** Radians that it rolls from the hand to where it rests. */
-  roll: number
-  final: Quaternion
-  landsAt: number
 }
 
 /** Something that has just been put on the board, with the dust it raises. */
@@ -91,7 +72,10 @@ export class Pieces {
   readonly root = new Group()
   private readonly models: ReturnType<typeof castModels>
   private readonly figures: Figure[]
-  private readonly dice: Die[]
+  readonly cup: DiceCup
+  private readonly pixelsPerTile: number
+  /** The cards of tiles that belong or once belonged to somebody. */
+  private readonly faces = new Map<number, ReturnType<typeof buildFace>>()
   private readonly tiles = new Map<number, { key: string; group: Group }>()
   private drops: Drop[] = []
 
@@ -101,8 +85,9 @@ export class Pieces {
   private ring: Object3D | null = null
   private animatedAt = 0
 
-  constructor(paints: Paints, state: GameState) {
-    this.models = castModels(paints)
+  constructor(paints: Paints, state: GameState, pixelsPerTile: number) {
+    this.pixelsPerTile = pixelsPerTile
+    this.models = castModels(paints, state.players.map(({ token }) => TOKEN_INK[token]))
     // Out of sight, yet cleaned up with everything else in the scene.
     const store = new Group().add(...Object.values(this.models).flat(2))
     store.visible = false
@@ -117,15 +102,9 @@ export class Pieces {
     })
 
     // The dice are thrown by the viewer, so they live in the viewer's coordinates.
-    const hand = new Group()
-    hand.rotation.y = -BOARD_YAW
-    this.dice = buildDice().map((mesh, i) => {
-      const shadow = groundShadow(contact, 1.05)
-      hand.add(mesh, shadow)
-      const rest = DICE_REST[i]
-      return { mesh, shadow, from: rest, rest, axis: new Vector3(1, 0, 0), roll: 0, final: new Quaternion(), landsAt: 0 }
-    })
-    this.root.add(store, hand, ...this.figures.map(({ root }) => root))
+    this.cup = new DiceCup(contact, { rests: DICE_REST, y: SEA_Y, flight: 1, size: 1 })
+    this.cup.root.rotation.y = -BOARD_YAW
+    this.root.add(store, this.cup.root, ...this.figures.map(({ root }) => root))
   }
 
   /** Where the figure of `players[seat]` is right now, in world coordinates. */
@@ -147,13 +126,16 @@ export class Pieces {
     const isNewRoll = roll !== null && roll !== this.roll
     // Whoever opens the page in the middle of a game sees the dice of the last roll lying there.
     const isThrown = isNewRoll && (!this.isFirst || !!walk?.hasDice)
-    if (this.isFirst || isNewRoll) this.placeDice(state, isThrown ? now : -Infinity)
+    if (this.isFirst || isNewRoll) this.throwDice(state, isThrown ? now : -Infinity)
     this.roll = roll
 
     // Everybody reads the card first, and then sees what it does.
     const hasCard = state.news.some(({ kind }) => kind === 'CARD')
     this.moveFigures(state, now + (isThrown ? DICE_MS : hasCard ? SPOTLIGHT_MS : 0))
-    for (const index of OWNABLE_TILES) this.dress(index, state, now)
+    for (const index of OWNABLE_TILES) {
+      this.print(index, state)
+      this.dress(index, state, now)
+    }
     this.isFirst = false
   }
 
@@ -179,10 +161,7 @@ export class Pieces {
   animate(now: number): boolean {
     const seconds = Math.min((now - this.animatedAt) / 1000, 0.1)
     this.animatedAt = now
-    const moving = [
-      ...this.figures.map((figure) => stepFigure(figure, now, seconds)),
-      ...this.dice.map((die) => stepDie(die, now)),
-    ]
+    const moving = [...this.figures.map((figure) => stepFigure(figure, now, seconds)), this.cup.animate(now)]
     this.drops = this.drops.filter((drop) => stepDrop(drop, now))
     return moving.includes(true) || this.drops.length > 0
   }
@@ -221,31 +200,38 @@ export class Pieces {
     }
   }
 
-  // ---------- Dice ----------
-
-  private placeDice(state: GameState, thrownAt: number): void {
+  private throwDice(state: GameState, thrownAt: number): void {
     // Before the first roll, they lie there as somebody left them.
     const values = state.dice ?? [5, 3]
     const random = randomFrom(state.turn * 61 + state.doublesCount * 7 + values[0] * 13 + values[1])
     // Everybody throws dice of their own.
-    dressDice(this.dice.map(({ mesh }) => mesh), state.players[state.currentPlayerIndex].dice)
-    for (const [i, die] of this.dice.entries()) {
-      const near = () => (random() - 0.5) * 0.16
-      die.rest = { x: DICE_REST[i].x + near(), z: DICE_REST[i].z + near() }
-      die.from = { x: die.rest.x - 1.5 + i * 1.4 + near(), z: die.rest.z + 4.3 }
-      // It rolls forwards, whichever way it flies.
-      die.axis.set(die.rest.z - die.from.z, 0, die.from.x - die.rest.x).normalize()
-      die.roll = 13 + random() * 5
-      const [x, z] = DIE_TURNS[values[i]]
-      die.final
-        .setFromAxisAngle(Y, (random() - 0.5) * 1.3)
-        .multiply(new Quaternion().setFromAxisAngle(X, x))
-        .multiply(new Quaternion().setFromAxisAngle(Z, z))
-      die.landsAt = thrownAt + DICE_MS - (1 - i) * 90
-    }
+    this.cup.play(values, state.players[state.currentPlayerIndex].dice, thrownAt, random)
   }
 
   // ---------- Tiles ----------
+
+  /** Lays a new card on a tile whenever its owner, its rent or its state is another one. */
+  private print(index: number, state: GameState): void {
+    const face = faceOf(state, index)
+    const key = JSON.stringify(face)
+    let card = this.faces.get(index)
+    if (!card) {
+      if (!face) return
+      card = this.models.face.clone()
+      card.material = card.material.clone()
+      const { x, z, yaw } = spotOf(index)
+      card.position.set(x, 0.0025, z)
+      card.rotation.y = yaw
+      this.faces.set(index, card)
+      this.root.add(card)
+    }
+    if (card.userData.key === key) return
+    card.userData.key = key
+    card.visible = face !== null
+    if (!face) return
+    card.material.map?.dispose()
+    card.material.map = printedFace(index, face, this.pixelsPerTile)
+  }
 
   /** Puts on a tile whatever its deed says; does nothing as long as the deed says the same. */
   private dress(index: number, state: GameState, now: number): void {
@@ -263,30 +249,29 @@ export class Pieces {
     group.position.set(x, 0, z)
     group.rotation.y = yaw
     group.userData = { tile: index, seat, level, hasMonopoly }
-    /** `right` as in `onTile`; positive `inwards` is towards the buildings. */
-    const put = (model: Object3D, inwards: number, right = 0, y = 0): Object3D => {
+    /** By the distance from the middle of the tile towards the outer edge of the board. */
+    const put = (model: Object3D, outwards: number, y = 0): Object3D => {
       const copy = model.clone()
-      copy.position.set(right, y, inwards * inner)
+      copy.position.set(0, y, -outwards * inner)
       group.add(copy)
       return copy
     }
-    const { sites, marks, trims, festival, blackout, darkness, stamp } = this.models
+    const { sites, marks, trims, festival, blackout } = this.models
     const last = before?.group.userData
-    if (seat >= 0) {
-      const mark = put(marks[seat], -0.69)
-      const site = BOARD[index].kind === 'STREET' ? put(sites[seat][lookOf(index, level)], 0.575) : mark
-      if (!this.isFirst && (seat !== last?.seat || level > last.level)) this.drop(site, group, now)
+    // A mortgaged plot is as good as empty: there is only the stamp on its card.
+    const isStreet = BOARD[index].kind === 'STREET'
+    if (seat >= 0 && !(isStreet && mortgaged)) {
+      const site = isStreet ? put(sites[seat][lookOf(index, level)], SITE) : put(marks[seat], 0.735)
+      const isNew = seat !== last?.seat || level > last.level
+      if (!this.isFirst && isNew) this.drop(site, group, now)
     }
     if (hasMonopoly) {
       const trim = put(trims[openSides(index)], 0)
       if (!this.isFirst && !last?.hasMonopoly) this.drop(trim, group, now, 1.9)
     }
-    if (mortgaged) put(stamp, 0, 0, 0.004)
-    if (isDark) {
-      put(darkness, 0, 0, 0.005)
-      put(blackout, -0.57)
-    }
-    if (hasFestival) put(festival, 0.34)
+    // On the wooden rail behind the tile, clear of everything that is printed.
+    if (isDark) put(blackout, 1.1, RAIL_Y)
+    if (hasFestival) put(festival, 1.3, RAIL_Y)
 
     this.root.add(group)
     this.tiles.set(index, { key, group })
@@ -302,12 +287,16 @@ export class Pieces {
   }
 }
 
-const [X, Y, Z] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]
+/** From the middle of a tile outwards to the middle of whatever is built there. */
+const SITE = 0.62
 
-/** On the water west of the map: far enough from the cards, the coast and each other for any turn of a die. */
+/**
+ * On the water southwest of the map: far enough from the cards, the coast and each other for any turn of a die, and
+ * as far to the left as possible, away from the buttons in the middle.
+ */
 const DICE_REST: readonly Point[] = [
-  { x: -3.05, z: 1.3 },
-  { x: -2.1, z: 1.9 },
+  { x: -3.95, z: 1.62 },
+  { x: -3.2, z: 2.36 },
 ]
 
 /** Bit 1: the neighbor to the left is of the same color. Bit 2: the one to the right is. */
@@ -321,39 +310,18 @@ function openSides(index: number): number {
   return isKin(index - next) + 2 * isKin(index + next)
 }
 
-/** One of each; the board gets copies, which share shapes and paints with these. */
-const castModels = (paints: Paints) => ({
+/** One of each; the board gets copies, which share shapes and paints with these. `inks` are those of the seats. */
+const castModels = (paints: Paints, inks: readonly TokenInk[]) => ({
   /** By seat and look. */
-  sites: castSites(paints),
-  marks: SEAT_INK.map((color) => buildOwnerMark(paints, color)),
+  sites: inks.map((ink) => [buildLot, buildHouse, buildVilla, buildHotel, buildLandmarkHotel].map((build) => build(paints, ink))),
+  marks: inks.map((ink) => buildOwnerMark(paints, ink)),
   trims: [0, 1, 2, 3].map((open) => buildMonopolyTrim(paints, (open & 1) > 0, (open & 2) > 0)),
+  face: buildFace(paperGrain()),
   festival: buildFestival(paints),
   blackout: buildBlackout(paints),
-  darkness: buildDecal(null, '#241a14', 0.5, 0.97, TILE_DEPTH - 0.03),
-  stamp: buildDecal(mortgageStamp(), '#ffffff', 1, 0.97, TILE_DEPTH - 0.03),
   dust: buildDust(),
   selections: [false, true].map(buildSelection),
 })
-
-function castSites(paints: Paints): Group[][] {
-  const buildings = [
-    [buildHouse(paints), 0.5],
-    [buildVilla(paints), 0.76],
-    [buildHotel(paints), 0.9],
-    [buildLandmarkHotel(paints), 0.9],
-  ] as const
-  return SEAT_INK.map((color) => [
-    buildLot(paints, color),
-    ...buildings.map(([building, width]) => onBase(paints, building, color, width)),
-  ])
-}
-
-function groundShadow(contact: ReturnType<typeof softSpot>, width: number): Mesh {
-  const shadow = buildDecal(contact, SHADE, 0.6, width)
-  shadow.position.y = 0.008
-  shadow.renderOrder = 1
-  return shadow
-}
 
 /** Adds a leg after those that are still to come. */
 function send({ root, legs }: Figure, to: Point, startsAt: number, ms: number, height: number): void {
@@ -393,40 +361,6 @@ function stepFigure({ root, body, shadow, legs }: Figure, now: number, seconds: 
   shadow.scale.setScalar(1 + y * 0.35)
   ;(shadow.material as Material).opacity = 0.6 / (1 + y * 2.2)
   return leg !== undefined || Math.abs(body.scale.y - 1) > 0.002
-}
-
-const BOUNCE_HEIGHTS = [2.3, 0.72, 0.26, 0.07]
-
-/** How high a die is above the board. The first bounce starts at its top, in the hand. */
-function bounce(t: number): number {
-  let from = -DICE_BOUNCES[0]
-  for (const [i, to] of DICE_BOUNCES.entries()) {
-    if (t < to) {
-      const u = (t - from) / (to - from)
-      return 4 * BOUNCE_HEIGHTS[i] * u * (1 - u)
-    }
-    from = to
-  }
-  return 0
-}
-
-const up = new Vector3()
-const DIE_ROUNDING = DIE_SIZE * 0.17
-
-function stepDie({ mesh, shadow, from, rest, axis, roll, final, landsAt }: Die, now: number): boolean {
-  const t = clamp(1 - (landsAt - now) / DICE_MS, 0, 1)
-  const left = (1 - t) ** 2.4
-  const [x, z] = [lerp(rest.x, from.x, left), lerp(rest.z, from.z, left)]
-  mesh.quaternion.setFromAxisAngle(axis, -left * roll).multiply(final)
-  // A die standing on an edge has its middle further up than one lying flat.
-  up.copy(Y).applyQuaternion(mesh.quaternion.clone().invert())
-  const corner = Math.abs(up.x) + Math.abs(up.y) + Math.abs(up.z)
-  const height = bounce(t)
-  mesh.position.set(x, SEA_Y + height + corner * (DIE_SIZE / 2 - DIE_ROUNDING) + DIE_ROUNDING, z)
-  shadow.position.set(x, SEA_Y + 0.008, z)
-  shadow.scale.setScalar(1 + height * 0.4)
-  ;(shadow.material as Material).opacity = 0.6 / (1 + height * 2)
-  return t < 1
 }
 
 const FALL_MS = 430

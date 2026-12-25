@@ -21,7 +21,11 @@ export const NO_RULES: HouseRules = {
   doubleGoBonus: false,
   startingCash: 2000,
   matchDurationSec: 900,
+  survivalMode: false,
 }
+
+/** Until a single player is left. */
+export const SURVIVAL: Partial<HouseRules> = { matchDurationSec: null, survivalMode: true }
 
 export const seats = (count: number, bots: BotPersonality[] = []): Seat[] =>
   ['a', 'b', 'c', 'd', 'e']
@@ -127,7 +131,11 @@ export function brokenInvariants(s: GameState): string[] {
     check(!p.inJail || p.position === 10, `${p.id} is jailed at ${p.position}`)
     check(p.jailTurns < 3 && (p.inJail || p.jailTurns === 0), `${p.id} has ${p.jailTurns} jail turns`)
     if (p.bankrupt) check(p.cash === 0 && p.jailCards.length === 0, `${p.id} is bankrupt but owns things`)
+    check(p.bankrupt === s.eliminatedOrder.includes(p.id), `${p.id} is out of the game in one place only`)
+    check(p.bankrupt === (p.eliminatedAtTurn !== null), `${p.id} went bankrupt on turn ${p.eliminatedAtTurn}`)
   }
+  const losers = s.eliminatedOrder.map((id) => player(s, id).eliminatedAtTurn!)
+  check(losers.every((turn, i) => turn <= s.turn && turn >= (losers[i - 1] ?? 1)), 'bankruptcies are out of order')
 
   for (const i of OWNABLE_TILES) {
     const { ownerId, level, mortgaged } = s.properties[i]
@@ -162,7 +170,8 @@ export function brokenInvariants(s: GameState): string[] {
   if (s.winnerId) check(!player(s, s.winnerId).bankrupt, 'a bankrupt player has won')
   else {
     check(!s.players[s.currentPlayerIndex].bankrupt, 'a bankrupt player is on turn')
-    check(s.players.every(({ id }) => completeColors(s, id).length < WINNING_COLORS), 'nobody noticed three colors')
+    const collected = Math.max(...s.players.map(({ id }) => completeColors(s, id).length))
+    check(s.rules.survivalMode || collected < WINNING_COLORS, 'nobody noticed three colors')
   }
   if (s.auction?.highestBidderId) {
     check(s.auction.highestBid <= player(s, s.auction.highestBidderId).cash, 'the leader cannot pay their bid')

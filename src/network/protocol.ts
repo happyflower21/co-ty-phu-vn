@@ -8,7 +8,7 @@ const MAX_MESSAGE_LENGTH = 1000
 const SECRET_LENGTH = 32
 
 export const TOKENS: readonly Token[] = ['ROBOT', 'CUB', 'PHO', 'PHIN', 'DRAGON', 'CYCLO']
-export const DICE_SETS: readonly DiceSet[] = ['CREAM', 'VERMILION', 'CERAMIC', 'WOOD']
+export const DICE_SETS: readonly DiceSet[] = ['CREAM', 'CERAMIC', 'WOOD', 'DRAGON']
 export const EMOTES = ['😂', '😭', '😡', '🤑', '👏', '🙏'] as const
 export type Emote = (typeof EMOTES)[number]
 
@@ -58,8 +58,8 @@ export interface StateSync {
   auctionMsLeft: number | null
   /** Until the host decides for whoever has to. More than the time to decide while the last move is still being shown. */
   turnRemainingSec: number | null
-  /** Until the richest player wins. */
-  matchRemainingSec: number | null
+  /** Since the curtain opened: below zero until then. */
+  matchElapsedSec: number | null
   /** The host's reply to the receiver's latest move. */
   answer: { id: number; error: string | null } | null
 }

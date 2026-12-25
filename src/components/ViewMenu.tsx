@@ -23,7 +23,7 @@ export default function ViewMenu({ view, onView, switches }: Props) {
       <div
         id="view-menu"
         popover="auto"
-        className="sheet fixed inset-x-0 top-17 bottom-auto mx-auto w-max max-w-[calc(100vw-1rem)] gap-1 px-5 pt-6 pb-5 sm:px-7 text-ink open:grid portrait:top-54"
+        className="sheet fixed inset-x-0 top-17 bottom-auto mx-auto w-max max-w-[calc(100vw-1rem)] gap-1 px-5 pt-6 pb-5 sm:px-7 text-ink open:grid portrait:top-59 portrait:min-[472px]:top-69"
       >
         <div role="group" aria-label="Góc nhìn" className="mb-1.5 flex gap-2">
           {VIEWS.map(({ name, label, Icon }) => (

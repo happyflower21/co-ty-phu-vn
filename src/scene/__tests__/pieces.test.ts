@@ -1,12 +1,16 @@
 import { Mesh, Vector3, type Object3D } from 'three'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, edit, newGame, own, seededRng } from '../../engine/__tests__/helpers'
-import type { GameState } from '../../engine/types'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { act, edit, newGame, own, roll, seededRng, setPlayer } from '../../engine/__tests__/helpers'
+import { OWNABLE_TILES } from '../../engine/boardData'
+import type { DiceSet, GameState } from '../../engine/types'
 import { nextAutoMove } from '../../network/autopilot'
-import { DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
-import { DIE_FACES, standingSpot, tileAt, walkOf } from '../layout'
+import { DICE_BOUNCES, DICE_MS, SPOTLIGHT_MS } from '../../network/pace'
+import { DICE_SETS } from '../../network/protocol'
+import { RAIL_Y } from '../boardBuilder'
+import { BANDS, BOARD_YAW, DIE_FACES, SEA_HALF, standingSpot, tileAt, walkOf } from '../layout'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
+import { VIEWS } from '../stage'
 
 let paints: Paints
 
@@ -21,12 +25,17 @@ beforeAll(() => {
   vi.stubGlobal('ImageData', function (width: number, height: number) {
     return { data: new Uint8ClampedArray(width * height * 4) }
   })
+  vi.stubGlobal('matchMedia', () => ({ matches: isCalm }))
   paints = mixPaints()
 })
 
+/** What the viewer has told their computer about motion. */
+let isCalm = false
+afterEach(() => void (isCalm = false))
+
 /** What someone sees who opens the page now. */
 function open(state: GameState): Pieces {
-  const pieces = new Pieces(paints, state)
+  const pieces = new Pieces(paints, state, 64)
   pieces.sync(state)
   return pieces
 }
@@ -46,9 +55,11 @@ function shapesOf(model: Object3D): string[] {
 
 const tileOf = (pieces: Pieces, seat: number) => tileAt(pieces.whereIs(seat))
 
+const diceOf = (pieces: Pieces) => pieces.cup['dice']
+
 /** The values on top of the dice, or undefined for one that stands on an edge. */
 const shown = (pieces: Pieces) =>
-  pieces['dice'].map(
+  diceOf(pieces).map(
     ({ mesh }) => DIE_FACES.find(({ normal }) => new Vector3(...normal).applyQuaternion(mesh.quaternion).y > 0.999)?.value,
   )
 
@@ -82,10 +93,10 @@ describe('figures and dice', () => {
         }
       }
       const { action } = nextAutoMove(s, new Set())!
-      const [{ landsAt }] = pieces['dice']
+      const [{ landsAt }] = diceOf(pieces)
       s = act(s, action, rng)
       pieces.sync(s)
-      expect(pieces['dice'][0].landsAt !== landsAt, `dice thrown by ${action.type} at step ${step}`).toBe(action.type === 'ROLL_DICE')
+      expect(diceOf(pieces)[0].landsAt !== landsAt, `dice thrown by ${action.type} at step ${step}`).toBe(action.type === 'ROLL_DICE')
     }
     expect([...seen].sort()).toEqual(['bankrupt', 'card', 'free', 'jail', 'roll'])
   })
@@ -107,8 +118,60 @@ describe('figures and dice', () => {
   })
 })
 
+describe('a throw of the dice', () => {
+  const thrown = (pips: [number, number], dice: DiceSet) => {
+    const start = setPlayer(newGame(2), 'a', { dice })
+    const pieces = open(start)
+    const values = [...pips]
+    pieces.sync(act(start, { type: 'ROLL_DICE', playerId: 'a' }, () => (values.shift()! - 0.5) / 6))
+    return pieces
+  }
+  /** What can be seen of it besides the dice. */
+  const seen = ({ cup }: Pieces) => ({
+    sum: cup['label'].visible,
+    rings: cup['rings'].filter(({ mesh }) => mesh.visible).length,
+    bits: cup['swarm'].count,
+  })
+  const NOTHING = { sum: false, rings: 0, bits: 0 }
+
+  it('shows the sum once both dice lie still, for a little more than a second', () => {
+    const pieces = thrown([3, 4], 'CREAM')
+    expect([wait(pieces, DICE_MS - 1), seen(pieces).sum]).toEqual([true, false])
+    expect([wait(pieces, 1), seen(pieces).sum, shown(pieces)]).toEqual([true, true, [3, 4]])
+    expect([wait(pieces, 1000), seen(pieces).sum]).toEqual([true, true])
+    for (const ms of [2000, 100]) wait(pieces, ms)
+    expect([wait(pieces, 100), seen(pieces)]).toEqual([false, NOTHING])
+    // Whoever opens the page now has missed it.
+    expect(seen(open(roll(newGame(2), 3, 4)))).toEqual(NOTHING)
+  })
+
+  it.each(DICE_SETS)('leaves traces of its own with %s dice, and waves around a double', (set) => {
+    const [plain, double] = [thrown([3, 4], set), thrown([4, 4], set)]
+    wait(plain, DICE_MS * DICE_BOUNCES[0] + 1)
+    // A ring on the ground or shavings in the air, and with the royal set both of them.
+    expect([seen(plain).rings > 0, seen(plain).bits > 0]).toEqual([set !== 'WOOD', set === 'WOOD' || set === 'DRAGON'])
+    wait(plain, DICE_MS)
+    wait(double, 0)
+    expect([seen(plain).rings, seen(double).rings]).toEqual([0, 2])
+  })
+
+  it('shakes the table for a moment when the first die comes down', () => {
+    const { cup } = thrown([3, 4], 'WOOD')
+    const hitAt = performance.now() + DICE_MS * DICE_BOUNCES[0] - 90
+    expect([-1, 30, 300].map((ms) => cup.joltAt(hitAt + ms) !== 0)).toEqual([false, true, false])
+  })
+
+  it('is only that for those who prefer less motion', () => {
+    isCalm = true
+    const pieces = thrown([4, 4], 'DRAGON')
+    for (let at = 0; at < DICE_MS; at += 50) {
+      wait(pieces, 50)
+      expect(seen(pieces)).toEqual({ ...NOTHING, sum: at + 50 >= DICE_MS })
+    }
+  })
+})
+
 describe('buildings', () => {
-  const FLAT = 0.05
   /** Heights of what lies on a tile. */
   const heights = (pieces: Pieces, tile: number) => pieces['tiles'].get(tile)!.group.children.map(({ position }) => position.y)
   const isFalling = (pieces: Pieces, tile: number) => Math.max(0, ...heights(pieces, tile)) > 1
@@ -129,10 +192,38 @@ describe('buildings', () => {
     for (const [what, state, falls] of steps) {
       pieces.sync(state)
       expect([wait(pieces, 200), isFalling(pieces, 6)], what).toEqual([falls, falls])
-      expect([wait(pieces, 1000), Math.max(0, ...heights(pieces, 6)) < FLAT], what).toEqual([false, true])
+      expect([wait(pieces, 1000), heights(pieces, 6).every((y) => y === 0 || y === RAIL_Y)], what).toEqual([false, true])
     }
     // Somebody who opens the page later finds everything standing.
     expect([wait(open(house), 0), isFalling(open(house), 6)]).toEqual([false, false])
+  })
+
+  it.each([0, 1, 2, 3] as const)('never hide a name or a price from the default view at level %i', (level) => {
+    // Everything that can stand on a tile at once, and no color complete: its border runs around the whole tile.
+    const patch = { level, festivalUntil: 99, blackoutUntil: 99 }
+    const all = own(newGame(2), 'a', [...OWNABLE_TILES], patch)
+    const pieces = open(own(all, 'b', OWNABLE_TILES.filter((_, i) => i % 2), patch))
+    pieces.root.updateMatrixWorld()
+    const { phi, theta } = VIEWS.diamond
+    // As far away as the camera is on a wide screen, and on a phone.
+    for (const distance of [29, 83]) {
+      const eye = new Vector3().setFromSphericalCoords(distance, phi, theta - BOARD_YAW)
+      for (const tile of OWNABLE_TILES) {
+        let nearest = Infinity
+        const point = new Vector3()
+        pieces['tiles'].get(tile)!.group.traverse((part) => {
+          if (!(part instanceof Mesh)) return
+          const { position } = part.geometry.attributes
+          for (let i = 0; i < position.count; i++) {
+            point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld)
+            // What it covers on the ground.
+            const { x, z } = point.sub(eye).multiplyScalar(eye.y / -point.y).add(eye)
+            nearest = Math.min(nearest, [z, -x, -z, x][Math.floor(tile / 10)] - SEA_HALF)
+          }
+        })
+        expect(nearest, `tile ${tile} from ${distance}`).toBeGreaterThan(BANDS.name[1])
+      }
+    }
   })
 
   it('are told apart by level and by owner', () => {

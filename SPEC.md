@@ -4,7 +4,7 @@
 - Vite + React 19 + TypeScript + Tailwind CSS v4 + Lucide React
 - Test: Vitest (bắt buộc PASS 100% cho `src/engine/`)
 - Multiplayer: PeerJS (WebRTC P2P, Host-Authoritative) + Google STUN (`stun:stun.l.google.com:19302`)
-- Sound: Web Audio API tổng hợp cơ học (xúc xắc, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nút loa tắt cả hai.
+- Sound: Web Audio API tổng hợp cơ học (mỗi bộ xúc xắc một tiếng riêng, chuông khi đổ đôi, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nút loa tắt cả hai.
 - Deploy: Static build `npm run build` -> `dist/` trên Cloudflare Pages (không cần backend server)
 
 ## 2. Phong cách Đồ họa & Mỹ thuật (Craft & Tabletop — Không mùi AI)
@@ -17,13 +17,35 @@
 - **Góc nhìn bàn cờ:** Sa bàn 3D thật bằng Three.js (WebGL), camera nghiêng nhẹ, xoay và phóng to được + chế độ chuyển nhanh sang góc nhìn thẳng 2D từ trên xuống cho màn hình điện thoại nhỏ.
 - **Camera bám quân:** Ở góc Kim Cương 3D, khi quân bắt đầu nhảy thì camera phóng gần và bám theo tới khi người đi xử lý xong ô vừa dừng, rồi lượn về toàn cảnh. Người xem tự xoay hay lăn chuột giữa chừng thì camera nhường, buông tay khoảng 1,2s mới lượn về. Có công tắc tắt/bật. Máy đặt "giảm chuyển động" thì camera đứng yên.
 - **4 sân đấu** (đổi mặt bàn và khung viền, chỉ hiện trên máy mình): Gỗ Sồi Cổ Điển (mặc định), Gạch Bông Sài Gòn, Gốm Lam Bát Tràng, Thổ Cẩm Tây Bắc.
-- **4 bộ xúc xắc** (của từng người, cả bàn đều thấy khi người đó tung): Kem Cổ Điển, Đỏ Son, Lam Gốm, Gỗ Đậm.
+- **4 bộ xúc xắc** (của từng người, cả bàn đều thấy và nghe khi người đó tung):
+  - `Ngà Cổ Điển`: sứ ngà mờ, chấm mực, mặt 1 chấm đỏ có vòng hoa. Vòng bụi mịn, tiếng gỗ.
+  - `Gốm Lam Bát Tràng`: sứ trắng bóng nhẹ, viền hoa văn lam. Gợn sóng xanh ngọc, tiếng gốm thanh.
+  - `Gỗ Trắc Sơn Mài`: gỗ đỏ nâu có vân, cạnh khảm vàng. Tia vụn vàng, tiếng gỗ trầm chắc.
+  - `★ Rồng Vàng Hoàng Gia` (huy hiệu "★ Đặc biệt · Full hiệu ứng"): kim loại vàng vân vảy rồng, góc đỏ son, mặt 1 là trống đồng. Vệt bụi vàng khi bay, vòng hoa văn trống đồng khi chạm bàn, tiếng trống đồng trầm.
+  - Chung cho mọi cú tung: camera rung rất nhẹ ở cú nảy đầu; dừng hẳn thì hiện tổng điểm (`8`, `10 · ĐỔ ĐÔI!`) rồi mờ dần, camera đợi đọc xong mới bám quân. Đổ đôi có thêm vòng sóng đôi và tiếng chuông.
+- **Bố cục 3 tầng của một ô đất,** để nhà không bao giờ che chữ:
+  - Tầng ngoài (sát khung gỗ, khoảng 35% chiều sâu): công trình.
+  - Tầng giữa: tên địa danh; quân cờ đứng lệch về phía trong.
+  - Dải màu nhóm Monopoly nằm ngang, ngăn tầng giữa với tầng trong.
+  - Tầng trong (giáp biển): dải chân ô in **giá mua**, có chủ rồi thì đổi thành **tiền thuê hiện tại** (`150k`, `1.79M`, công ty là `15k/nút`, đang thế chấp hoặc cúp điện là `0`).
+- **Màu của từng linh vật** (`TOKEN_INK` trong `src/scene/print.ts`). Trong phòng không ai chọn trùng linh vật, nên mỗi người một màu:
+
+  | Linh vật | `primary` | `tileTint` |
+  |---|---|---|
+  | Xe Cub Đỏ | `#C9332B` | `#F6D6D3` |
+  | Bát Phở | `#2469B3` | `#D4E6F7` |
+  | Xích Lô | `#1F8A70` | `#CFEFE6` |
+  | Rồng Con Đồng | `#D4941A` | `#F8E9C2` |
+  | Robot Nón Lá | `#D96B27` | `#F9DFCC` |
+  | Phin Cà Phê | `#633C22` | `#E8D8C8` |
+
+- **Nhận ra chủ đất từ xa bằng 3 lớp:** nền giấy của ô đổi sang `tileTint` với viền `primary` (chưa có chủ là kem `#FFFDF7`); mái ngói, mái hiên, khung cửa và bệ của công trình sơn theo màu chủ; đế quân cờ và thẻ người chơi ở góc cùng màu đó. Không dùng cột cờ. Đủ Monopoly thì cả nhóm ô có thêm viền vàng đồng.
 - **Công trình & Quân cờ:**
   - Kiến trúc `src/assets/manifest.ts`: Ưu tiên tải PNG tách nền từ `public/assets/` nếu có, tự động fallback sang minh họa SVG thủ công có đổ bóng chạm đất (contact shadow).
-  - 4 trạng thái của ô đất đã có chủ: Cấp 0 hàng rào gỗ thấp + biển chủ đất → Cấp 1 nhà nhỏ mái ngói đỏ tường vàng → Cấp 2 biệt thự 2 tầng có mái hiên, cửa chớp xanh → Cấp 3 khách sạn mái cong (riêng `Landmark 81` là tháp thu nhỏ).
-  - Nhận ra chủ đất bằng dải viền và đế công trình mang màu người chơi, không dùng cột cờ. Đủ Monopoly thì cả nhóm ô có thêm viền vàng đồng.
+  - 4 trạng thái của ô đất đã có chủ: Cấp 0 hàng rào gỗ thấp + biển chủ đất → Cấp 1 nhà nhỏ mái ngói → Cấp 2 biệt thự 2 tầng có mái hiên → Cấp 3 khách sạn mái cong (riêng `Landmark 81` là tháp thu nhỏ).
   - 6 quân cờ miniature có đế tròn: Robot Nón Lá vỏ đồng, Xe Cub/Dream Đỏ, Bát Phở Gốm Sứ, Phin Cà Phê Sữa Đá, Rồng Con Đồng Cổ, Xích Lô Gỗ.
-  - Chính giữa bàn cờ: Sa bàn bản đồ Việt Nam nổi khối (đủ Hoàng Sa, Trường Sa), 2 chồng thẻ Cơ Hội / Khí Vận kiểu tem in truyền thống, Quỹ Đỗ Xe, và khay tung 2 viên xúc xắc 3D nhựa đặc đục.
+  - Ô `Thăm Tù / Trong Tù` có 2 vùng: người bị giam đứng trong khung song sắt, người ghé thăm đứng ở lối đi mép ngoài.
+  - Chính giữa bàn cờ: Sa bàn bản đồ Việt Nam nổi khối (đủ Hoàng Sa, Trường Sa), 2 chồng thẻ Cơ Hội / Khí Vận kiểu tem in truyền thống, Quỹ Đỗ Xe, chỗ tung 2 viên xúc xắc, và **đồng hồ trận đấu 3D** khung gỗ lật số ở góc biển gần người xem (đếm ngược; chế độ Sinh tồn thì đếm giờ đã chơi).
 
 ## 3. Bản đồ 40 ô Việt Nam (Đơn vị: nghìn đồng — hiển thị 60k, 550k, 2M)
 - Tiền khởi điểm: 2M (`2000`), chủ phòng đổi được thành 3M hoặc 5M. Qua ô Xuất Phát: +300k (`300`).
@@ -54,9 +76,11 @@
   - `TRIPLE_MONOPOLY`: ngay khi một người sở hữu trọn 3 nhóm màu mà không ô nào trong đó đang thế chấp.
   - `BANKRUPTCY`: mọi đối thủ đã phá sản.
   - `TIME_UP`: đồng hồ trận về 0, Host gọi `END_BY_TIMEOUT`, ai nhiều tổng tài sản nhất thì thắng (bằng nhau thì ai nhiều tiền mặt hơn). Tổng tài sản = tiền mặt + giá đất (đất đang thế chấp tính một nửa) + giá xây gốc, trừ nợ mình đang thiếu, cộng nợ người khác thiếu mình.
+- **Chế độ `Phá sản tới cùng` (Sinh tồn,** `survivalMode: true` + `matchDurationSec: null`): không giới hạn giờ, gom đủ 3 nhóm màu vẫn chơi tiếp (Monopoly vẫn x2 tiền thuê và mở khóa Cấp 3), chỉ kết thúc bằng `BANKRUPTCY` khi còn đúng 1 người chưa phá sản.
+- **Xếp hạng Nhất – Nhì – Ba – Tư** (`getFinalRankings`): người thắng đứng đầu; rồi tới người còn trụ, theo tổng tài sản giảm dần; cuối cùng là người đã phá sản, phá sản càng muộn hạng càng cao (`eliminatedOrder`, kèm `eliminatedAtTurn` của từng người).
 - **Luật chuẩn bắt buộc:**
   - Tung đôi đi tiếp; 3 lần đôi liên tiếp vào tù ngay lập tức.
-  - Ra tù: tung đôi / nộp 100k / dùng thẻ Miễn Tù / bắt buộc nộp 100k ở lượt thứ 3.
+  - Ra tù: tung đôi / nộp 100k / dùng Giấy Thoát Tù / bắt buộc nộp 100k ở lượt thứ 3.
   - Từ chối mua đất -> mở Đấu giá (đồng hồ 10s, reset 10s mỗi lần có người nâng giá, mỗi lần nâng ít nhất 20k). Người thắng luôn nhận đất Cấp 0.
   - **3 cấp công trình** (`level: 0 | 1 | 2 | 3`): Chỉ đất -> Nhà nhỏ -> Biệt thự -> Khách sạn. Mỗi ô xây riêng, không bắt buộc xây đồng đều trong nhóm.
     - Mua đất trống: chọn Cấp 0 (giá đất), Cấp 1 (cộng `c1 × 1.2`) hoặc Cấp 2 (cộng `c1 × 1.2` và `c2 × 1.35`), phụ phí xây sớm làm tròn 10k từng cấp. Không mua thẳng được Cấp 3.
@@ -65,14 +89,15 @@
   - **Mua lại (Buyout):** dừng ở 1 trong 22 ô đất của đối thủ (chưa thế chấp), trả đủ tiền thuê ngay rồi mà tiền mặt còn đủ, thì được mua lại hoặc bỏ qua. Giá = `round10((giá đất + tổng giá xây gốc hiện có) × 1.5)`, trả cho chủ cũ. Đất sang tên kèm nguyên nhà, Lễ Hội và Cúp Điện. Ô đã lên Cấp 3 thì không ai mua lại được. Ga và công ty không mua lại.
   - **Monopoly (Độc quyền khu):** sở hữu đủ mọi ô của một nhóm màu, kể cả ô đang thế chấp -> tiền thuê cả nhóm x2 ở mọi cấp, mở khóa Cấp 3, và được xây ở mọi ô chưa thế chấp trong nhóm lúc `ROLL` / `END_TURN` từ Sổ Đỏ.
   - Thế chấp nhận 50% giá đất, chuộc lại trả 55%, làm tròn 10k (đất thế chấp không thu tiền thuê). Phải bán hết nhà trên ô đó trước khi thế chấp.
-  - Giao dịch (Trade): trao đổi tiền + đất + thẻ Miễn Tù giữa 2 người chơi, bên nhận xác nhận real-time. Người giao đất phải bán hết nhà của mình trong nhóm màu đó trước.
+  - Giao dịch (Trade): trao đổi tiền + đất + Giấy Thoát Tù giữa 2 người chơi, bên nhận xác nhận real-time. Người giao đất phải bán hết nhà của mình trong nhóm màu đó trước.
   - Đất đang thế chấp không được giao dịch, phải chuộc lại trước.
   - Phá sản: nếu nợ người chơi -> chuyển toàn bộ đất & tiền cho chủ nợ; nếu nợ ngân hàng -> giải phóng đất về trạng thái chưa sở hữu.
 - **Điểm nhấn Việt Nam (từ thẻ Cơ Hội / Khí Vận):**
   - 16 thẻ Cơ Hội + 16 thẻ Khí Vận hài hước đời thường VN, có thêm 2 hiệu ứng đặc biệt: **Lễ Hội** (chọn 1 ô đất của mình x2 tiền thuê trong 3 vòng) và **Cúp Điện** (tạm khóa thu tiền thuê 1 ô đất của đối thủ trong 1 vòng).
 - **House Rules (Host chỉnh ở Lobby):**
   - `startingCash`: Tiền khởi điểm `2000` (mặc định) / `3000` / `5000`.
-  - `matchDurationSec`: Thời gian trận `900` (mặc định) / `1200` / `1800` giây.
+  - `matchDurationSec`: Thời gian trận `900` (mặc định) / `1200` / `1800` giây, hoặc `null` (chỉ đi cùng `survivalMode`).
+  - `survivalMode`: `Phá sản tới cùng`, chọn cùng hàng với `15 phút` / `20 phút` / `30 phút`.
   - `speedMode`: Chia ngẫu nhiên sẵn 2 ô đất cho mỗi người lúc bắt đầu.
   - `freeParkingJackpot`: Tiền thuế/phạt gom vào ô Đỗ Xe Miễn Phí.
   - `doubleGoBonus`: Dừng đúng ô Xuất Phát nhận 600k thay vì 300k.
@@ -83,7 +108,7 @@
 - Reconnect: lưu `playerId` + `roomCode` trong `sessionStorage`; Host lưu snapshot `GameState` trong `localStorage` để F5 vào lại đúng ghế, hiện chấm trạng thái Online/Offline.
 - Bot AI (3 tính cách: Hổ báo, Cò đất, Chắc cốp) do Host điều khiển tự động để lấp chỗ trống hoặc tiếp quản người bị rớt mạng. Bot biết mua lại đất để chốt nhóm màu của mình, hoặc để phá người sắp đủ 3 nhóm màu.
 - **Đồng hồ do Host giữ**, gửi kèm mọi `STATE_SYNC`:
-  - `matchRemainingSec`: thời gian còn lại của trận. Hết giờ lúc quân đang đi thì đợi quân đi xong mới tính.
+  - `matchElapsedSec`: trận đã chơi được bao lâu; mỗi máy tự tính ra giờ còn lại, hoặc đếm lên ở chế độ Sinh tồn. Hết giờ lúc quân đang đi thì đợi quân đi xong mới tính.
   - `turnRemainingSec`: `ROLL` 15s; `ACTION`, `END_TURN` và `DEBT_RESOLUTION` 20s, tính từ lúc màn hình chiếu xong diễn biến trước đó. Hết giờ thì Host tự tung xúc xắc / bỏ qua mua / kết thúc lượt; nợ và thẻ chờ chọn ô thì xử lý như Bot.
   - Chơi với máy thì các đồng hồ dừng khi tab bị ẩn.
 - **Diễn biến** (`GameState.news`): mỗi bước đi kèm danh sách việc vừa xảy ra. Host và mọi màn hình chiếu theo cùng một nhịp (`src/network/pace.ts`): xúc xắc lăn xong mới hô điểm, thẻ sự kiện hiện 2,5s rồi mới tới việc kế tiếp.
@@ -94,7 +119,14 @@
 - **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.
 - **Tâm bàn cờ:** tới lượt mình là nút `Đổ xúc xắc (15s)` hoặc `Kết thúc lượt (20s)`; lượt người khác là thẻ `"[Tên] đang đổ xúc xắc 3"`.
-- **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.
+- **Thẻ sự kiện** (Cơ Hội, Khí Vận, Thuế, Vào Tù, Quỹ Đỗ Xe, Monopoly): lật 3D giữa màn hình, tự đóng sau ~2,5s, rồi tiền và huy hiệu trên thẻ góc mới đổi. Lễ Hội và Cúp Điện sau đó chuyển xuống khung dưới để chờ chọn ô.
 - **Người khác mua đất:** dải băng `Đã mua [Tên ô]` lướt qua ~1,2s.
 - **Popup Mua / Nâng cấp / Mua lại:** hình công trình đổi theo cấp đang chọn, đếm ngược 20s, `Đang có` và `Còn lại sau khi mua`. Thu gọn được để xem bàn cờ hoặc thế chấp thêm đất.
-- **Trên đỉnh:** đồng hồ trận và diễn biến mới nhất. **4 thẻ góc:** tiền đếm mượt kèm số bay `+30k` / `-90k`, tiến độ `X/3 nhóm màu`.
+- **Trên đỉnh:** đồng hồ trận và diễn biến mới nhất.
+- **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
+  - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại.
+  - Phải: tên (nhãn `Bạn` / `Máy`), tiền mặt đếm mượt kèm số bay `+300k` / `-150k`, 3 ô con dấu nhóm màu (2/3 thì nhấp nháy viền vàng; chế độ Sinh tồn là các chấm màu đã gom), số đất và số công trình.
+  - Hàng huy hiệu, rê chuột hoặc chạm để đọc giải thích: thiếu tiền trả nợ, mất kết nối, `Tù 1/3`, chuỗi đổ đôi `×1` / `×2`, Giấy Thoát Tù (`×2`), Lễ Hội, Cúp Điện. Huy hiệu mới nảy nhẹ vào chỗ.
+  - Tới lượt: thẻ nhô lên, nhãn `Tới lượt` và thanh đếm giờ dọc mép dưới.
+- **Kết quả:** bảng Hạng Nhất / Nhì / Ba / Tư với số nhóm màu và tổng tài sản, hoặc lượt đã phá sản.
+- **Điện thoại dọc, màn hình thấp:** các bảng hỏi và thẻ ô đất bung ra từ mép dưới, tạm phủ 2 thẻ dưới; không gì được che mất chữ hay nút của chúng.

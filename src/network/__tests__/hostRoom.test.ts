@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActionError } from '../../engine/reducer'
 import type { GameAction, GameState, HouseRules, Token } from '../../engine/types'
-import { draw, landOn, NO_RULES, own, player, seededRng, setPlayer, skipTurn } from '../../engine/__tests__/helpers'
+import { draw, landOn, NO_RULES, own, player, seededRng, setPlayer, skipTurn, SURVIVAL } from '../../engine/__tests__/helpers'
 import {
   AUCTION_MS,
   GRACE_MS,
@@ -418,31 +418,44 @@ describe('clock of a turn', () => {
 })
 
 describe('clock of the game', () => {
-  const started = (matchDurationSec: HouseRules['matchDurationSec']) => {
+  const started = (rules: Partial<HouseRules> = {}) => {
     const lobby = open()
     const b = join(lobby.room, 'Bình')
-    lobby.room.setRules({ ...NO_RULES, matchDurationSec })
-    expect(lobby.host.sync.matchRemainingSec).toBeNull()
+    lobby.room.setRules({ ...NO_RULES, ...rules })
+    expect(lobby.host.sync.matchElapsedSec).toBeNull()
     lobby.host.play(lobby.room, { type: 'START_GAME' })
     return { ...lobby, b }
   }
 
   it.each([900, 1200, 1800] as const)('runs for the %i seconds set for the room, once the curtain is up', (duration) => {
     vi.spyOn(Math, 'random').mockImplementation(seededRng(3))
-    const { host } = started(duration)
-    expect(host.sync.matchRemainingSec).toBe(duration + INTRO_MS / 1000)
-    vi.advanceTimersByTime(INTRO_MS + duration * 1000 + WALK_MS)
+    const { host } = started({ matchDurationSec: duration })
+    expect(host.sync.matchElapsedSec).toBe(-INTRO_MS / 1000)
+    vi.advanceTimersByTime(INTRO_MS + duration * 1000 - 1)
+    expect(host.sync.state.phase).not.toBe('GAME_OVER')
+    vi.advanceTimersByTime(1 + WALK_MS)
     expect(host.sync.state).toMatchObject({ phase: 'GAME_OVER', endReason: 'TIME_UP' })
-    expect(host.sync.matchRemainingSec).toBeNull()
+    expect(host.sync.matchElapsedSec).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('only tells how long the game has been going on in survival mode', () => {
+    vi.spyOn(Math, 'random').mockImplementation(seededRng(3))
+    const { host, room, latest } = started(SURVIVAL)
+    vi.advanceTimersByTime(INTRO_MS + 3_600_000)
+    room.stop()
+    expect(host.sync.state.phase).not.toBe('GAME_OVER')
+    const again = open(latest())
+    expect(again.host.sync.matchElapsedSec).toBeGreaterThan(3600 - 30)
+    expect(again.host.sync.matchElapsedSec).toBeLessThanOrEqual(3600)
+  })
+
   it('lets a walk end first', () => {
-    const { latest, room, host } = started(900)
+    const { latest, room, host } = started()
     vi.spyOn(Math, 'random').mockReturnValue(0.2) // a double 2, onto the income tax
     host.play(room, { type: 'ROLL_DICE' })
     room.stop()
-    const again = open({ ...latest(), matchMsLeft: 1000 })
+    const again = open({ ...latest(), matchMs: 899_000 })
     vi.advanceTimersByTime(5000)
     expect(again.host.sync.state.phase).toBe('MOVING')
     again.host.play(again.room, { type: 'FINISH_MOVE' })
@@ -451,12 +464,12 @@ describe('clock of the game', () => {
   })
 
   it('goes on from where it was when the host reloads', () => {
-    const { latest, room, host } = started(900)
+    const { latest, room, host } = started()
     vi.advanceTimersByTime(INTRO_MS + 10_000)
     host.play(room, { type: 'ROLL_DICE' })
     room.stop()
     vi.advanceTimersByTime(60_000)
-    expect(open(latest()).host.sync.matchRemainingSec).toBe(890)
+    expect(open(latest()).host.sync.matchElapsedSec).toBe(10)
   })
 
   it('stands still with everything else while the only player looks away', () => {
@@ -476,7 +489,7 @@ describe('clock of the game', () => {
     room.setPaused(false)
     room.setPaused(false)
     expect(host.sync.state).toEqual(state)
-    expect(host.sync.matchRemainingSec).toBe(895)
+    expect(host.sync.matchElapsedSec).toBe(5)
     expect(host.sync.turnRemainingSec).toBeGreaterThanOrEqual(15)
     vi.advanceTimersByTime(60_000)
     expect(host.sync.rev).toBeGreaterThan(rev + 1)
@@ -630,7 +643,7 @@ describe('bots', () => {
     const [a, , bot] = state.players.map((p) => p.id)
     const onHostTurn = { ...state, currentPlayerIndex: 0, phase: 'ROLL' as const, canRoll: true, pendingSteps: null }
     const secrets = { [a]: secretOf('An'), [b.sync.you]: secretOf('Bình') }
-    const again = open({ version: SNAPSHOT_VERSION, rev: 1, savedAt: 0, secrets, matchMsLeft: 1e6, state: onHostTurn })
+    const again = open({ version: SNAPSHOT_VERSION, rev: 1, savedAt: 0, secrets, matchMs: 0, state: onHostTurn })
     const none = { cash: 0, tiles: [], jailCards: 0 }
     again.host.play(again.room, { type: 'PROPOSE_TRADE', toId: bot, give: { ...none, cash: 1 }, receive: { ...none, tiles: [HOAN_KIEM] } })
     expect(again.host.sync.state.trade).not.toBeNull()

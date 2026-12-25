@@ -40,6 +40,8 @@ export function mixPaints(arena: Arena = 'OAK') {
     oak: plainOak,
     wall: paint({ ...limewash(), bumpScale: 0.8 }),
     roof: paint({ ...roofTiles(), bumpScale: 2.4 }),
+    /** Pale roof tiles, for glazes in the colors of the players. */
+    shingles: paint({ ...roofTiles(true), bumpScale: 2.4 }),
     glass: paint({ roughness: 0.08, transparent: true, opacity: 0.34, depthWrite: false }),
   }
   // How often the texture repeats per unit. Boxes scale it to their size; see Kit.box.

@@ -12,6 +12,20 @@ export const INTRO_MS = 3200
 /** Time to decide, by phase. An auction has a clock of its own, and a walk leaves nothing to decide. */
 export const TURN_SEC: Partial<Record<Phase, number>> = { ROLL: 15, ACTION: 20, DEBT_RESOLUTION: 20, END_TURN: 20 }
 
+/** What the clock of the match shows, in seconds: what is left or, in a game without a limit, how long it has been. */
+export function matchSeconds(startedAt: number, limitSec: number | null, now: number): number {
+  // It starts with the curtain, which has yet to open when the clock is first seen.
+  const elapsed = Math.max(now - startedAt, 0) / 1000
+  return limitSec === null ? Math.floor(elapsed) : Math.max(Math.ceil(limitSec - elapsed), 0)
+}
+
+/** 95 -> 1:35 */
+export const clockText = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+/** From here on, the clock of a game with a limit is red. */
+export const LAST_MINUTE = 60
+
 const SPOTLIGHTS: readonly GameEvent['kind'][] = ['CARD', 'TAX', 'JAIL', 'JACKPOT', 'MONOPOLY']
 
 /** Whether an event gets a card in the middle of the screen. */

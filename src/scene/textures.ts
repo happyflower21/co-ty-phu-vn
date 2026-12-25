@@ -1,19 +1,20 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three'
 import { BOARD } from '../engine/boardData'
 import type { Tile } from '../engine/types'
-import { BOARD_YAW, spotOf, TILE_DEPTH } from './layout'
-import { DECK_INK, DICE_LOOKS, GROUP_INK, money, type Arena } from './print'
+import { BANDS, BOARD_YAW, CELL, CELL_SIZE, spotOf, TILE_DEPTH } from './layout'
+import { DECK_INK, GROUP_INK, money, TOKEN_INK, type Arena, type Face } from './print'
 import { HOANG_SA, MAINLAND, onMap, TRUONG_SA, type LonLat } from './vietnam'
 
 // Every picture in the scene is painted here, on canvases, when the table is set up.
 
-type Painter = CanvasRenderingContext2D
+export type Painter = CanvasRenderingContext2D
 type RGB = readonly [r: number, g: number, b: number]
 
 const FONT = '"Be Vietnam Pro", sans-serif'
 const INK = '#2f2018'
 const INK_SOFT = '#67503d'
 const PAPER = '#fbf4e2'
+const TILE_PAPER = '#fffdf7'
 const BRICK = '#a8321f'
 
 /** Canvas text silently falls back to another font unless the web font is there first. */
@@ -25,7 +26,7 @@ export async function loadFonts(): Promise<void> {
 
 // ---------- Canvas helpers ----------
 
-function canvas(width: number, height: number, paint: (g: Painter) => void): HTMLCanvasElement {
+export function canvas(width: number, height: number, paint: (g: Painter) => void): HTMLCanvasElement {
   const sheet = document.createElement('canvas')
   sheet.width = Math.round(width)
   sheet.height = Math.round(height)
@@ -34,15 +35,15 @@ function canvas(width: number, height: number, paint: (g: Painter) => void): HTM
 }
 
 /** Colors, as opposed to `relief`. */
-function picture(sheet: HTMLCanvasElement): Texture {
+export function picture(sheet: HTMLCanvasElement): Texture {
   const texture = new CanvasTexture(sheet)
   texture.colorSpace = SRGBColorSpace
   texture.anisotropy = 8
   return texture
 }
 
-/** Numbers rather than colors: height in the red channel, roughness in the green one. */
-function relief(sheet: HTMLCanvasElement): Texture {
+/** Numbers rather than colors: height in the red channel, roughness in the green one, metal in the blue one. */
+export function relief(sheet: HTMLCanvasElement): Texture {
   const texture = new CanvasTexture(sheet)
   texture.anisotropy = 4
   return texture
@@ -166,11 +167,11 @@ export function water(): Surface {
 }
 
 /** Fired clay tiles, scale by scale, the upper rows overlapping the lower ones. Up is up the roof. */
-export function roofTiles(): Surface {
+export function roofTiles(isPale = false): Surface {
   const [size, count] = [512, 8]
   const step = size / count
   return painted(size, size, (g, isRelief) => {
-    g.fillStyle = isRelief ? 'rgb(20 220 0)' : '#6d2b1b'
+    g.fillStyle = isRelief ? 'rgb(20 220 0)' : isPale ? '#7d7d7d' : '#6d2b1b'
     g.fillRect(0, 0, size, size)
     for (let row = count; row >= -1; row--) {
       for (let column = -1; column <= count; column++) {
@@ -190,8 +191,8 @@ export function roofTiles(): Surface {
           slope.addColorStop(0, 'rgb(70 225 0)')
           slope.addColorStop(1, 'rgb(235 200 0)')
         } else {
-          const lightness = 38 + tone * 9
-          const [hue, saturation] = [11 + warmth * 7, 52 + tone * 12]
+          const lightness = (isPale ? 84 : 38) + tone * 9
+          const [hue, saturation] = [11 + warmth * 7, isPale ? 0 : 52 + tone * 12]
           slope.addColorStop(0, `hsl(${hue} ${saturation}% ${lightness - 12}%)`)
           slope.addColorStop(0.5, `hsl(${hue} ${saturation}% ${lightness}%)`)
           slope.addColorStop(1, `hsl(${hue + 4} ${saturation}% ${lightness + 9}%)`)
@@ -199,7 +200,7 @@ export function roofTiles(): Surface {
         g.fillStyle = slope
         g.fill(scale)
         g.lineWidth = isRelief ? 3 : 2.5
-        g.strokeStyle = isRelief ? 'rgb(30 230 0)' : '#5d2315'
+        g.strokeStyle = isRelief ? 'rgb(30 230 0)' : isPale ? '#6e6e6e' : '#5d2315'
         g.stroke(scale)
       }
     }
@@ -237,7 +238,7 @@ function fitText(g: Painter, text: string, width: number, height: number, larges
   }
 }
 
-function printText(
+export function printText(
   g: Painter,
   text: string,
   [x, y]: readonly [x: number, y: number],
@@ -251,7 +252,7 @@ function printText(
   for (const [i, line] of lines.entries()) g.fillText(line, x, y + (i - (lines.length - 1) / 2) * size * 1.14)
 }
 
-function roundRect(g: Painter, x: number, y: number, w: number, h: number, radius: number): void {
+export function roundRect(g: Painter, x: number, y: number, w: number, h: number, radius: number): void {
   g.beginPath()
   g.roundRect(x, y, w, h, radius)
 }
@@ -283,7 +284,7 @@ function printBlock(g: Painter, [x, y, w, h]: readonly [number, number, number, 
 
 type Icon = (g: Painter) => void
 
-const fill = (g: Painter, path: string, color: string) => {
+export const fill = (g: Painter, path: string, color: string) => {
   g.fillStyle = color
   g.fill(new Path2D(path))
 }
@@ -407,45 +408,117 @@ export function tilePicture(index: number): string {
 /** The panels ask for the same one on every render. */
 const tilePictures: Record<number, string> = {}
 
+/** The tag with the rent on it: easy to read whatever its owner's color is, and different for every state. */
+const TAGS: Record<Face['state'], readonly [paper: string, ink: string]> = {
+  OPEN: [TILE_PAPER, '#1f130c'],
+  FESTIVAL: ['#ffd969', '#7d1f12'],
+  BLACKOUT: ['#33302e', '#f3ead9'],
+  MORTGAGED: ['#c9c0b2', '#4d443b'],
+}
+
 /** Printed on a card of 100 by 160, the way its reader sees it. */
-function printSideTile(g: Painter, index: number): void {
+function printSideTile(g: Painter, index: number, face?: Face): void {
   const tile = BOARD[index]
-  const { inner } = spotOf(index)
-  // The strip belongs at the inner edge, and the outer one stays free for the owner's ribbon.
-  const isStripOnTop = inner === -1
-  if (tile.kind === 'STREET') {
-    printBlock(g, [6, isStripOnTop ? 6 : 121, 88, 33], 7, GROUP_INK[tile.group])
-    printText(g, tile.name, [50, isStripOnTop ? 78 : 55], [87, 66], { largest: 23 })
-    printText(g, money(tile.price), [50, isStripOnTop ? 129 : 104], [84, 24], { largest: 18.5, weight: 700, color: INK_SOFT })
-    return
+  const bandOf = (name: keyof typeof BANDS) => {
+    const [from, to] = BANDS[name].map((depth) => (spotOf(index).inner === -1 ? depth : TILE_DEPTH - depth) * 100)
+    return { top: Math.min(from, to), middle: (from + to) / 2, height: Math.abs(to - from) }
   }
-  const top = isStripOnTop ? 0 : 10
-  printText(g, tile.name, [50, top + 32], [88, 46], { largest: 20 })
+  const [price, group, name, site] = [bandOf('price'), bandOf('group'), bandOf('name'), bandOf('site')]
+
+  if (face) {
+    const { tileTint, primary } = TOKEN_INK[face.owner]
+    g.fillStyle = tileTint
+    g.fillRect(0, 0, 100, 160)
+    g.fillStyle = primary
+    g.fillRect(0, price.top, 100, price.height)
+    g.strokeStyle = primary
+    g.lineWidth = 7.5
+    roundRect(g, 3.75, 3.75, 92.5, 152.5, 5)
+    g.stroke()
+    const [paper, ink] = TAGS[face.state]
+    roundRect(g, 8, price.middle - 15.5, 84, 32, 6)
+    g.fillStyle = paper
+    g.fill()
+    printText(g, face.rent, [50, price.middle + 1.5], [79, 38], { largest: 31, color: ink })
+  }
+  if (tile.kind === 'STREET') printBlock(g, [7, group.top + 0.5, 86, group.height - 1], 3.5, GROUP_INK[tile.group])
+  printText(g, tile.name, [50, name.middle], [86, name.height - 2], { largest: 22 })
+
+  const [amount, color] =
+    'price' in tile ? [money(tile.price), INK] : tile.kind === 'TAX' ? [`-${money(tile.amount)}`, BRICK] : ['Rút thẻ', INK_SOFT]
+  if (!face) printText(g, amount, [50, price.middle + 1], [86, 40], { largest: 'price' in tile || tile.kind === 'TAX' ? 32 : 20, color })
+
+  const icon = iconOf(tile, index)
+  if (icon) {
+    g.save()
+    g.translate(28, site.middle - 23)
+    g.scale(0.44, 0.44)
+    icon(g)
+    g.restore()
+  } else if (!face) {
+    // An empty plot, staked out.
+    g.setLineDash([5, 4])
+    g.strokeStyle = 'rgb(140 108 72 / 0.6)'
+    g.lineWidth = 1.4
+    roundRect(g, 11, site.middle - 20, 78, 38, 4)
+    g.stroke()
+    g.setLineDash([])
+  }
+  if (face?.state === 'MORTGAGED') printStamp(g, [50, site.middle])
+}
+
+/** The pawnbroker's stamp, which leaves out some dots where the rubber did not quite touch the card. */
+function printStamp(g: Painter, [x, y]: readonly [number, number]): void {
   g.save()
-  g.translate(23, top + 60)
-  g.scale(0.54, 0.54)
-  iconOf(tile, index)?.(g)
+  g.translate(x, y)
+  g.rotate(-0.13)
+  g.strokeStyle = BRICK
+  g.lineWidth = 3
+  roundRect(g, -41, -14.5, 82, 29, 5)
+  g.fillStyle = 'rgb(255 253 247 / 0.72)'
+  g.fill()
+  g.stroke()
+  printText(g, 'THẾ CHẤP', [0, 1], [74, 26], { largest: 19, color: BRICK })
+  const random = randomFrom(71)
+  for (let i = 0; i < 60; i++) {
+    g.fillStyle = `rgb(255 253 247 / ${0.3 + random() * 0.5})`
+    g.beginPath()
+    g.arc((random() - 0.5) * 82, (random() - 0.5) * 30, 0.2 + random() * 0.6, 0, 7)
+    g.fill()
+  }
   g.restore()
-  const amount = 'price' in tile ? money(tile.price) : tile.kind === 'TAX' ? `Nộp ${money(tile.amount)}` : ''
-  if (amount) printText(g, amount, [50, top + 131], [88, 24], { largest: 18.5, weight: 700, color: INK_SOFT })
 }
 
 /** Printed on a card of 160 by 160 whose text runs along the diagonal: level, once the board is turned. */
 function printCorner(g: Painter, index: number): void {
   if (index === 10) {
-    // The floor of the cell, at the inner corner.
-    roundRect(g, 63, 5, 92, 92, 5)
+    const slabs = (joint: string, size: number) => {
+      g.save()
+      g.clip()
+      g.strokeStyle = joint
+      g.lineWidth = 1.4
+      for (let y = 0; y < 160; y += size) {
+        g.stroke(new Path2D(`M0 ${y}h160`))
+        for (let x = (y / size) % 2 ? size / 2 : 0; x < 160; x += size) g.stroke(new Path2D(`M${x} ${y}v${size}`))
+      }
+      g.restore()
+    }
+    // A paved path along the two outer edges, and the floor of the cell at the inner corner.
+    roundRect(g, 3, 3, 154, 154, 5)
+    g.fillStyle = '#e9dfc9'
+    g.fill()
+    slabs('#d3c5a7', 16)
+    const [middle, size] = [CELL[0] * 100 * Math.SQRT1_2, CELL_SIZE * 100]
+    roundRect(g, 80 + middle - size / 2, 80 - middle - size / 2, size, size, 4)
     g.fillStyle = '#8b7a68'
     g.fill()
-    g.save()
-    g.clip()
-    g.strokeStyle = '#75644f'
-    g.lineWidth = 1.6
-    for (let i = 0; i < 8; i++) g.stroke(new Path2D(`M60 ${5 + i * 13}h100M${69 + i * 13 + (i % 2) * 6} 0v100`))
-    g.restore()
+    slabs('#75644f', 13)
     g.strokeStyle = INK
     g.lineWidth = 1.5
     g.stroke()
+    // Along the lower path, like the names of the tiles next to it. The last of them may have a hotel, which hides
+    // the end of the path.
+    printText(g, 'THĂM TÙ', [60, 136], [104, 34], { largest: 24 })
   }
   g.translate(80, 80)
   g.rotate(BOARD_YAW)
@@ -456,8 +529,8 @@ function printCorner(g: Painter, index: number): void {
       fill(g, 'M-30 76l20-14v8H28v12h-38v8z', BRICK)
       break
     case 10:
-      printText(g, 'THĂM TÙ', [-66, 0], [62, 50], { largest: 19 })
-      printText(g, 'TRONG TÙ', [44, 1], [78, 50], { largest: 18, color: '#f7ecd2' })
+      // Not in the middle: the bars in front would hide it.
+      printText(g, 'TRONG TÙ', [CELL[0] * 100, -24], [84, 18], { largest: 17, color: '#f7ecd2' })
       break
     case 20:
       printText(g, 'ĐỖ XE', [0, 24], [150, 30], { largest: 26, color: '#1f4f86' })
@@ -488,7 +561,7 @@ export function printedTiles(pixelsPerTile: number): PrintedTiles {
   const scale = pixelsPerTile / 100
   const sheet = canvas(columns * pixelsPerTile, rows * pixelsPerTile, (g) => {
     g.scale(scale, scale)
-    g.fillStyle = PAPER
+    g.fillStyle = TILE_PAPER
     g.fillRect(0, 0, columns * 100, rows * 100)
     for (const index of BOARD.keys()) {
       const { x, y, width } = place(index)
@@ -497,7 +570,7 @@ export function printedTiles(pixelsPerTile: number): PrintedTiles {
       // A hint of age towards the edges, then the thin line that frames every printed tile.
       const age = g.createRadialGradient(width * 50, 80, 30, width * 50, 80, 115)
       age.addColorStop(0, 'rgb(214 187 134 / 0)')
-      age.addColorStop(1, 'rgb(214 187 134 / 0.42)')
+      age.addColorStop(1, 'rgb(214 187 134 / 0.16)')
       g.fillStyle = age
       g.fillRect(0, 0, width * 100, 160)
       g.save()
@@ -518,6 +591,16 @@ export function printedTiles(pixelsPerTile: number): PrintedTiles {
       return [x / columns, 1 - (y + TILE_DEPTH) / rows, width / columns, TILE_DEPTH / rows]
     },
   }
+}
+
+/** One tile, printed anew for its owner. */
+export function printedFace(index: number, face: Face, pixelsPerTile: number): Texture {
+  return picture(
+    canvas(pixelsPerTile, pixelsPerTile * TILE_DEPTH, (g) => {
+      g.scale(pixelsPerTile / 100, pixelsPerTile / 100)
+      printSideTile(g, index, face)
+    }),
+  )
 }
 
 /** The sea in the middle, `units` wide: shallow water along the coasts, painted waves, and names. */
@@ -609,6 +692,47 @@ export function paintedSea(units: number, pixelsPerUnit: number): Surface {
   return { map: picture(map), bumpMap: both, roughnessMap: both }
 }
 
+/** The face of the match clock, with a card for each digit. `write` changes what it says. */
+export function clockFace(): { map: Texture; write: (text: string, isUrgent: boolean) => void } {
+  const [width, height] = [800, 256]
+  const sheet = canvas(width, height, () => {})
+  const map = picture(sheet)
+  const write = (text: string, isUrgent: boolean) => {
+    const g = sheet.getContext('2d')!
+    g.fillStyle = '#3a2010'
+    g.fillRect(0, 0, width, height)
+    // Always at least two digits for the minutes; a very long game needs three.
+    const signs = [...text.padStart(5, '0')]
+    const [gap, dots] = [12, 44]
+    const card = (width - 2 * 16 - dots - (signs.length - 1) * gap) / (signs.length - 1)
+    let x = 16
+    for (const sign of signs) {
+      if (sign === ':') {
+        g.fillStyle = '#e6bd72'
+        for (const y of [92, 164]) {
+          g.beginPath()
+          g.arc(x + dots / 2, y, 13, 0, 7)
+          g.fill()
+        }
+        x += dots + gap
+        continue
+      }
+      roundRect(g, x, 16, card, height - 32, 18)
+      g.fillStyle = '#fffaf0'
+      g.fill()
+      // The lower half of a card catches a little less light than the upper one.
+      g.fillStyle = 'rgb(120 84 44 / 0.12)'
+      g.fillRect(x, height / 2, card, height / 2 - 16)
+      printText(g, sign, [x + card / 2, height / 2 + 10], [card, 400], { largest: 236, color: isUrgent ? '#c1261a' : '#1f130c' })
+      g.fillStyle = 'rgb(58 32 16 / 0.5)'
+      g.fillRect(x, height / 2 - 1.5, card, 3)
+      x += card + gap
+    }
+    map.needsUpdate = true
+  }
+  return { map, write }
+}
+
 /** The engraved brass plate on each side of the frame. */
 export function namePlate(): Surface {
   const [width, height] = [1024, 116]
@@ -666,78 +790,6 @@ export function cardBack(deck: 'CHANCE' | 'FORTUNE'): Texture {
       printText(g, title, [width / 2, 303], [470, 90], { largest: 84, color: PAPER })
     }),
   )
-}
-
-/** A veil over the whole tile, with the pawnbroker's stamp on it. */
-export function mortgageStamp(): Texture {
-  return picture(
-    canvas(400, 400 * TILE_DEPTH, (g) => {
-      const height = 400 * TILE_DEPTH
-      roundRect(g, 8, 8, 384, height - 16, 26)
-      g.fillStyle = 'rgb(226 217 200 / 0.74)'
-      g.fill()
-      g.translate(200, height / 2)
-      g.rotate(-0.3)
-      g.strokeStyle = BRICK
-      g.lineWidth = 13
-      roundRect(g, -172, -92, 344, 184, 20)
-      g.stroke()
-      g.lineWidth = 4
-      roundRect(g, -156, -76, 312, 152, 12)
-      g.stroke()
-      printText(g, 'THẾ CHẤP', [0, 4], [290, 150], { largest: 78, color: BRICK })
-      // Where the rubber did not quite touch the card.
-      const random = randomFrom(71)
-      g.globalCompositeOperation = 'destination-out'
-      for (let i = 0; i < 260; i++) {
-        g.globalAlpha = 0.25 + random() * 0.5
-        g.beginPath()
-        g.arc((random() - 0.5) * 350, (random() - 0.5) * 190, 0.8 + random() * 2.4, 0, 7)
-        g.fill()
-      }
-    }),
-  )
-}
-
-/** Six faces in a row, 1 to 6, one row per set. The relief is the same for all of them, so it has a single row. */
-export function diceFaces(): Surface {
-  const cell = 160
-  const sets = Object.values(DICE_LOOKS)
-  const PIPS: readonly (readonly (readonly [number, number])[])[] = [
-    [[0, 0]],
-    [[-1, -1], [1, 1]],
-    [[-1, -1], [0, 0], [1, 1]],
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]],
-    [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
-    [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]],
-  ]
-  const paint = (g: Painter, row: number, face: string, pip: string, one: string, grain = false) => {
-    const random = randomFrom(97)
-    for (const [i, pips] of PIPS.entries()) {
-      g.fillStyle = face
-      g.fillRect(i * cell, row * cell, cell, cell)
-      for (let line = 0; grain && line < 13; line++) {
-        g.strokeStyle = `rgb(${line % 3 ? '30 14 6' : '172 116 72'} / ${0.2 + random() * 0.3})`
-        g.lineWidth = 1.5 + random() * 4
-        const y = (row + line / 13) * cell + random() * 9
-        g.stroke(new Path2D(`M${i * cell} ${y}q${cell / 4} ${random() * 14 - 7} ${cell / 2} 0t${cell / 2} 0`))
-      }
-      g.fillStyle = i === 0 ? one : pip
-      for (const [x, y] of pips) {
-        g.beginPath()
-        g.arc((i + 0.5 + x * 0.235) * cell, (row + 0.5 + y * 0.235) * cell, cell * (i === 0 ? 0.17 : 0.098), 0, 7)
-        g.fill()
-      }
-    }
-  }
-  const both = relief(canvas(6 * cell, cell, (g) => paint(g, 0, 'rgb(210 80 0)', 'rgb(30 130 0)', 'rgb(30 130 0)')))
-  const map = picture(
-    canvas(6 * cell, sets.length * cell, (g) => {
-      for (const [row, set] of sets.entries()) paint(g, row, set.face, set.pip, set.one, set === DICE_LOOKS.WOOD)
-    }),
-  )
-  map.repeat.y = 1 / sets.length
-  return { map, bumpMap: both, roughnessMap: both }
 }
 
 // ---------- Arenas ----------
@@ -829,7 +881,7 @@ const GLAZE = '#eff2ed'
 const COBALT = '#1d4790'
 
 /** One stroke of a brush full of cobalt: the pigment runs into the glaze around it. */
-function brush(g: Painter, path: Path2D, width: number): void {
+export function brush(g: Painter, path: Path2D, width: number): void {
   g.lineCap = g.lineJoin = 'round'
   for (const [size, color] of [[2.3, 'rgb(74 118 184 / 0.3)'], [1, COBALT]] as const) {
     g.lineWidth = width * size

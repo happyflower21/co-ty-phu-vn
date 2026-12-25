@@ -30,12 +30,13 @@ export const BOT_NAMES: Record<BotPersonality, string> = {
   TRADER: 'Cò Đất',
   CAUTIOUS: 'Chắc Cốp',
 }
-const BOT_DICE: Record<BotPersonality, DiceSet> = { AGGRESSIVE: 'VERMILION', TRADER: 'CERAMIC', CAUTIOUS: 'WOOD' }
+const BOT_DICE: Record<BotPersonality, DiceSet> = { AGGRESSIVE: 'DRAGON', TRADER: 'CERAMIC', CAUTIOUS: 'WOOD' }
 
 type Timer = ReturnType<typeof setTimeout>
 
 const msUntil = (time: number | null): number | null => (time === null ? null : Math.max(0, time - Date.now()))
-const toSec = (ms: number | null): number | null => (ms === null ? null : ms / 1000)
+const msSince = (time: number | null): number | null => time && Date.now() - time
+const toSec = (ms: number | null): number | null => ms && ms / 1000
 
 interface Human {
   /** Shared with this player's browser only: proves that whoever returns is the same person. */
@@ -48,7 +49,7 @@ interface Human {
 }
 
 /** To be raised whenever the rules or the shape of the state change: a game from before cannot go on. */
-export const SNAPSHOT_VERSION = 3
+export const SNAPSHOT_VERSION = 4
 
 /** Everything the host needs to carry on after a reload. Holds secrets, so it never leaves the host. */
 export interface RoomSnapshot {
@@ -56,8 +57,8 @@ export interface RoomSnapshot {
   rev: number
   state: GameState
   secrets: Record<string, string>
-  /** What the clock of the game showed. Null in the lobby. */
-  matchMsLeft: number | null
+  /** For how long the game had been running. Null in the lobby. */
+  matchMs: number | null
   savedAt: number
 }
 
@@ -69,10 +70,11 @@ export function newRoom(host: Profile): RoomSnapshot {
     doubleGoBonus: false,
     startingCash: 2000,
     matchDurationSec: 900,
+    survivalMode: false,
   }
   const state = createLobby(id, [{ id, bot: null, ...distinct(host, []) }], rules)
   const secrets = { [id]: randomId() }
-  return { version: SNAPSHOT_VERSION, rev: 0, state, secrets, matchMsLeft: null, savedAt: Date.now() }
+  return { version: SNAPSHOT_VERSION, rev: 0, state, secrets, matchMs: null, savedAt: Date.now() }
 }
 
 /** Nobody shares a name or a token: a number is added, or another token is handed out. Dice may be the same. */
@@ -103,8 +105,8 @@ export class HostRoom {
   /** When the host decides for whoever has to. */
   private turnEndsAt: number | null = null
   private turnTimer?: Timer
-  /** When the richest player wins. */
-  private matchEndsAt: number | null
+  /** When the curtain opened, moved on by every pause. */
+  private matchStartedAt: number | null
   private matchTimer?: Timer
   private pausedAt: number | null = null
 
@@ -113,14 +115,14 @@ export class HostRoom {
   private autoTimer?: Timer
 
   constructor(
-    { rev, state, secrets, matchMsLeft }: RoomSnapshot,
+    { rev, state, secrets, matchMs }: RoomSnapshot,
     hostLink: Link<HostMessage>,
     save: (snapshot: RoomSnapshot) => void,
   ) {
     this.save = save
     this.state = state
     this.rev = rev
-    this.matchEndsAt = matchMsLeft === null ? null : Date.now() + matchMsLeft
+    this.matchStartedAt = matchMs === null ? null : Date.now() - matchMs
     for (const [id, secret] of Object.entries(secrets)) {
       const isHost = id === this.state.hostId
       this.humans.set(id, { secret, link: isHost ? hostLink : null, answer: null, hasStandIn: false })
@@ -181,7 +183,7 @@ export class HostRoom {
       this.pausedAt = Date.now()
       return
     }
-    if (this.matchEndsAt !== null) this.matchEndsAt += Date.now() - this.pausedAt!
+    if (this.matchStartedAt !== null) this.matchStartedAt += Date.now() - this.pausedAt!
     this.pausedAt = null
     this.timedBid = null
     this.autoKey = null
@@ -304,7 +306,7 @@ export class HostRoom {
       rev: this.rev,
       state: next,
       secrets: Object.fromEntries([...this.humans].map(([id, human]) => [id, human.secret])),
-      matchMsLeft: msUntil(this.matchEndsAt),
+      matchMs: msSince(this.matchStartedAt),
       savedAt: Date.now(),
     })
     this.syncAll(action)
@@ -342,18 +344,19 @@ export class HostRoom {
     this.turnTimer = setTimeout(() => this.apply(timeoutMove(this.state)), ms)
   }
 
-  /** Time that runs out during a walk ends the game right after it, with the next change. */
+  /** Time that runs out during a walk ends the game right after it, with the next change. Survival has no limit. */
   private timeMatch(): void {
     clearTimeout(this.matchTimer)
     const { phase, rules, hostId } = this.state
     if (phase === 'LOBBY' || phase === 'GAME_OVER') {
-      this.matchEndsAt = null
+      this.matchStartedAt = null
       return
     }
-    this.matchEndsAt ??= Date.now() + INTRO_MS + rules.matchDurationSec * 1000
+    this.matchStartedAt ??= Date.now() + INTRO_MS
+    if (rules.matchDurationSec === null) return
     this.matchTimer = setTimeout(
       () => this.apply({ type: 'END_BY_TIMEOUT', playerId: hostId }),
-      msUntil(this.matchEndsAt)!,
+      msUntil(this.matchStartedAt + rules.matchDurationSec * 1000)!,
     )
   }
 
@@ -409,7 +412,7 @@ export class HostRoom {
       presence: this.presence(),
       auctionMsLeft: this.timedBid === null ? null : msUntil(this.auctionEndsAt),
       turnRemainingSec: toSec(msUntil(this.turnEndsAt)),
-      matchRemainingSec: toSec(msUntil(this.matchEndsAt)),
+      matchElapsedSec: toSec(msSince(this.matchStartedAt)),
       answer,
     })
   }

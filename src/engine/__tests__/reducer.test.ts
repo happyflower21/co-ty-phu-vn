@@ -7,12 +7,12 @@ import {
   completeColors,
   createLobby,
   getActionError,
+  getFinalRankings,
   getRent,
   isMonopoly,
   mortgageValue,
   netWorth,
   purchasePrice,
-  ranking,
   unmortgageCost,
 } from '../reducer'
 import type { DeckKind, GameAction, GameEvent, GameState, Level, Phase, TradeSide } from '../types'
@@ -34,6 +34,7 @@ import {
   seededRng,
   setPlayer,
   skipTurn,
+  SURVIVAL,
 } from './helpers'
 
 const LANDMARK = 39 // 550k, rent 150, same set as tile 37 (450k)
@@ -871,14 +872,21 @@ describe('running out of time', () => {
   it('makes the richest player win, whoever is on turn', () => {
     const s = act(own(setPlayer(newGame(), 'b', { cash: 1900 }), 'c', [1]), timeout)
     expect([s.phase, s.winnerId, s.endReason]).toEqual(['GAME_OVER', 'c', 'TIME_UP'])
-    expect(ranking(s).map((p) => p.id)).toEqual(['c', 'a', 'd', 'b'])
+    expect(getFinalRankings(s).map((p) => p.id)).toEqual(['c', 'a', 'd', 'b'])
   })
 
   it('prefers cash between equals, and never picks somebody who is bankrupt', () => {
     let s = own(setPlayer(newGame(3), 'a', { cash: 1800 }), 'a', [5])
     expect(act(s, timeout).winnerId).toBe('b')
     s = setPlayer(setPlayer(s, 'b', { cash: 0, bankrupt: true }), 'c', { cash: 10 })
-    expect(ranking(s).map((p) => p.id)).toEqual(['a', 'c', 'b'])
+    expect(getFinalRankings(s).map((p) => p.id)).toEqual(['a', 'c', 'b'])
+  })
+
+  it('ranks the winner first, even when three colors beat a richer player', () => {
+    const almost = own(own(newGame(), 'a', [1, 3, 37, LANDMARK, 6, 8]), 'c', [5, 15, 25, 35, 31, 32, 34])
+    const s = act(landOn(setPlayer(almost, 'a', { cash: 120 }), 9), { type: 'BUY_PROPERTY', playerId: 'a' })
+    expect([s.endReason, netWorth(s, 'a') < netWorth(s, 'c')]).toEqual(['TRIPLE_MONOPOLY', true])
+    expect(getFinalRankings(s).map((p) => p.id)).toEqual(['a', 'c', 'b', 'd'])
   })
 
   it('settles open debts on paper, so nobody is saved by the bell', () => {
@@ -889,7 +897,7 @@ describe('running out of time', () => {
     expect(netWorth(s, 'b') - netWorth(rich, 'b')).toBe(3580)
     expect(act(s, timeout).winnerId).toBe('b')
     const withLoser = edit(s, (d) => void d.players.push({ ...player(d, 'b'), id: 'c', cash: 0, bankrupt: true }))
-    expect(ranking(withLoser).map((p) => p.id)).toEqual(['b', 'a', 'c'])
+    expect(getFinalRankings(withLoser).map((p) => p.id)).toEqual(['b', 'a', 'c'])
   })
 
   it('stops an auction without selling, and waits for the end of a walk', () => {
@@ -898,6 +906,44 @@ describe('running out of time', () => {
     expect([over.phase, over.auction, over.properties[LANDMARK].ownerId, cash(over, 'b')]).toEqual(['GAME_OVER', null, null, 2000])
     expectRefused(act(newGame(), { type: 'ROLL_DICE', playerId: 'a' }), timeout)
     expectRefused(over, timeout)
+  })
+})
+
+describe('survival mode', () => {
+  const survival = (count = 4) => newGame(count, SURVIVAL)
+
+  it('plays on when somebody has three colors, with everything a full color is good for', () => {
+    let s = landOn(own(survival(), 'a', [1, 3, 37, LANDMARK, 6, 8]), 9)
+    s = act(s, { type: 'BUY_PROPERTY', playerId: 'a', level: 2 })
+    expect([s.phase, s.winnerId, completeColors(s, 'a').length]).toEqual(['END_TURN', null, 3])
+    expect([getRent(s, 6), getRent(own(survival(), 'a', [6]), 6)]).toEqual([50, 25])
+    expect(act(s, { type: 'BUILD_HOUSE', playerId: 'a', tile: 9 }).properties[9].level).toBe(3)
+  })
+
+  it('has no clock that could run out', () => {
+    expectRefused(survival(), { type: 'END_BY_TIMEOUT', playerId: 'a' }, 'Ván này chơi tới khi chỉ còn một người trụ lại.')
+  })
+
+  it('ends with the last player standing and ranks the others by how long they lasted', () => {
+    /** Whoever is on turn owes the bank more than they have. */
+    const ruin = (s: GameState) => {
+      const playerId = current(s)
+      const owing = edit(s, (d) => {
+        d.phase = 'DEBT_RESOLUTION'
+        d.debts = [{ debtorId: playerId, creditorId: null, amount: 1e6 }]
+      })
+      return act(owing, { type: 'DECLARE_BANKRUPTCY', playerId })
+    }
+    const places = (s: GameState) => getFinalRankings(s).map(({ id, eliminatedAtTurn }) => [id, eliminatedAtTurn])
+
+    let s = ruin(skipTurn(skipTurn(survival()))) // c, on turn 3
+    expect([s.phase, s.eliminatedOrder]).toEqual(['ROLL', ['c']])
+    s = ruin(skipTurn(s)) // d plays on, a goes on turn 5
+    expect(places(s).slice(2)).toEqual([['a', 5], ['c', 3]]) // third and fourth already for sure
+    s = ruin(skipTurn(s)) // b plays on, d goes on turn 7
+    expect([s.phase, s.winnerId, s.endReason]).toEqual(['GAME_OVER', 'b', 'BANKRUPTCY'])
+    expect(s.eliminatedOrder).toEqual(['c', 'a', 'd'])
+    expect(places(s)).toEqual([['b', null], ['d', 7], ['a', 5], ['c', 3]])
   })
 })
 
@@ -1196,7 +1242,7 @@ describe('trade', () => {
     ['the receiver has pawned the deed', own(open, 'b', [1], { mortgaged: true }), PAWNED],
     ['the set of the proposed deed has a house', own(open, 'a', [37], { level: 1 }), BUILT],
     ['the set of the requested deed has a house', own(open, 'b', [3], { level: 1 }), BUILT],
-    ['the jail card is gone', setPlayer(open, 'a', { jailCards: [] }), 'A không đủ thẻ Miễn Tù.'],
+    ['the jail card is gone', setPlayer(open, 'a', { jailCards: [] }), 'A không đủ Giấy Thoát Tù.'],
   ])('cannot be accepted when %s', (_, s, reason) => {
     expectRefused(s, respond(s, 'b', true), reason)
     expect(act(s, respond(s, 'b', false)).trade).toBeNull() // declining always works
@@ -1417,7 +1463,7 @@ describe('random play', () => {
     const rng = seededRng(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)]
     const rules = { speedMode: seed % 2 === 0, freeParkingJackpot: seed % 3 === 0, doubleGoBonus: seed % 4 === 0 }
-    let s = act(createLobby('a', seats(2 + (seed % 3)), { ...NO_RULES, ...rules }), {
+    let s = act(createLobby('a', seats(2 + (seed % 3)), { ...NO_RULES, ...rules, ...(seed > 5 && SURVIVAL) }), {
       type: 'START_GAME', playerId: 'a',
     }, rng)
 
