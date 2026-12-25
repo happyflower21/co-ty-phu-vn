@@ -173,3 +173,4 @@ co-ty-phu-vn/
 ## 📄 Giấy phép
 
 Dự án phát triển phục vụ mục đích học tập, giải trí cùng bạn bè và thử nghiệm đồ họa 3D trên nền tảng Web.
+**Tác giả:** @happyflower21
