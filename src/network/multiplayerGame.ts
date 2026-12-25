@@ -16,7 +16,8 @@ import {
   type StateSync,
 } from './protocol'
 
-const SESSION_KEY = 'cotyphuvn:session'
+/** There as long as this tab has a seat in a room or a match. */
+export const SESSION_KEY = 'cotyphuvn:session'
 const PROFILE_KEY = 'cotyphuvn:profile'
 const ROOM_KEY = 'cotyphuvn:room:'
 const OFFLINE_KEY = 'cotyphuvn:offline'

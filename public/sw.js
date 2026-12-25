@@ -5,7 +5,7 @@
 const CACHE = `co-ty-phu${self.location.search}`
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.add('./')))
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.add(new Request('./', { cache: 'reload' }))))
   self.skipWaiting()
 })
 
@@ -43,5 +43,8 @@ const keepFirst = async (request) => (await caches.match(request)) ?? askNetwork
 
 const askFirst = (request) => askNetwork(request).catch(async (error) => (await caches.match(request)) ?? Promise.reject(error))
 
-/** Always the newest version, with the invite code left to the page itself. */
-const openPage = (request) => fetch(request).catch(async (error) => (await caches.match('./')) ?? Promise.reject(error))
+/**
+ * Always the newest version, past every other cache on the way. The one that has been kept is only for when there is no
+ * network. The invite code is left to the page itself.
+ */
+const openPage = (request) => fetch(request, { cache: 'no-store' }).catch(async (error) => (await caches.match('./')) ?? Promise.reject(error))
