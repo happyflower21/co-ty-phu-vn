@@ -1,3 +1,4 @@
+import { Bot } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { OWNABLE_TILES } from '../engine/boardData'
 import { activePlayerId, completeColors, getFinalRankings, netWorth, WINNING_COLORS } from '../engine/reducer'
@@ -8,6 +9,7 @@ import { TURN_SEC } from '../network/pace'
 import { GROUP_INK, GROUP_NAMES, money, TOKEN_INK } from '../scene/print'
 import { statusesOf, type Status } from './playerStatus'
 import TableIcon from './TableIcon'
+import { BOT_HABITS } from './tableTalk'
 import TokenFigure from './TokenFigure'
 
 const PRESENCE: Record<Presence, string> = {
@@ -40,6 +42,9 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
   const isLeading = ranking[0] === player && (isOver || netWorth(state, id) > netWorth(state, ranking[1].id))
   const seconds = TURN_SEC[state.phase]
   const statuses = statusesOf(state, id, presence)
+  // Roughly what they take up, in pixels. Where that is too much, only the turns in jail keep their number.
+  const breadth = statuses.reduce((sum, { label = '' }) => sum + 26 + label.length * 9, 0)
+  const spare = breadth > 200 ? 'hidden' : breadth > 160 ? '@max-[14rem]:hidden' : ''
   return (
     <li
       aria-current={isOnTurn}
@@ -56,8 +61,12 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
                 {id === game.myId && <span className="flex-none rounded-sm bg-ink px-1 text-xs leading-[1.4] font-bold text-paper">Bạn</span>}
                 {bot && (
                   // Their names say so to anybody who has seen the lobby.
-                  <span className="hidden flex-none rounded-sm px-1 text-xs leading-[1.4] font-bold text-ink-soft inset-ring inset-ring-ink-soft/60 @min-[14rem]:inline">
-                    Máy
+                  <span
+                    title={`Máy: ${BOT_HABITS[bot].habit.toLowerCase()}`}
+                    className="hidden flex-none items-center gap-0.5 rounded-sm px-1 text-xs leading-[1.4] font-bold text-ink-soft inset-ring inset-ring-ink-soft/60 @min-[14rem]:flex"
+                  >
+                    <Bot aria-label="Máy" size={13} strokeWidth={2.4} />
+                    {BOT_HABITS[bot].trait}
                   </span>
                 )}
               </p>
@@ -89,10 +98,10 @@ export default function PlayerCard({ game, state, seat, corner }: Props) {
                 // Whatever is new or has become more jumps into its place. Too many for the row lie over each other like cards.
                 <li
                   key={status.icon + (status.label ?? '')}
-                  className={`last:flex-none motion-safe:animate-pop-in ${status.label ? 'flex-none' : 'min-w-0'}`}
+                  className={`last:flex-none motion-safe:animate-pop-in ${status.icon === 'JAIL' || (status.label && !spare) ? 'flex-none' : 'min-w-0'}`}
                 >
                   <Tip text={status.text} side={corner.tip}>
-                    <Badge {...status} />
+                    <Badge {...status} labelClass={status.icon === 'JAIL' ? '' : spare} />
                   </Tip>
                 </li>
               ))}
@@ -203,13 +212,13 @@ function Holdings({ state, id, tip }: { state: GameState; id: string; tip: strin
   )
 }
 
-function Badge({ icon, label, tone }: Status) {
+function Badge({ icon, label, tone, labelClass }: Status & { labelClass: string }) {
   return (
     <span
       className={`relative flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-md border-[1.5px] bg-[#fffdf6] px-0.5 text-[13px] leading-none font-extrabold whitespace-nowrap tabular-nums @min-[14rem]:gap-1 @min-[14rem]:px-[3px] ${tone ? 'border-brick text-brick' : 'border-[#b08a4c]'}`}
     >
       <TableIcon icon={icon} className="size-4 @min-[14rem]:size-4.5" />
-      {label}
+      {label && <span className={labelClass}>{label}</span>}
       {tone === 'ALARM' && <span className="absolute -inset-[3px] rounded-lg border-2 border-[#d9481c] motion-safe:animate-blink" />}
     </span>
   )

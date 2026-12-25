@@ -50,8 +50,9 @@ export function statusesOf(state: GameState, id: string, presence: Presence | nu
     })
   }
   if (jailCards.length > 0) {
-    const label = jailCards.length > 1 ? `×${jailCards.length}` : undefined
-    statuses.push({ icon: 'JAIL_CARD', label, text: 'Giấy Thoát Tù — Dùng để ra tù miễn phí' })
+    // On a crowded card, only the text says how many.
+    const [label, count] = jailCards.length > 1 ? [`×${jailCards.length}`, `${jailCards.length} `] : [undefined, '']
+    statuses.push({ icon: 'JAIL_CARD', label, text: `${count}Giấy Thoát Tù — Dùng để ra tù miễn phí` })
   }
 
   const effect = (icon: 'FESTIVAL' | 'BLACKOUT', until: 'festivalUntil' | 'blackoutUntil', title: string, what: string) => {

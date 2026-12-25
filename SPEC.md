@@ -125,8 +125,8 @@
 - **Trên đỉnh:** diễn biến mới nhất; màn hình nhỏ có thêm đồng hồ trận, còn màn hình lớn xem đồng hồ 3D trên bàn cờ.
 - **4 thẻ góc:** giấy kem viền đồng trên lớp màu của linh vật.
   - Trái: linh vật trong khung vòm, vương miện cho người đang dẫn đầu, chấm Online/Offline, song sắt khi ở tù, dấu `Hạng X · Phá sản` khi bị loại (cả thẻ phai màu).
-  - Phải: tên (nhãn `Bạn` / `Máy`), tiền mặt đếm mượt kèm số bay `+300k` / `-150k`, 3 ô con dấu nhóm màu (2/3 thì nhấp nháy viền vàng; chế độ Sinh tồn là các chấm màu đã gom), số đất và số công trình.
-  - Hàng huy hiệu, rê chuột hoặc chạm để đọc giải thích: thiếu tiền trả nợ, mất kết nối, `Tù 1/3`, chuỗi đổ đôi `×1` / `×2`, Giấy Thoát Tù (`×2`), Lễ Hội, Cúp Điện. Huy hiệu mới nảy nhẹ vào chỗ.
+  - Phải: tên (nhãn `Bạn`, hoặc tính cách của máy: `Liều` / `Buôn` / `Kỹ`), tiền mặt đếm mượt kèm số bay `+300k` / `-150k`, 3 ô con dấu nhóm màu (2/3 thì nhấp nháy viền vàng; chế độ Sinh tồn là các chấm màu đã gom), số đất và số công trình.
+  - Hàng huy hiệu, rê chuột hoặc chạm để đọc giải thích: thiếu tiền trả nợ, mất kết nối, `Tù 1/3`, chuỗi đổ đôi `×1` / `×2`, Giấy Thoát Tù (`×2`), Lễ Hội, Cúp Điện. Huy hiệu mới nảy nhẹ vào chỗ. Quá nhiều cùng lúc thì bớt số `×2`, còn chật nữa thì xếp chồng nhau, không tràn khỏi thẻ.
   - Tới lượt: thẻ nhô lên, nhãn `Tới lượt` và thanh đếm giờ dọc mép dưới.
 - **Kết quả:** bảng Hạng 1 / 2 / 3 / 4 với huy chương vàng, bạc, đồng, trạng thái (`Người chiến thắng` / `Trụ tới hết ván` / `Phá sản ở lượt X`), số nhóm màu và tổng tài sản.
 - **Điện thoại dọc, màn hình thấp:** các bảng hỏi và thẻ ô đất bung ra từ mép dưới, tạm phủ 2 thẻ dưới; không gì được che mất chữ hay nút của chúng.

@@ -29,7 +29,8 @@ describe('the badges on the card of a player', () => {
     const one = setPlayer(fresh, 'a', { jailCards: ['CHANCE-9'] })
     expect(chips(one)).toEqual(['JAIL_CARD'])
     expect(textOf(one)).toBe('Giấy Thoát Tù — Dùng để ra tù miễn phí')
-    expect(chips(setPlayer(fresh, 'a', { jailCards: ['CHANCE-9', 'FORTUNE-9'] }))).toEqual(['JAIL_CARD ×2'])
+    const two = setPlayer(fresh, 'a', { jailCards: ['CHANCE-9', 'FORTUNE-9'] })
+    expect([chips(two), textOf(two)]).toEqual([['JAIL_CARD ×2'], '2 Giấy Thoát Tù — Dùng để ra tù miễn phí'])
   })
 
   it('names the tile of a festival or a blackout, for as long as it lasts', () => {

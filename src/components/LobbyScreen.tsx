@@ -5,6 +5,7 @@ import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { BOT_NAMES } from '../network/hostRoom'
 import { MAX_NAME_LENGTH, MAX_PLAYERS, TOKENS } from '../network/protocol'
 import { money, TOKEN_NAMES } from '../scene/print'
+import { BOT_HABITS } from './tableTalk'
 import Box from './Box'
 import LeaveButton from './LeaveButton'
 import PresenceDot from './PresenceDot'
@@ -23,12 +24,6 @@ const RULES: { key: 'speedMode' | 'freeParkingJackpot' | 'doubleGoBonus'; name: 
 const STARTING_CASH: HouseRules['startingCash'][] = [2000, 3000, 5000]
 /** Without a limit, the game goes on until only one player is left. */
 const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800, null]
-
-const BOTS: { bot: BotPersonality; habit: string }[] = [
-  { bot: 'AGGRESSIVE', habit: 'Thấy đất là mua' },
-  { bot: 'TRADER', habit: 'Hay gạ đổi đất' },
-  { bot: 'CAUTIOUS', habit: 'Giữ tiền, ít liều' },
-]
 
 /** The room before the game: who is there, and by which rules they are going to play. */
 export default function LobbyScreen({ game }: { game: Multiplayer }) {
@@ -215,12 +210,12 @@ function BotButtons({ onAdd }: { onAdd: (bot: BotPersonality) => void }) {
     <section className="mt-6">
       <h2 className="font-bold text-paper">Thêm máy vào ghế trống</h2>
       <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-3">
-        {BOTS.map(({ bot, habit }) => (
+        {(['AGGRESSIVE', 'TRADER', 'CAUTIOUS'] as const).map((bot) => (
           <button key={bot} type="button" className="btn px-2 sm:justify-start sm:px-4 sm:text-left" onClick={() => onAdd(bot)}>
             <Plus aria-hidden size={20} className="flex-none max-sm:hidden" />
             <span>
               {BOT_NAMES[bot]}
-              <span className="block text-sm font-medium max-sm:hidden">{habit}</span>
+              <span className="block text-sm font-medium max-sm:hidden">{BOT_HABITS[bot].habit}</span>
             </span>
           </button>
         ))}

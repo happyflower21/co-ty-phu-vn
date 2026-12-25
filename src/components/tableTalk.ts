@@ -12,7 +12,7 @@ import {
   purchasePrice,
   unmortgageCost,
 } from '../engine/reducer'
-import type { EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
+import type { BotPersonality, EndReason, GameAction, GameState, Level, TradeSide } from '../engine/types'
 import type { Move } from '../network/protocol'
 import { money } from '../scene/print'
 
@@ -20,6 +20,13 @@ import { money } from '../scene/print'
 
 /** By level. */
 export const LEVEL_NAMES = ['Chỉ đất', 'Nhà nhỏ', 'Biệt thự', 'Khách sạn'] as const
+
+/** How a bot plays: in a word for its card, and in a few for the lobby. */
+export const BOT_HABITS: Record<BotPersonality, { trait: string; habit: string }> = {
+  AGGRESSIVE: { trait: 'Liều', habit: 'Thấy đất là mua' },
+  TRADER: { trait: 'Buôn', habit: 'Hay gạ đổi đất' },
+  CAUTIOUS: { trait: 'Kỹ', habit: 'Giữ tiền, ít liều' },
+}
 
 export interface Offer {
   move: Move
