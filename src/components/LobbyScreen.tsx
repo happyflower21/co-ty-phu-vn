@@ -2,6 +2,7 @@ import { Check, Copy, Plus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { BotPersonality, GameState, HouseRules, Player, Token } from '../engine/types'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import type { SoundSettings } from '../hooks/useSound'
 import { BOT_NAMES } from '../network/hostRoom'
 import { MAX_NAME_LENGTH, MAX_PLAYERS, TOKENS } from '../network/protocol'
 import { money, TOKEN_NAMES } from '../scene/print'
@@ -9,6 +10,7 @@ import { BOT_HABITS } from './tableTalk'
 import Box from './Box'
 import LeaveButton from './LeaveButton'
 import PresenceDot from './PresenceDot'
+import SettingsMenu from './SettingsMenu'
 import TokenFigure from './TokenFigure'
 
 const RULES: { key: 'speedMode' | 'freeParkingJackpot' | 'doubleGoBonus'; name: string; effect: string }[] = [
@@ -26,8 +28,8 @@ const STARTING_CASH: HouseRules['startingCash'][] = [2000, 3000, 5000]
 const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800, null]
 
 /** The room before the game: who is there, and by which rules they are going to play. */
-export default function LobbyScreen({ game }: { game: Multiplayer }) {
-  return game.state ? <Room game={game} state={game.state} /> : <WayBack game={game} />
+export default function LobbyScreen({ game, sound }: { game: Multiplayer; sound: SoundSettings }) {
+  return game.state ? <Room game={game} state={game.state} sound={sound} /> : <WayBack game={game} />
 }
 
 function WayBack({ game }: { game: Multiplayer }) {
@@ -52,7 +54,7 @@ function WayBack({ game }: { game: Multiplayer }) {
   )
 }
 
-function Room({ game, state }: { game: Multiplayer; state: GameState }) {
+function Room({ game, state, sound }: { game: Multiplayer; state: GameState; sound: SoundSettings }) {
   const { isHost, myId, roomCode } = game
   const { players, rules } = state
   const me = players.find((p) => p.id === myId)!
@@ -68,9 +70,12 @@ function Room({ game, state }: { game: Multiplayer; state: GameState }) {
     <Box
       top={
         <>
-          <h1 className="text-2xl leading-snug font-extrabold">
-            {!roomCode ? 'Chơi với máy' : isHost ? 'Phòng của bạn' : `Phòng của ${host.name}`}
-          </h1>
+          <div className="flex items-start justify-between gap-1.5">
+            <h1 className="min-w-0 flex-1 text-2xl leading-snug font-extrabold break-words">
+              {!roomCode ? 'Chơi với máy' : isHost ? 'Phòng của bạn' : `Phòng của ${host.name}`}
+            </h1>
+            <SettingsMenu sound={sound} />
+          </div>
           {roomCode ? (
             <>
               <p className="plate mt-3 py-4 text-center text-6xl leading-none font-extrabold">

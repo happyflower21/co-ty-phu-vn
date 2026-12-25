@@ -18,6 +18,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BOARD } from '../engine/boardData'
+import { modelOf } from './assetLoader'
 import { cutSheet, Kit, roundedRect, sweptRoof, type Vec } from './kit'
 import { BOARD_HALF, BOARD_YAW, CELL, CELL_SIZE, onTile, SEA_HALF, spotOf, TILE_DEPTH } from './layout'
 import { addNationalFlag, star } from './modelsBuilder'
@@ -61,9 +62,9 @@ export function buildBoard(paints: Paints, { pixelsPerTile }: Detail): Group {
   addFrame(kit, paints)
   addMap(kit, paints)
   addDecks(kit, paints)
-  addCorners(kit, paints)
+  const corners = addCorners(kit, paints)
   addGold(kit, paints)
-  board.add(kit.build())
+  board.add(kit.build(), ...corners)
 
   board.add(tiles(pixelsPerTile), sea(pixelsPerTile / 2), ...plates(), ...deckTops(), parkingSign(), ...cornerTargets())
   return board
@@ -345,17 +346,31 @@ function onCorner(kit: Kit, index: number, work: () => void): void {
   kit.within([x, 0, z], yaw, 1, work)
 }
 
-/** Everything on a corner stands at its back, with room for the figures in front, and small enough not to hide a neighbor's name. */
-function addCorners(kit: Kit, paints: Paints): void {
-  onCorner(kit, 0, () => kit.within([0, 0, GATE], 0, 0.6, () => addGate(kit, paints)))
+const PAVILION = -0.32
+
+/**
+ * Everything on a corner stands at its back, with room for the figures in front, and small enough not to hide a neighbor's name.
+ * Returns the models from files, which take the place of ours.
+ */
+function addCorners(kit: Kit, paints: Paints): Group[] {
+  const gate = modelOf('go-gate', [0.86, 0.8, 0.28], '#a43a26')
+  const pavilion = modelOf('parking-pavilion', [1.4, 0.96, 0.62], '#a43a26')
+  if (!gate) onCorner(kit, 0, () => kit.within([0, 0, GATE], 0, 0.6, () => addGate(kit, paints)))
   onCorner(kit, 10, () => addCell(kit, paints))
-  onCorner(kit, 20, () => kit.within([0, 0, -0.32], 0, 1, () => addPavilion(kit, paints)))
+  if (!pavilion) onCorner(kit, 20, () => kit.within([0, 0, PAVILION], 0, 1, () => addPavilion(kit, paints)))
   onCorner(kit, 30, () => kit.within([0.06, 0, -0.38], 0, 0.76, () => addBarrier(kit, paints)))
+  return ([[0, GATE, gate], [20, PAVILION, pavilion]] as const).flatMap(([index, down, model]) => {
+    if (!model) return []
+    const { x, z } = onTile(spotOf(index), 0, down)
+    model.position.set(x, 0, z)
+    model.rotation.y = spotOf(index).yaw
+    return [model]
+  })
 }
 
 /** Invisible, for clicks on the corner buildings, which are not objects of their own. */
 function cornerTargets(): Mesh[] {
-  return ([[0, 0, GATE, 0.6], [10, ...CELL, 0.5], [20, 0, -0.32, 0.8], [30, 0.06, -0.38, 0.6]] as const).map(([index, right, down, height]) => {
+  return ([[0, 0, GATE, 0.6], [10, ...CELL, 0.5], [20, 0, PAVILION, 0.8], [30, 0.06, -0.38, 0.6]] as const).map(([index, right, down, height]) => {
     const target = new Mesh(new CylinderGeometry(height * 0.35, height * 0.7, height, 12), new MeshBasicMaterial({ visible: false }))
     const { x, z } = onTile(spotOf(index), right, down)
     target.position.set(x, height / 2, z)

@@ -328,6 +328,57 @@
   }
 }
 
+/* A paper bead on a groove in the wood, green as far as it has been pushed. */
+@utility slider {
+  --groove: linear-gradient(90deg, var(--color-leaf) var(--level), #a48d6c var(--level));
+  width: min(9.5rem, 36vw);
+  height: 30px;
+  flex: none;
+  appearance: none;
+  border-radius: 15px;
+  background: none;
+  cursor: pointer;
+
+  &::-webkit-slider-runnable-track {
+    height: 12px;
+    border-radius: 6px;
+    background: var(--groove);
+    box-shadow: inset 1px 2px 3px rgb(47 25 8 / 0.55);
+  }
+  &::-moz-range-track {
+    height: 12px;
+    border-radius: 6px;
+    background: var(--groove);
+    box-shadow: inset 1px 2px 3px rgb(47 25 8 / 0.55);
+  }
+  &::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+    margin-top: -7px;
+    appearance: none;
+    border: 1px solid var(--color-print);
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow:
+      inset -1px -2px 0 var(--color-print),
+      1px 2px 2px rgb(47 25 8 / 0.5);
+  }
+  &::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--color-print);
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow:
+      inset -1px -2px 0 var(--color-print),
+      1px 2px 2px rgb(47 25 8 / 0.5);
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
 @utility switch {
   position: relative;
   flex: none;

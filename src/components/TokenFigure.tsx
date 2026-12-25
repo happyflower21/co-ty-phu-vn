@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { dropIn } from '../assets/dropIns'
 import type { Token } from '../engine/types'
 
 // Six hand-drawn miniatures on one kind of round base. All of them share the light (upper left),
@@ -35,8 +36,16 @@ interface Props {
   className?: string
 }
 
-/** Purely visual: whoever shows a figure also names it in text. */
-export default function TokenFigure({ token, className }: Props) {
+/** Purely visual: whoever shows a figure also names it in text. A picture from public/avatars/ goes before the drawing. */
+export default function TokenFigure({ token, className = '' }: Props) {
+  const [broken, setBroken] = useState<string | null>(null)
+  const file = `avatars/${token.toLowerCase()}`
+  const url = dropIn(`${file}.webp`) ?? dropIn(`${file}.png`)
+  if (!url || url === broken) return <DrawnFigure token={token} className={className} />
+  return <img src={url} alt="" className={`aspect-160/190 object-contain object-bottom ${className}`} onError={() => setBroken(url)} />
+}
+
+function DrawnFigure({ token, className }: Props) {
   const id = useId()
   const paint: Paint = (ramp) => `url(#${id}${ramp})`
   return (

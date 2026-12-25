@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { GameState } from '../engine/types'
+import { loadModels } from './assetLoader'
 import { walkKey, walkOf } from './layout'
 import type { Arena } from './print'
 import { Stage, type Light, type View } from './stage'
@@ -66,7 +67,7 @@ export default function Board3DCanvas(props: Props) {
       }
     }
     // Without the web font, the names are printed in another one.
-    loadFonts().then(setUp, setUp)
+    Promise.allSettled([loadFonts(), loadModels()]).then(setUp)
     return () => {
       isGone = true
       made?.dispose()

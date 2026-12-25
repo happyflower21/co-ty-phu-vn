@@ -4,6 +4,7 @@ import Curtain from './components/Curtain'
 import HomeScreen from './components/HomeScreen'
 import LobbyScreen from './components/LobbyScreen'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
+import { useSound } from './hooks/useSound'
 
 // Whatever is three-dimensional is many times the size of all the rest, so it follows while people gather.
 const loadGameScreen = () => import('./components/GameScreen')
@@ -16,6 +17,7 @@ export default function App() {
   const isPlaying = state !== null && state.phase !== 'LOBBY'
   const isAtHome = state === null && status !== 'RECONNECTING'
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false)
+  const sound = useSound(isPlaying ? 'match' : 'lobby')
   useEffect(() => void loadGameScreen().catch(() => {}), [])
   return (
     <main className="mx-auto grid min-h-dvh max-w-6xl grid-cols-1 content-center px-3 py-5 sm:px-6">
@@ -49,11 +51,11 @@ export default function App() {
       {isPlaying ? (
         <SafetyNet>
           <Suspense fallback={<Curtain />}>
-            <GameScreen game={game} state={state} />
+            <GameScreen game={game} state={state} sound={sound} />
           </Suspense>
         </SafetyNet>
       ) : !isAtHome ? (
-        <LobbyScreen game={game} />
+        <LobbyScreen game={game} sound={sound} />
       ) : isWardrobeOpen ? (
         <SafetyNet>
           <Suspense fallback={<p className="text-center text-lg font-bold">Đang mở tủ đồ…</p>}>
@@ -61,7 +63,7 @@ export default function App() {
           </Suspense>
         </SafetyNet>
       ) : (
-        <HomeScreen game={game} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
+        <HomeScreen game={game} sound={sound} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
       )}
     </main>
   )

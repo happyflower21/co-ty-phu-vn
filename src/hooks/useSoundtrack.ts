@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import { callOut, playHops, playSound, setSoundOn, type Sound } from '../audio/soundEngine'
+import { callOut, playHops, playSound, type Sound } from '../audio/soundEngine'
 import type { DiceSet, GameEvent, GameState } from '../engine/types'
 import type { NewsItem } from '../network/multiplayerGame'
 import { DICE_MS } from '../network/pace'
@@ -50,9 +50,7 @@ export function soundsOf(event: GameEvent, myId: string | null, set: DiceSet): [
 }
 
 /** Plays along with what the board shows. */
-export function useSoundtrack(news: NewsItem[], state: GameState, myId: string | null, isOn: boolean): void {
-  useEffect(() => setSoundOn(isOn), [isOn])
-
+export function useSoundtrack(news: NewsItem[], state: GameState, myId: string | null): void {
   const lastHeard = useRef(0)
   const play = useEffectEvent(({ event, showAt }: NewsItem) => {
     const wait = showAt - Date.now()

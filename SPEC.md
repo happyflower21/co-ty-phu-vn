@@ -4,7 +4,7 @@
 - Vite + React 19 + TypeScript + Tailwind CSS v4 + Lucide React
 - Test: Vitest (bắt buộc PASS 100% cho `src/engine/`)
 - Multiplayer: PeerJS (WebRTC P2P, Host-Authoritative) + Google STUN (`stun:stun.l.google.com:19302`)
-- Sound: Web Audio API tổng hợp cơ học (mỗi bộ xúc xắc một tiếng riêng, chuông khi đổ đôi, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nút loa tắt cả hai.
+- Sound: Web Audio API tổng hợp cơ học (mỗi bộ xúc xắc một tiếng riêng, chuông khi đổ đôi, bước nảy gỗ, thu tiền, còi tù, xây nhà "cộp", thắng cuộc, trống hội) + `window.speechSynthesis` hô điểm xúc xắc (`"Sáu!"`, `"Sáu! Đổ đôi!"`) nếu máy có giọng tiếng Việt, không có thì im lặng. Nhạc nền là file tùy chọn (`bgm-lobby.mp3` ở trang chủ, tủ đồ và phòng chờ; `bgm-match.mp3` trong trận), bắt đầu sau lần chạm đầu tiên, mờ ra 0,5s rồi mờ vào 0,5s khi đổi màn, dừng khi tab bị ẩn. Nút loa tắt tất cả.
 - Deploy: Static build `npm run build` -> `dist/` trên Cloudflare Pages (không cần backend server)
 
 ## 2. Phong cách Đồ họa & Mỹ thuật (Craft & Tabletop — Không mùi AI)
@@ -41,7 +41,7 @@
 
 - **Nhận ra chủ đất từ xa bằng 3 lớp:** nền giấy của ô đổi sang `tileTint` với viền `primary` (chưa có chủ là kem `#FFFDF7`); mái ngói, mái hiên, khung cửa và bệ của công trình sơn theo màu chủ; đế quân cờ và thẻ người chơi ở góc cùng màu đó. Không dùng cột cờ. Đủ Monopoly thì cả nhóm ô có thêm viền vàng đồng.
 - **Công trình & Quân cờ:**
-  - Kiến trúc `src/assets/manifest.ts`: Ưu tiên tải PNG tách nền từ `public/assets/` nếu có, tự động fallback sang minh họa SVG thủ công có đổ bóng chạm đất (contact shadow).
+  - **File tùy chọn** (danh sách và cách xuất: `public/ASSETS_README.txt`): mô hình `public/models/*.glb` (nén Draco được, bộ giải nén ở `public/draco/`) và ảnh linh vật `public/avatars/` được ưu tiên khi có; thiếu hoặc hỏng thì dùng mô hình và SVG thủ công có sẵn. `src/assets/dropIns.ts` biết sẵn file nào có từ lúc build nên không bao giờ hỏi máy chủ file không tồn tại. `src/scene/assetLoader.ts` tải mỗi file một lần, co cho vừa chỗ và không che tên đất, đặt đáy chạm đất, nhuộm vật liệu `OwnerTint` theo màu chủ. Đế quân cờ và bệ nhà luôn là của game để giữ màu chủ.
   - 4 trạng thái của ô đất đã có chủ: Cấp 0 hàng rào gỗ thấp + biển chủ đất → Cấp 1 nhà nhỏ mái ngói → Cấp 2 biệt thự 2 tầng có mái hiên → Cấp 3 khách sạn mái cong (riêng `Landmark 81` là tháp thu nhỏ).
   - 6 quân cờ miniature có đế tròn: Robot Nón Lá vỏ đồng, Xe Cub/Dream Đỏ, Bát Phở Gốm Sứ, Phin Cà Phê Sữa Đá, Rồng Con Đồng Cổ, Xích Lô Gỗ.
   - Ô `Thăm Tù / Trong Tù` có 2 vùng: người bị giam đứng trong khung song sắt, người ghé thăm đứng ở lối đi mép ngoài.
@@ -112,10 +112,11 @@
   - `turnRemainingSec`: `ROLL` 15s; `ACTION`, `END_TURN` và `DEBT_RESOLUTION` 20s, tính từ lúc màn hình chiếu xong diễn biến trước đó. Hết giờ thì Host tự tung xúc xắc / bỏ qua mua / kết thúc lượt; nợ và thẻ chờ chọn ô thì xử lý như Bot.
   - Chơi với máy thì các đồng hồ dừng khi tab bị ẩn.
 - **Diễn biến** (`GameState.news`): mỗi bước đi kèm danh sách việc vừa xảy ra. Host và mọi màn hình chiếu theo cùng một nhịp (`src/network/pace.ts`): xúc xắc lăn xong mới hô điểm, thẻ sự kiện hiện 2,5s rồi mới tới việc kế tiếp.
-- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa và camera.
+- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera.
 
 ## 6. Màn hình
 - **Sảnh chính:** hồ sơ (tên, đã chơi, thắng, tỉ lệ thắng) và 4 nút `Tạo phòng mới`, `Vào phòng bằng mã`, `Chơi với máy`, `Tủ đồ`.
+- **Cài đặt** (nút thanh trượt ở trang chủ, phòng chờ và trong trận): hai thanh `Nhạc nền (BGM)` và `Hiệu ứng (SFX)`; trong trận có thêm góc nhìn, camera và cảnh nền. Nút loa bên cạnh tắt tiếng ngay.
 - **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay. Mỗi bộ xúc xắc ghi rõ chất liệu và hiệu ứng, nút `Tung thử` nằm ngay trong khung xem trước.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.
 - **Tâm bàn cờ:** tới lượt mình là nút `Đổ xúc xắc (15s)` hoặc `Kết thúc lượt (20s)`; lượt người khác là thẻ `"[Tên] đang đổ xúc xắc 3"`.

@@ -25,6 +25,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { DiceSet, Token } from '../engine/types'
+import { modelOf, type ModelName } from './assetLoader'
 import { BLEED, diceFaces } from './diceTextures'
 import { cutSheet, gableRoof, Kit, mixed, roundedRect, sweptRoof, type Vec } from './kit'
 import { TILE_DEPTH } from './layout'
@@ -90,6 +91,14 @@ const FIGURES: Record<Token, (kit: Kit, paints: Paints) => void> = {
   CYCLO: addCyclo,
 }
 
+/** Sets a model from a file down on what is in `kit`, or else has `work` add ours. */
+function topped(kit: Kit, model: Group | null, y: number, work: () => void): Group {
+  if (!model) work()
+  const whole = kit.build()
+  if (model) whole.add(model.translateY(y))
+  return whole
+}
+
 /** One of the six miniatures from the lobby, in the round. Its base is in the color of whatever its player owns. */
 export function buildFigure(paints: Paints, token: Token): Group {
   const kit = new Kit()
@@ -98,8 +107,8 @@ export function buildFigure(paints: Paints, token: Token): Group {
   kit.turned(paints.glaze, [[r - 0.03, 0], [r - 0.005, 0], [r + 0.008, 0.016], [r + 0.006, 0.05], [r - 0.006, 0.066]], [0, 0, 0], { color, sides: 40 })
   kit.turned(paints.metal, [[r - 0.006, 0.066], [r - 0.012, 0.076], [r - 0.028, 0.076], [r - 0.032, 0.066]], [0, 0, 0], { color: '#e6bd72', sides: 40 })
   kit.turned(paints.glaze, [[r - 0.03, 0.066], [r - 0.045, 0.074], [0, BASE_TOP]], [0, 0, 0], { color, sides: 32 })
-  FIGURES[token](kit, paints)
-  return kit.build()
+  const model = modelOf(token.toLowerCase() as Lowercase<Token>, [0.56, 0.7, 0.56], color)
+  return topped(kit, model, BASE_TOP, () => FIGURES[token](kit, paints))
 }
 
 const COPPER = '#c97d49'
@@ -434,12 +443,12 @@ export function buildLot(paints: Paints, { primary, accent }: TokenInk): Group {
 
 const BASE_HEIGHT = 0.036
 
-/** Đế: a slab in the owner's color, on which everything that `work` adds stands. */
-function onBase(paints: Paints, { primary }: TokenInk, width: number, work: (kit: Kit) => void): Group {
+/** Đế: a slab in the owner's color, on which everything that `work` adds stands. A file called `name` replaces all but the slab. */
+function onBase(paints: Paints, { primary }: TokenInk, name: ModelName, [width, height]: readonly [number, number], work: (kit: Kit) => void): Group {
   const kit = new Kit()
   kit.box(paints.clay, [width, 0.04, 0.33], [0, 0, 0], { color: primary, soft: 0.012 })
-  kit.within([0, BASE_HEIGHT, 0], 0, 1, () => work(kit))
-  return kit.build()
+  const model = modelOf(name, [width - 0.06, height, 0.3], primary, 0.35)
+  return topped(kit, model, BASE_HEIGHT, () => kit.within([0, BASE_HEIGHT, 0], 0, 1, () => work(kit)))
 }
 
 const WALL = '#fbedcf'
@@ -481,7 +490,7 @@ function addGables(kit: Kit, paints: Paints, [width, rise, depth]: Vec, [x, y, z
 
 /** Cấp 1: one storey under a tiled roof. */
 export const buildHouse = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 0.54, (kit) => {
+  onBase(paints, ink, 'house-lv1', [0.54, 0.34], (kit) => {
     const { clay } = paints
     const [height, front] = [0.17, 0.115]
     kit.box(clay, [0.4, height, 0.22], [0, 0, 0], { color: WALL, soft: 0.008 })
@@ -495,7 +504,7 @@ export const buildHouse = (paints: Paints, ink: TokenInk): Group =>
 
 /** Cấp 2: a villa of two storeys, one wing towards the street and a tiled porch next to it. */
 export const buildVilla = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 0.76, (kit) => {
+  onBase(paints, ink, 'house-lv2', [0.76, 0.44], (kit) => {
     const { clay } = paints
     const [ground, height] = [0.15, 0.284]
     const [back, front, wing] = [-0.02, 0.08, 0.13]
@@ -530,7 +539,7 @@ export const buildVilla = (paints: Paints, ink: TokenInk): Group =>
 
 /** Cấp 3: a grand hotel, three storeys under three tiers of swept roofs, the upper ones closer to the front. */
 export const buildHotel = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 0.92, (kit) => {
+  onBase(paints, ink, 'hotel-lv3', [0.92, 0.54], (kit) => {
     const { clay, wall, glaze, metal } = paints
     const [cream, stone, glass, gold] = ['#fff3d8', '#d6c7a6', '#5e93a3', '#e8b64a']
     const color = ink.roof
@@ -598,7 +607,7 @@ export function addLandmark81(kit: Kit, paints: Paints, height: number, width: n
 
 /** The hotel of the tile that bears the tower's name: the tower above a shopping arcade. */
 export const buildLandmarkHotel = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 0.86, (kit) => {
+  onBase(paints, ink, 'landmark81', [0.86, 0.6], (kit) => {
     const { clay, glaze } = paints
     kit.box(clay, [0.78, 0.09, 0.24], [0, 0, 0], { color: WALL, soft: 0.01 })
     for (let i = 0; i < 6; i++) kit.box(glaze, [0.1, 0.055, 0.012], [(i - 2.5) * 0.122, 0.012, 0.12], { color: '#5e93a3', soft: 0 })

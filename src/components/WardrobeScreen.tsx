@@ -1,6 +1,6 @@
 import { ArrowLeft, Dices } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { playSound, setSoundOn } from '../audio/soundEngine'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { playSound } from '../audio/soundEngine'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
 import { soundsOf } from '../hooks/useSoundtrack'
@@ -35,8 +35,6 @@ const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
 export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; onClose: () => void }) {
   const { profile } = game
   const [arena, setArena] = useRemembered('arena', ARENAS)
-  const [sound] = useRemembered('sound', ['ON', 'OFF'])
-  useEffect(() => setSoundOn(sound === 'ON'), [sound])
   const [open, setOpen] = useState(0)
   const [throws, setThrows] = useState(0)
   const tabList = useRef<HTMLDivElement>(null)

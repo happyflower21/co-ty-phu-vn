@@ -1,10 +1,10 @@
-import { Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { BOARD, deedAt } from '../engine/boardData'
 import type { GameEvent, GameState } from '../engine/types'
 import { useDueNews, useShown } from '../hooks/useClock'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
+import type { SoundSettings } from '../hooks/useSound'
 import { useSoundtrack } from '../hooks/useSoundtrack'
 import { AUCTION_MS } from '../network/hostRoom'
 import { INTRO_MS, SPOTLIGHT_MS, TURN_SEC } from '../network/pace'
@@ -23,13 +23,13 @@ import OfferButtons from './OfferButtons'
 import PlayerCard from './PlayerCard'
 import PropertyActionModal from './PropertyActionModal'
 import PurchaseRibbon from './PurchaseRibbon'
+import SettingsMenu from './SettingsMenu'
 import SpotlightArt from './SpotlightArt'
 import StartBanner from './StartBanner'
 import { decisionFor, needsPanel, offersFor, situation, tileOffers, type Decision } from './tableTalk'
 import TileDeedPopover from './TileDeedPopover'
 import TopBar from './TopBar'
 import TurnPrompt from './TurnPrompt'
-import ViewMenu from './ViewMenu'
 
 const RIBBON_MS = 1200
 /** What is left of the opening for a screen that took long to lay the table. */
@@ -63,7 +63,7 @@ const isPurchase = (event: GameEvent): event is GameEvent & { kind: 'BUY' | 'BUY
  * turn it is in the middle. What needs more room than a button comes up at the bottom or beside
  * the tile that it is about.
  */
-export default function GameScreen({ game, state }: { game: Multiplayer; state: GameState }) {
+export default function GameScreen({ game, state, sound }: { game: Multiplayer; state: GameState; sound: SoundSettings }) {
   const myId = game.myId!
   const mySeat = state.players.findIndex((p) => p.id === myId)
 
@@ -72,9 +72,8 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
   // The cities are most of the work for the graphics card, so phones start without them.
   const [hasScenery, setHasScenery] = useState(() => !matchMedia('(pointer: coarse)').matches)
   const [camera, setCamera] = useRemembered('camera', ['AUTO', 'STILL'])
-  const [sound, setSound] = useRemembered('sound', ['ON', 'OFF'])
   const [arena] = useRemembered('arena', ARENAS)
-  useSoundtrack(game.news, state, myId, sound === 'ON')
+  useSoundtrack(game.news, state, myId)
 
   const [curtain, setCurtain] = useState<'CLOSED' | 'OPENING' | 'GONE'>('CLOSED')
   const [portraits, setPortraits] = useState<string[]>([])
@@ -153,30 +152,23 @@ export default function GameScreen({ game, state }: { game: Multiplayer; state: 
       />
 
       <TopBar game={game} state={state} due={due}>
-        <ViewMenu
-          view={view.name}
-          onView={(name) => setView({ name })}
-          switches={[
-            {
-              label: 'Camera bám quân',
-              hint: 'Ở góc nhìn Kim cương 3D',
-              isOn: hasAutoCamera,
-              onFlip: (isOn) => setCamera(isOn ? 'AUTO' : 'STILL'),
-            },
-            { label: 'Cảnh nền', isOn: hasScenery, onFlip: setHasScenery },
-            { label: 'Nắng chiều ấm', isOn: light === 'dusk', onFlip: (isOn) => setLight(isOn ? 'dusk' : 'day') },
-          ]}
+        <SettingsMenu
+          sound={sound}
+          table={{
+            view: view.name,
+            onView: (name) => setView({ name }),
+            switches: [
+              {
+                label: 'Camera bám quân',
+                hint: 'Ở góc nhìn Kim cương 3D',
+                isOn: hasAutoCamera,
+                onFlip: (isOn) => setCamera(isOn ? 'AUTO' : 'STILL'),
+              },
+              { label: 'Cảnh nền', isOn: hasScenery, onFlip: setHasScenery },
+              { label: 'Nắng chiều ấm', isOn: light === 'dusk', onFlip: (isOn) => setLight(isOn ? 'dusk' : 'day') },
+            ],
+          }}
         />
-        <button
-          type="button"
-          title="Âm thanh"
-          aria-label="Âm thanh"
-          aria-pressed={sound === 'ON'}
-          className="btn btn-switch"
-          onClick={() => setSound(sound === 'ON' ? 'OFF' : 'ON')}
-        >
-          {sound === 'ON' ? <Volume2 aria-hidden size={20} /> : <VolumeX aria-hidden size={20} />}
-        </button>
         <LeaveButton game={game} isIcon />
       </TopBar>
 

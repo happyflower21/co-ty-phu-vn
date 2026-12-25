@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { loadModels } from './assetLoader'
 import { Showcase, type Exhibit } from './showcase'
 import { loadFonts } from './textures'
 
@@ -30,7 +31,7 @@ export default function ShowcaseCanvas({ exhibit, throws, onThrow, children }: P
       }
     }
     // Without the web font, the names on the board are printed in another one.
-    loadFonts().then(setUp, setUp)
+    Promise.allSettled([loadFonts(), loadModels()]).then(setUp)
     return () => {
       isGone = true
       made?.dispose()

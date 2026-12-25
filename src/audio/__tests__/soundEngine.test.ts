@@ -3,6 +3,10 @@ import { DICE_BOUNCES, DICE_MS } from '../../network/pace'
 import { DICE_SETS } from '../../network/protocol'
 
 type Engine = typeof import('../soundEngine')
+const MUTE = { music: 0, effects: 0 }
+
+const files = vi.hoisted(() => new Set<string>())
+vi.mock('../../assets/dropIns', () => ({ dropIn: (path: string) => (files.has(path) ? path : null) }))
 
 let engine: Engine
 let touch: () => void
@@ -23,7 +27,7 @@ function fakeAudio() {
   const starts: number[] = []
   const node = (): object =>
     new Proxy({ connect: (next: object) => next, start: (at: number) => starts.push(at), stop: () => {} } as Record<string, unknown>, {
-      get: (known, key: string) => (known[key] ??= { setValueAtTime() {}, exponentialRampToValueAtTime() {}, value: 0 }),
+      get: (known, key: string) => (known[key] ??= { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, value: 0 }),
     })
   class AudioContext {
     state = 'suspended'
@@ -34,6 +38,7 @@ function fakeAudio() {
     createOscillator = node
     createBufferSource = node
     createBiquadFilter = node
+    createMediaElementSource = node
     createBuffer = () => ({ getChannelData: () => new Float32Array(100) })
     resume = async () => void (this.state = 'running')
   }
@@ -56,6 +61,7 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  files.clear()
 })
 
 describe('sound', () => {
@@ -65,7 +71,8 @@ describe('sound', () => {
     engine.playSound('FANFARE')
     engine.playHops(5, 290, 0)
     engine.callOut([3, 3])
-    engine.setSoundOn(false)
+    engine.playMusic('lobby')
+    engine.setLoudness(MUTE)
     vi.runAllTimers()
   })
 
@@ -78,7 +85,7 @@ describe('sound', () => {
     engine.playSound('COIN')
     expect(starts.length).toBeGreaterThan(0)
     starts.length = 0
-    engine.setSoundOn(false)
+    engine.setLoudness(MUTE)
     engine.playSound('COIN')
     expect(starts).toEqual([])
   })
@@ -104,6 +111,79 @@ describe('sound', () => {
   })
 })
 
+describe('music', () => {
+  /** Notes down which pieces are playing. */
+  function fakePlayer() {
+    const playing = new Set<string>()
+    class Audio {
+      loop = false
+      url: string
+      constructor(url: string) {
+        this.url = url
+      }
+      play = async () => void playing.add(this.url)
+      pause = () => void playing.delete(this.url)
+    }
+    return { Audio, playing }
+  }
+  const [LOBBY, MATCH] = ['audio/bgm-lobby.mp3', 'audio/bgm-match.mp3']
+
+  it('starts with the first touch, changes with the screen, and stops when it is muted', async () => {
+    const { Audio, playing } = fakePlayer()
+    for (const file of [LOBBY, MATCH]) files.add(file)
+    await open({ AudioContext: fakeAudio().AudioContext, Audio })
+    engine.playMusic('lobby')
+    expect([...playing]).toEqual([])
+    touch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([...playing]).toEqual([LOBBY])
+
+    engine.playMusic('match')
+    // The old piece is still fading out.
+    expect([...playing]).toEqual([LOBBY, MATCH])
+    vi.advanceTimersByTime(500)
+    expect([...playing]).toEqual([MATCH])
+
+    // There and back before it has faded out: it must not be cut off.
+    engine.playMusic('lobby')
+    vi.advanceTimersByTime(200)
+    engine.playMusic('match')
+    vi.advanceTimersByTime(1000)
+    expect([...playing]).toEqual([MATCH])
+
+    engine.setLoudness({ music: 0, effects: 1 })
+    vi.advanceTimersByTime(500)
+    expect([...playing]).toEqual([])
+  })
+
+  it('starts with the first touch as well where the sound is running at once', async () => {
+    const { Audio, playing } = fakePlayer()
+    files.add(LOBBY)
+    class Running extends fakeAudio().AudioContext {
+      state = 'running'
+    }
+    await open({ AudioContext: Running, Audio })
+    engine.playMusic('lobby')
+    touch()
+    expect([...playing]).toEqual([LOBBY])
+  })
+
+  it('is silence without its file', async () => {
+    const { Audio, playing } = fakePlayer()
+    files.add(LOBBY)
+    await open({ AudioContext: fakeAudio().AudioContext, Audio })
+    engine.playMusic('match')
+    touch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([...playing]).toEqual([])
+    engine.playMusic('lobby')
+    expect([...playing]).toEqual([LOBBY])
+    engine.playMusic('match')
+    vi.advanceTimersByTime(500)
+    expect([...playing]).toEqual([])
+  })
+})
+
 describe('calling out the dice', () => {
   it('names the sum and the double, in a Vietnamese voice only', async () => {
     const { said, ...voices } = fakeVoices('en-US', 'vi_VN', 'ja-JP')
@@ -124,7 +204,7 @@ describe('calling out the dice', () => {
     const local = fakeVoices('vi-VN')
     await open(local)
     engine.callOut([2, 3], 1000)
-    engine.setSoundOn(false)
+    engine.setLoudness(MUTE)
     vi.runAllTimers()
     expect(local.said).toEqual([])
     expect(local.speechSynthesis.cancel).toHaveBeenCalled()

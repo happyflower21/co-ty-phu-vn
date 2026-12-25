@@ -1,20 +1,24 @@
+import { dropIn } from '../assets/dropIns'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
 
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
+// Only the music comes from files, if somebody has put any into public/audio/.
 
 export type Sound = `DICE_${DiceSet}` | 'BELL' | 'DRUM' | 'COIN' | 'PAY' | 'PAPER' | 'BUILD' | 'WHISTLE' | 'CHIME' | 'FANFARE'
 
 let context: AudioContext | null = null
 let output: GainNode
 let noise: AudioBuffer
-let isOn = true
+/** From 0 to 1. */
+let loudness = { music: 0.5, effects: 1 }
+const gainOf = (effects: number) => 0.55 * effects
 
 function open(): void {
   context = new AudioContext()
   output = context.createGain()
-  output.gain.value = isOn ? 0.55 : 0
+  output.gain.value = gainOf(loudness.effects)
   output.connect(context.destination)
   noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
   noise.getChannelData(0).forEach((_, i, samples) => (samples[i] = Math.random() * 2 - 1))
@@ -24,8 +28,12 @@ function open(): void {
 export function prepareSound(): void {
   const wake = () => {
     try {
-      if (!context) open()
-      if (context!.state !== 'running') context!.resume().catch(() => {})
+      if (!context) {
+        open()
+        // Some browsers have it running from the start.
+        followMusic()
+      }
+      if (context!.state !== 'running') context!.resume().then(followMusic).catch(() => {})
       // The list of voices is only put together once somebody has asked for it.
       speechSynthesis.getVoices()
     } catch {
@@ -33,12 +41,75 @@ export function prepareSound(): void {
     }
   }
   for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, wake, { passive: true })
+  // Nobody wants to hear the music of a page that they have put away.
+  addEventListener('visibilitychange', followMusic)
 }
 
-export function setSoundOn(isWanted: boolean): void {
-  isOn = isWanted
-  if (context) output.gain.value = isOn ? 0.55 : 0
-  if (!isOn && 'speechSynthesis' in globalThis) speechSynthesis.cancel()
+export function setLoudness(wanted: typeof loudness): void {
+  loudness = wanted
+  if (context) output.gain.value = gainOf(loudness.effects)
+  if (!loudness.effects && 'speechSynthesis' in globalThis) speechSynthesis.cancel()
+  followMusic()
+}
+
+// ---------- Music ----------
+
+export type Music = 'lobby' | 'match'
+const FADE_MS = 500
+
+interface Player {
+  audio: HTMLAudioElement
+  gain: GainNode
+  isPlaying: boolean
+}
+const players = new Map<Music, Player>()
+let track: Music | null = null
+
+/** Goes over to another piece, or starts as soon as the page has been touched. Without its file, there is silence. */
+export function playMusic(wanted: Music): void {
+  track = wanted
+  followMusic()
+}
+
+function openPlayer(name: Music): Player | null {
+  const url = dropIn(`audio/bgm-${name}.mp3`)
+  if (!url) return null
+  const audio = new Audio(url)
+  audio.loop = true
+  const gain = context!.createGain()
+  gain.gain.value = 0
+  // Volume goes through the context, because phones ignore that of the element.
+  context!.createMediaElementSource(audio).connect(gain).connect(context!.destination)
+  return { audio, gain, isPlaying: false }
+}
+
+/** Brings the music to what is wanted right now: which piece, how loud, or none at all. */
+function followMusic(): void {
+  if (context?.state !== 'running') return
+  const wanted = loudness.music > 0 && !globalThis.document?.hidden ? track : null
+  let delay = 0
+  for (const [name, player] of players) {
+    if (name === wanted || !player.isPlaying) continue
+    player.isPlaying = false
+    fade(player.gain, 0, 0)
+    setTimeout(() => player.isPlaying || player.audio.pause(), FADE_MS)
+    // One after the other: two pieces at once would only be noise.
+    delay = FADE_MS / 1000
+  }
+  if (!wanted) return
+  const player = players.get(wanted) ?? openPlayer(wanted)
+  if (!player) return
+  players.set(wanted, player)
+  if (!player.isPlaying) player.audio.play().catch(() => {})
+  player.isPlaying = true
+  fade(player.gain, 0.6 * loudness.music, delay)
+}
+
+function fade({ gain }: GainNode, to: number, delay: number): void {
+  const now = context!.currentTime
+  gain.cancelScheduledValues(now)
+  gain.setValueAtTime(gain.value, now + delay)
+  gain.linearRampToValueAtTime(to, now + delay + FADE_MS / 1000)
 }
 
 // ---------- Instruments ----------
@@ -187,7 +258,7 @@ const RECIPES: Record<Sound, (at: number) => void> = {
 
 function schedule(delayMs: number, work: (at: number) => void): void {
   // What cannot be heard now would otherwise all come at once as soon as the page is touched.
-  if (!isOn || context?.state !== 'running') return
+  if (!loudness.effects || context?.state !== 'running') return
   try {
     work(context.currentTime + Math.max(delayMs, 0) / 1000)
   } catch {
@@ -214,12 +285,12 @@ const NUMBERS = ['Hai', 'Ba', 'Bốn', 'Năm', 'Sáu', 'Bảy', 'Tám', 'Chín',
 /** Calls out a roll, on devices that have a Vietnamese voice: any other one would make a mess of it. */
 export function callOut([a, b]: readonly [number, number], delayMs = 0): void {
   setTimeout(() => {
-    if (!isOn) return
+    if (!loudness.effects) return
     try {
       const voice = speechSynthesis.getVoices().find(({ lang }) => /^vi([-_]|$)/i.test(lang))
       if (!voice) return
       const words = new SpeechSynthesisUtterance(`${NUMBERS[a + b - 2]}!${a === b ? ' Đổ đôi!' : ''}`)
-      Object.assign(words, { voice, lang: 'vi-VN', rate: 1.1, volume: 0.8 })
+      Object.assign(words, { voice, lang: 'vi-VN', rate: 1.1, volume: 0.8 * loudness.effects })
       // Rather nothing about the roll before than something late.
       speechSynthesis.cancel()
       speechSynthesis.speak(words)

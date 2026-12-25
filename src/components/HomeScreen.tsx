@@ -2,15 +2,17 @@ import { Bot, DoorOpen, Shirt, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
+import type { SoundSettings } from '../hooks/useSound'
 import { MAX_NAME_LENGTH, parseRoomCode } from '../network/protocol'
 import { ARENAS } from '../scene/print'
 import ArenaFigure from './ArenaFigure'
 import Box from './Box'
 import DiceFigure from './DiceFigure'
+import SettingsMenu from './SettingsMenu'
 import TokenFigure from './TokenFigure'
 
 /** Where everybody starts: who I am, how I have done so far, and four ways to go on. */
-export default function HomeScreen({ game, onOpenWardrobe }: { game: Multiplayer; onOpenWardrobe: () => void }) {
+export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Multiplayer; sound: SoundSettings; onOpenWardrobe: () => void }) {
   const { stats } = game
   const [name, setName] = useState(game.profile.name)
   const profile = { ...game.profile, name }
@@ -30,11 +32,16 @@ export default function HomeScreen({ game, onOpenWardrobe }: { game: Multiplayer
     <Box
       top={
         <>
-          <h1 className="text-[2.6rem] leading-[1.18] font-extrabold text-brick sm:text-5xl sm:leading-[1.18]">
-            Cờ Tỷ Phú
-            <br />
-            Việt Nam
-          </h1>
+          <div className="flex justify-between">
+            <h1 className="text-[2.5rem] leading-[1.18] font-extrabold text-brick lg:text-5xl lg:leading-[1.18]">
+              Cờ Tỷ Phú
+              <br />
+              Việt Nam
+            </h1>
+            <div className="-mr-3 grid content-start gap-1.5 sm:mr-0">
+              <SettingsMenu sound={sound} />
+            </div>
+          </div>
           <p className="mt-3 text-[17px]">Mua đất từ Lào Cai tới Landmark 81, chơi online cùng bạn bè hoặc với máy.</p>
           <label className="mt-5 block">
             <span className="mb-1.5 block font-bold">Tên của bạn</span>

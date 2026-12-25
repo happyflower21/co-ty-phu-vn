@@ -1,4 +1,4 @@
-import { Mesh, Vector3, type Object3D } from 'three'
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, edit, newGame, own, roll, seededRng, setPlayer } from '../../engine/__tests__/helpers'
 import { OWNABLE_TILES } from '../../engine/boardData'
@@ -12,6 +12,15 @@ import { buildClock } from '../modelsBuilder'
 import { mixPaints, type Paints } from '../paints'
 import { Pieces } from '../pieces'
 import { VIEWS } from '../stage'
+
+/** Whether there is a file for every model. Each holds a block that fills all of the room it can get. */
+const drops = vi.hoisted(() => ({ areThere: false }))
+vi.mock('../assetLoader', async (importReal) => {
+  const real = await importReal<typeof import('../assetLoader')>()
+  const modelOf: typeof real.modelOf = (_, size, primary, reach) =>
+    drops.areThere ? real.fitted(new Group().add(new Mesh(new BoxGeometry(...size), new MeshStandardMaterial())), size, primary, reach) : null
+  return { ...real, modelOf }
+})
 
 let paints: Paints
 
@@ -32,7 +41,10 @@ beforeAll(() => {
 
 /** What the viewer has told their computer about motion. */
 let isCalm = false
-afterEach(() => void (isCalm = false))
+afterEach(() => {
+  isCalm = false
+  drops.areThere = false
+})
 
 /** What someone sees who opens the page now. */
 function open(state: GameState): Pieces {
@@ -211,7 +223,8 @@ describe('buildings', () => {
     expect([wait(open(house), 0), isFalling(open(house), 6)]).toEqual([false, false])
   })
 
-  it.each([0, 1, 2, 3] as const)('never hide a name or a price from the default view at level %i', (level) => {
+  it.each([[0, false], [1, false], [2, false], [3, false], [1, true], [2, true], [3, true]] as const)('never hide a name or a price from the default view at level %i, from files: %s', (level, areThere) => {
+    drops.areThere = areThere
     // Everything that can stand on a tile at once, and no color complete: its border runs around the whole tile.
     const patch = { level, festivalUntil: 99, blackoutUntil: 99 }
     const all = own(newGame(2), 'a', [...OWNABLE_TILES], patch)
