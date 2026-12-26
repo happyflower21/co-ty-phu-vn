@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { useInstall } from '../hooks/useInstall'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
+import type { Graphics } from '../hooks/useQuality'
 import type { SoundSettings } from '../hooks/useSound'
 import { MAX_NAME_LENGTH, parseRoomCode } from '../network/protocol'
 import { ARENAS } from '../scene/print'
@@ -21,7 +22,8 @@ const agoText = (at: number): string => {
 }
 
 /** Where everybody starts: who I am, how I have done so far, and four ways to go on. */
-export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Multiplayer; sound: SoundSettings; onOpenWardrobe: () => void }) {
+export default function HomeScreen(props: { game: Multiplayer; sound: SoundSettings; graphics: Graphics; onOpenWardrobe: () => void }) {
+  const { game, sound, graphics, onOpenWardrobe } = props
   const { stats } = game
   const [name, setName] = useState(game.profile.name)
   const profile = { ...game.profile, name }
@@ -50,7 +52,7 @@ export default function HomeScreen({ game, sound, onOpenWardrobe }: { game: Mult
               Việt Nam
             </h1>
             <div className="-mr-1 flex items-start gap-1.5 roomy:mr-0 roomy:grid roomy:content-start">
-              <SettingsMenu sound={sound} />
+              <SettingsMenu sound={sound} graphics={graphics} />
             </div>
           </div>
           <p className="mt-3 text-[17px] tight:hidden">Mua đất từ Lào Cai tới Landmark 81, chơi online cùng bạn bè hoặc với máy.</p>

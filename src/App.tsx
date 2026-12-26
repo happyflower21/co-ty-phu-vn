@@ -8,6 +8,7 @@ import LobbyScreen from './components/LobbyScreen'
 import { useAdminAccess } from './hooks/useAdminAccess'
 import { useTension } from './hooks/useClock'
 import { useMultiplayerGame } from './hooks/useMultiplayerGame'
+import { useQuality } from './hooks/useQuality'
 import { useSound } from './hooks/useSound'
 
 // Whatever is three-dimensional is many times the size of all the rest, so it follows while people gather.
@@ -25,6 +26,7 @@ export default function App() {
   // The music of the match makes way for the fanfare of the winner.
   const track = state?.phase === 'GAME_OVER' ? null : isPlaying ? 'match' : 'lobby'
   const sound = useSound(track, useTension(state, game.matchStartedAt, game.clocksStoppedAt))
+  const graphics = useQuality()
   const access = useAdminAccess()
   const [picker, setPicker] = useState<TilePicker | null>(null)
   useEffect(() => void loadGameScreen().catch(() => {}), [])
@@ -62,25 +64,25 @@ export default function App() {
       {isPlaying ? (
         <SafetyNet>
           <Suspense fallback={<Curtain />}>
-            <GameScreen game={game} state={state} sound={sound} picker={picker} />
+            <GameScreen game={game} state={state} sound={sound} graphics={graphics} picker={picker} />
           </Suspense>
         </SafetyNet>
       ) : !isAtHome ? (
-        <LobbyScreen game={game} sound={sound} />
+        <LobbyScreen game={game} sound={sound} graphics={graphics} />
       ) : isWardrobeOpen ? (
         <SafetyNet>
           <Suspense fallback={<p className="text-center text-lg font-bold">Đang mở tủ đồ…</p>}>
-            <WardrobeScreen game={game} onClose={() => setIsWardrobeOpen(false)} />
+            <WardrobeScreen game={game} quality={graphics.quality} onClose={() => setIsWardrobeOpen(false)} />
           </Suspense>
         </SafetyNet>
       ) : (
-        <HomeScreen game={game} sound={sound} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
+        <HomeScreen game={game} sound={sound} graphics={graphics} onOpenWardrobe={() => setIsWardrobeOpen(true)} />
       )}
       {game.hostLostAt !== null && state && <HostLostPanel game={game} state={state} lostAt={game.hostLostAt} />}
       {access.isOpen && (
         <SafetyNet>
           <Suspense>
-            <AdminDashboard game={game} access={access} sound={sound} onPicker={setPicker} />
+            <AdminDashboard game={game} access={access} sound={sound} graphics={graphics} onPicker={setPicker} />
           </Suspense>
         </SafetyNet>
       )}

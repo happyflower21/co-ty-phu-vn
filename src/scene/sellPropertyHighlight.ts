@@ -133,6 +133,11 @@ export class SellPropertyHighlight {
     }
   }
 
+  /** Whether everything has its own paint. */
+  get isIdle(): boolean {
+    return !this.isOn && this.marks.size === 0
+  }
+
   /** Returns whether a click there would pick something. */
   hover(tile: number | null): boolean {
     this.hovered = this.isOn && tile !== null && this.marks.has(tile) ? tile : null

@@ -22,7 +22,7 @@ function outcomeOf({ effect }: Card, amount: number): string {
     case 'JAIL_FREE':
       return 'Được Giấy Thoát Tù'
     case 'FESTIVAL':
-      return 'Mở Lễ Hội'
+      return 'rút thẻ Lễ Hội'
     case 'BLACKOUT':
       return 'Cúp Điện'
     case 'MONEY':

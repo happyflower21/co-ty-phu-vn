@@ -58,7 +58,7 @@ export function buildBoard(paints: Paints, { pixelsPerTile }: Detail): Group {
   board.rotation.y = BOARD_YAW
 
   const kit = new Kit()
-  addTray(kit, paints)
+  kit.withoutShadow(() => addTray(kit, paints))
   addFrame(kit, paints)
   addMap(kit, paints)
   addDecks(kit, paints)
@@ -66,7 +66,7 @@ export function buildBoard(paints: Paints, { pixelsPerTile }: Detail): Group {
   addGold(kit, paints)
   board.add(kit.build(), ...corners)
 
-  board.add(tiles(pixelsPerTile), sea(pixelsPerTile / 2), ...plates(), ...deckTops(), parkingSign(), ...cornerTargets())
+  board.add(tiles(pixelsPerTile), sea(pixelsPerTile / 2), plates(), ...deckTops(), parkingSign(), ...cornerTargets())
   return board
 }
 
@@ -125,37 +125,37 @@ function addFrame(kit: Kit, paints: Paints): void {
   perSide(kit, () => {
     kit.box(paints.frame, [2 * FRAME_HALF - 0.1, RAIL_HEIGHT, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
     // Inlaid old brass between wood and card.
-    kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', soft: 0.02 })
-    kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', soft: 0.015 })
+    kit.withoutShadow(() => {
+      kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', soft: 0.02 })
+      kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', soft: 0.015 })
+    })
     // Brass shoes cover the joints at the corners.
     kit.within([middle, 0, middle], 0, 1, () => {
       const [half, top] = [RAIL_WIDTH / 2 + 0.02, TABLE_Y + 0.79]
       kit.box(paints.metal, [0.62, 0.82, 0.62], [0, TABLE_Y - 0.015, 0], { color: '#bf9149', soft: 0.12 })
-      for (const [x, z] of [[-0.17, 0.17], [0.17, -0.17], [0.17, 0.17]]) {
-        kit.ball(paints.metal, [0.045, 0.03, 0.045], [x, top + 0.015, z], { color: '#e6c07a', detail: 8 })
-      }
-      for (const side of [0, Math.PI / 2]) {
-        kit.within([0, 0, 0], side, 1, () => {
-          for (const y of [-0.42, -0.08]) {
-            kit.ball(paints.metal, [0.045, 0.045, 0.03], [0, y, half + 0.012], { color: '#e6c07a', detail: 8 })
-          }
-        })
-      }
+      kit.withoutShadow(() => {
+        for (const [x, z] of [[-0.17, 0.17], [0.17, -0.17], [0.17, 0.17]]) {
+          kit.ball(paints.metal, [0.045, 0.03, 0.045], [x, top + 0.015, z], { color: '#e6c07a', detail: 8 })
+        }
+        for (const side of [0, Math.PI / 2]) {
+          kit.within([0, 0, 0], side, 1, () => {
+            for (const y of [-0.42, -0.08]) {
+              kit.ball(paints.metal, [0.045, 0.045, 0.03], [0, y, half + 0.012], { color: '#e6c07a', detail: 8 })
+            }
+          })
+        }
+      })
     })
   })
 }
 
-function plates(): Mesh[] {
+function plates(): Mesh {
   const material = new MeshStandardMaterial({ ...namePlate(), metalness: 0.62, bumpScale: 3 })
   const [width, height] = [5, 0.566]
-  return [0, 1, 2, 3].map((side) => {
-    const plate = new Mesh(new PlaneGeometry(width, height), material)
-    const yaw = (side * Math.PI) / 2
-    const reach = FRAME_HALF + 0.004
-    plate.position.set(Math.sin(yaw) * reach, TABLE_Y + 0.39, Math.cos(yaw) * reach)
-    plate.rotation.y = yaw
-    return plate
-  })
+  const sides = [0, 1, 2, 3].map((side) =>
+    new PlaneGeometry(width, height).translate(0, TABLE_Y + 0.39, FRAME_HALF + 0.004).rotateY((side * Math.PI) / 2),
+  )
+  return new Mesh(mergeGeometries(sides), material)
 }
 
 // ---------- Tiles and sea ----------
@@ -228,43 +228,49 @@ function addMap(kit: Kit, paints: Paints): void {
     for (const hill of HILLS) layer(hill, 0.18, 0.085, '#7fa45c')
     for (const peak of PEAKS) layer(peak, 0.265, 0.08, '#c4985a')
     layer(PHU_QUOC, 0, 0.09, '#ecd49a', 0.04)
-    layer(PHU_QUOC, 0.09, 0.05, '#7fa45c', -0.02)
-
-    for (const river of RIVERS) {
-      const bed = river.map((point): Vec => {
-        const { x, z } = onMap(point)
-        return [x, SEA_Y + 0.178, z]
-      })
-      kit.rod(paints.glaze, bed, 0.024, { color: '#4d9fae' })
-    }
-
-    // Woods on the hills: seen from above, they are what makes the layers read as landscape.
-    const random = randomFrom(97)
-    for (const [groups, height, count, greens] of [
-      [HILLS, 0.265, 110, ['#4f7f3f', '#5f9147', '#44703a']],
-      [PEAKS, 0.345, 22, ['#4a6b38', '#7d8f4a', '#5b7a3c']],
-    ] as const) {
-      const woods = groups.map((group) => outline(group, 2).getPoints())
-      for (let i = 0, tries = 0; i < count && tries < 9000; tries++) {
-        const [x, y] = [(random() - 0.75) * 4.4, (random() - 0.5) * 7]
-        if (!woods.some((wood) => isInside(wood, x, y))) continue
-        i++
-        const size = 0.04 + random() * 0.035
-        kit.column(paints.clay, [0.004, size, size * 2.3], [x, SEA_Y + height - 0.01, -y], {
-          color: greens[i % greens.length],
-          sides: 6,
-        })
-      }
-    }
-
-    const capital = onMap(HA_NOI)
-    kit.sheet(paints.glaze, star(0.115), 0.035, [capital.x, SEA_Y + 0.178, capital.z], { color: '#c32a1c', bevel: 0.008 })
+    kit.withoutShadow(() => {
+      layer(PHU_QUOC, 0.09, 0.05, '#7fa45c', -0.02)
+      addWoods(kit, paints)
+    })
 
     for (const isles of [HOANG_SA, TRUONG_SA]) {
       const [largest] = isles.toSorted((a, b) => b[2] - a[2])
       for (const isle of isles) addIsle(kit, paints, isle, isle === largest)
     }
   })
+}
+
+/** Rivers, woods and the capital. */
+function addWoods(kit: Kit, paints: Paints): void {
+  for (const river of RIVERS) {
+    const bed = river.map((point): Vec => {
+      const { x, z } = onMap(point)
+      return [x, SEA_Y + 0.178, z]
+    })
+    kit.rod(paints.glaze, bed, 0.024, { color: '#4d9fae' })
+  }
+
+  // Woods on the hills: seen from above, they are what makes the layers read as landscape.
+  const random = randomFrom(97)
+  for (const [groups, height, count, greens] of [
+    [HILLS, 0.265, 110, ['#4f7f3f', '#5f9147', '#44703a']],
+    [PEAKS, 0.345, 22, ['#4a6b38', '#7d8f4a', '#5b7a3c']],
+  ] as const) {
+    const woods = groups.map((group) => outline(group, 2).getPoints())
+    for (let i = 0, tries = 0; i < count && tries < 9000; tries++) {
+      const [x, y] = [(random() - 0.75) * 4.4, (random() - 0.5) * 7]
+      if (!woods.some((wood) => isInside(wood, x, y))) continue
+      i++
+      const size = 0.04 + random() * 0.035
+      kit.column(paints.clay, [0.004, size, size * 2.3], [x, SEA_Y + height - 0.01, -y], {
+        color: greens[i % greens.length],
+        sides: 6,
+      })
+    }
+  }
+
+  const capital = onMap(HA_NOI)
+  kit.sheet(paints.glaze, star(0.115), 0.035, [capital.x, SEA_Y + 0.178, capital.z], { color: '#c32a1c', bevel: 0.008 })
 }
 
 function addIsle(kit: Kit, paints: Paints, [lon, lat, size]: readonly [...LonLat, size: number], isMain: boolean): void {
@@ -316,11 +322,14 @@ function addDecks(kit: Kit, paints: Paints): void {
           kit.box(paints.oak, [0.08, 0.15, d], [side * (w / 2 - 0.04), 0, 0], { color: '#9a673c', soft: 0.025 })
         }
         const random = randomFrom(Math.round(x * 100) + 900)
-        for (let i = 0; i < 12; i++) {
-          kit.within([(random() - 0.5) * 0.035, 0.06 + i * 0.0223, (random() - 0.5) * 0.035], (random() - 0.5) * 0.05, 1, () =>
-            kit.box(paints.clay, [CARD[0], 0.02, CARD[1]], [0, 0, 0], { color: i % 2 ? '#fbf4e2' : '#e4d3ae', soft: 0 }),
-          )
-        }
+        // The card on top throws the shadow for all of them.
+        kit.withoutShadow(() => {
+          for (let i = 0; i < 12; i++) {
+            kit.within([(random() - 0.5) * 0.035, 0.06 + i * 0.0223, (random() - 0.5) * 0.035], (random() - 0.5) * 0.05, 1, () =>
+              kit.box(paints.clay, [CARD[0], 0.02, CARD[1]], [0, 0, 0], { color: i % 2 ? '#fbf4e2' : '#e4d3ae', soft: 0 }),
+            )
+          }
+        })
       })
     }
   })
@@ -507,11 +516,15 @@ function addGold(kit: Kit, paints: Paints): void {
       }
       const stacks = [[0.02, -0.28, 9], [0.36, -0.3, 6], [0.2, 0.02, 12], [0.55, 0, 4], [0.86, -0.22, 7], [0.02, 0.32, 3], [0.88, 0.14, 2], [0.5, 0.32, 5]]
       for (const [x, z, count] of stacks) {
-        for (let i = 0; i < count; i++) {
-          kit.within([x + (random() - 0.5) * 0.03, 0.08 + i * 0.042, z + (random() - 0.5) * 0.03], random() * 3, 1, () =>
-            addCoin(kit, paints, i === count - 1),
-          )
-        }
+        // Hidden inside, it throws the shadow for the whole stack.
+        kit.column(paints.metal, [0.13, 0.13, count * 0.042 - 0.02], [x, 0.08, z], { color: '#8a5f1f', sides: 10 })
+        kit.withoutShadow(() => {
+          for (let i = 0; i < count; i++) {
+            kit.within([x + (random() - 0.5) * 0.03, 0.08 + i * 0.042, z + (random() - 0.5) * 0.03], random() * 3, 1, () =>
+              addCoin(kit, paints, i === count - 1),
+            )
+          }
+        })
       }
       kit.within([0.8, 0.09, 0.4], 0.4, 1, () => addCoin(kit, paints, true))
     })

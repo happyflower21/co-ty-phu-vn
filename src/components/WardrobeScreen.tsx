@@ -7,6 +7,7 @@ import { soundsOf } from '../hooks/useSoundtrack'
 import { DICE_MS } from '../network/pace'
 import { DICE_SETS, TOKENS } from '../network/protocol'
 import { ARENA_NAMES, ARENAS, DICE_LOOKS, TOKEN_NAMES } from '../scene/print'
+import type { Quality } from '../scene/quality'
 import type { Exhibit } from '../scene/showcase'
 import ShowcaseCanvas from '../scene/ShowcaseCanvas'
 import ArenaFigure from './ArenaFigure'
@@ -32,7 +33,7 @@ const pair = (dice: keyof typeof DICE_LOOKS, className: string) => (
 )
 
 /** What a player can choose for themselves. Every choice counts at once, so there is nothing to save. */
-export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; onClose: () => void }) {
+export default function WardrobeScreen({ game, quality, onClose }: { game: Multiplayer; quality: Quality; onClose: () => void }) {
   const { profile } = game
   const [arena, setArena] = useRemembered('arena', ARENAS)
   const [open, setOpen] = useState(0)
@@ -128,7 +129,7 @@ export default function WardrobeScreen({ game, onClose }: { game: Multiplayer; o
         // As high as the tallest drawer, so that nothing jumps from tab to tab.
         <div className="grid items-center wide:max-lg:sticky wide:max-lg:top-2 lg:min-h-[45.25rem]">
           <div className="relative h-[min(20rem,42dvh)] wide:max-lg:h-[min(20rem,85dvh)] lg:h-[34rem]">
-            <ShowcaseCanvas exhibit={exhibit} throws={throws} onThrow={hearThrow}>
+            <ShowcaseCanvas exhibit={exhibit} quality={quality} throws={throws} onThrow={hearThrow}>
               {picture}
             </ShowcaseCanvas>
             {exhibit.kind === 'DICE' && (

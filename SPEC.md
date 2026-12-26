@@ -127,11 +127,21 @@
 - **Lịch sử** (`chronicle`): mỗi máy tự ghi 100 việc gần nhất và số liệu thống kê, lưu cùng snapshot; người vào sau nhận qua `CHRONICLE`.
 - **Diễn biến** (`GameState.news`): mỗi bước đi kèm danh sách việc vừa xảy ra. Host và mọi màn hình chiếu theo cùng một nhịp (`src/network/pace.ts`): xúc xắc lăn xong mới hô điểm, thẻ sự kiện hiện 2,5s rồi mới tới việc kế tiếp.
 - **Bảng Quản Trị** (`AdminDashboard`, tải riêng khi mở): mở bằng `Ctrl+Shift+A`, `F9`, `?admin=1` hoặc chạm nhanh 5 lần vào tên game ở trang chủ hay thanh diễn biến trong trận. Bản chạy thật hỏi mã PIN một lần mỗi phiên (`VITE_ADMIN_PIN`, mặc định `8888`). Mã này nằm trong bundle nên chỉ ngăn người tò mò; thứ bảo vệ ván đấu là chỉ Host (hoặc người chơi với máy) sửa được state, mọi `ADMIN_*` từ khách đều bị từ chối. Việc Admin làm hiện trên thanh diễn biến của cả phòng, trừ khi bật `Im lặng`. Ván đã bị chỉnh thì không tính vào thống kê thắng thua của ai (`isTampered`).
-- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, camera, tốc độ bot, tắt thông báo chat.
+- **Lưu trên máy** (`localStorage`): hồ sơ (tên, linh vật, bộ xúc xắc), số trận đã chơi và đã thắng, sân đấu, công tắc loa, âm lượng nhạc nền và hiệu ứng, chất lượng đồ họa, camera, tốc độ bot, tắt thông báo chat.
 
 ## 6. Màn hình
 - **Sảnh chính:** hồ sơ (tên; đã chơi, thắng, tỉ lệ thắng khi đã có trận) và các nút `Tạo phòng mới`, `Vào phòng`, `Chơi với máy`, `Tủ đồ`, `Hướng dẫn chơi`; có bản lưu thì thêm `Tiếp tục ván` ở trên cùng. Trình duyệt cho cài thì có thêm nút nhỏ `Cài App`, cài rồi hoặc đang mở như ứng dụng thì ẩn.
-- **Cài đặt** (nút thanh trượt ở trang chủ, phòng chờ và trong trận): hai thanh `Nhạc nền (BGM)` và `Hiệu ứng (SFX)`; trong trận có thêm góc nhìn, camera và cảnh nền. Nút loa bên cạnh tắt tiếng ngay.
+- **Cài đặt** (nút thanh trượt ở trang chủ, phòng chờ và trong trận): `Chất lượng đồ họa`, hai thanh `Nhạc nền (BGM)` và `Hiệu ứng (SFX)`; trong trận có thêm góc nhìn, camera và cảnh nền. Nút loa bên cạnh tắt tiếng ngay.
+- **Chất lượng đồ họa** (lưu trên máy, đổi có tác dụng ngay, có cả ở tab `Kiểm tra` của Bảng Quản Trị), mặc định `Cân bằng`:
+
+  | Mức | pixelRatio tối đa | Bản đồ bóng | Cảnh hai bờ | FPS khi có chuyển động | FPS khi đứng yên |
+  | --- | --- | --- | --- | --- | --- |
+  | `Êm máy` | 1.0 | 512 | Ẩn | 30 | 20, thường là 0 vì không có gì để vẽ lại |
+  | `Cân bằng` | 1.5 | 1024 | Có | 60 | 20 |
+  | `Đẹp nhất` | 2.0 | 2048 | Có | 60 | 24 |
+
+  Đứng yên là quá 1,5s không có quân, xúc xắc hay camera nào chuyển động. Tab bị ẩn thì ngừng vẽ hẳn, trang chủ và phòng chờ không chạy WebGL. Loại card đồ họa xin trình duyệt cấp chỉ đổi từ bàn cờ kế tiếp.
+- **Đổ bóng:** chỉ quân cờ, xúc xắc, nhà trên ô, công trình ở góc, khung bàn và các tòa nhà hàng đầu hai bờ. Bờ sông, đồi, sen, mây, thuyền, cửa sổ, gờ mái và từng đồng xu thì không.
 - **Phòng chờ:** biển mã phòng, `Copy link mời`, `Mã QR`; điện thoại xếp người chơi thành thẻ nhỏ 2 cột, `Luật nâng cao` và `Đổi tên, linh vật` gập lại. Nút `Bắt đầu` (chủ phòng) hoặc `Sẵn sàng` (khách) luôn nằm ở mép dưới. Chưa ai sẵn sàng thì chủ phòng vẫn bắt đầu được.
 - **Tủ đồ:** 3 tab `Linh vật`, `Xúc xắc`, `Sân đấu`, xem trước bằng mô hình 3D, chọn là lưu ngay. Mỗi bộ xúc xắc ghi rõ chất liệu và hiệu ứng, nút `Tung thử` nằm ngay trong khung xem trước.
 - **Khai cuộc:** rèm mở ~0,6s, rồi dải băng `"Trận đấu bắt đầu!"` với thứ tự lượt đi, bấm để bỏ qua.

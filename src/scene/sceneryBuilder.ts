@@ -1,22 +1,30 @@
 import {
+  BatchedMesh,
   CanvasTexture,
   CircleGeometry,
   CylinderGeometry,
+  Euler,
   Group,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  Quaternion,
   Shape,
   SphereGeometry,
   SRGBColorSpace,
+  Vector3,
+  type BufferGeometry,
+  type Material,
   type Object3D,
   type Texture,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { TRAY_RADIUS } from './boardBuilder'
 import { gableRoof, Kit, sweptRoof, type Vec } from './kit'
 import { addLandmark81 } from './modelsBuilder'
 import type { Paints } from './paints'
-import { randomFrom, signboard, water } from './textures'
+import { canvas, picture, randomFrom, signboard, water } from './textures'
 
 /** The river; the board's tray stands in it like an island. */
 const WATER_Y = -0.92
@@ -48,32 +56,52 @@ function onBank(kit: Kit, degrees: number, radius: number, size: number, work: (
 export function buildScenery(paints: Paints): Scenery {
   const root = new Group()
   const kit = new Kit()
-  addBank(kit, paints, 97, 199, '#a9bd7e')
-  addBank(kit, paints, -21, 83, '#b9c391')
   addOldQuarter(kit, paints)
   addTheHucBridge(kit, paints)
   addSaiGon(kit, paints)
-  addHills(kit, paints)
-  addLotus(kit, paints)
-  root.add(kit.build(), ...signs())
+  kit.withoutShadow(() => {
+    addBank(kit, paints, 97, 199, '#a9bd7e')
+    addBank(kit, paints, -21, 83, '#b9c391')
+    addHills(kit, paints)
+    addLotus(kit, paints)
+  })
+  root.add(kit.build(), signs())
 
   const boats = buildBoats(paints)
   const clouds = buildClouds(paints)
-  root.add(...boats.map(({ boat }) => boat), ...clouds.map(({ cloud }) => cloud))
+  // The paint of the boats is that of the houses, and would have to be mixed anew for every change between the two.
+  const [harbor, sky] = [afloat(boats, paints.clay.clone()), afloat(clouds, paints.cotton)]
+  root.add(harbor, sky)
 
+  const [place, at, turn, still, size] = [new Matrix4(), new Vector3(), new Quaternion(), new Quaternion(), new Vector3(1, 1, 1)]
   return {
     root,
     drift(seconds) {
-      for (const [i, { boat, x, z, yaw }] of boats.entries()) {
+      for (const [i, { x, z, yaw }] of boats.entries()) {
         const t = seconds * 0.8 + i * 2.1
-        boat.position.set(x + Math.sin(t * 0.21) * 0.35, WATER_Y + Math.sin(t) * 0.028, z + Math.cos(t * 0.17) * 0.25)
-        boat.rotation.set(Math.sin(t * 0.9) * 0.022, yaw + Math.sin(t * 0.23) * 0.09, Math.sin(t * 1.1) * 0.035)
+        at.set(x + Math.sin(t * 0.21) * 0.35, WATER_Y + Math.sin(t) * 0.028, z + Math.cos(t * 0.17) * 0.25)
+        turn.setFromEuler(new Euler(Math.sin(t * 0.9) * 0.022, yaw + Math.sin(t * 0.23) * 0.09, Math.sin(t * 1.1) * 0.035))
+        harbor.setMatrixAt(i, place.compose(at, turn, size.setScalar(1)))
       }
-      for (const { cloud, x, speed } of clouds) {
-        cloud.position.x = ((((x + seconds * speed + CLOUD_REACH) % (2 * CLOUD_REACH)) + 2 * CLOUD_REACH) % (2 * CLOUD_REACH)) - CLOUD_REACH
+      for (const [i, { x, y, z, speed, scale }] of clouds.entries()) {
+        const along = ((((x + seconds * speed + CLOUD_REACH) % (2 * CLOUD_REACH)) + 2 * CLOUD_REACH) % (2 * CLOUD_REACH)) - CLOUD_REACH
+        sky.setMatrixAt(i, place.compose(at.set(along, y, z), still, size.setScalar(scale)))
       }
     },
   }
+}
+
+/** Models that move on their own, but are drawn in one go. None of them throws a shadow. */
+function afloat(models: readonly { shape: BufferGeometry }[], paint: Material): BatchedMesh {
+  const count = (of: (shape: BufferGeometry) => number) => models.reduce((sum, { shape }) => sum + of(shape), 0)
+  const all = new BatchedMesh(models.length, count((shape) => shape.attributes.position.count), count((shape) => shape.index!.count), paint)
+  for (const { shape } of models) {
+    all.addInstance(all.addGeometry(shape))
+    shape.dispose()
+  }
+  // Each of them is left out on its own while it cannot be seen.
+  all.frustumCulled = false
+  return all
 }
 
 // ---------- Water ----------
@@ -150,7 +178,7 @@ function addHills(kit: Kit, paints: Paints): void {
 const crown = (kit: Kit, paints: Paints, at: Vec, radius: number, colors: readonly string[], seed: number) => {
   const random = randomFrom(seed)
   const clumps = 26
-  for (let i = 0; i < clumps; i++) {
+  const addClump = (i: number) => {
     const [angle, reach] = [i * 2.4 + random() * 0.5, Math.sqrt((i + 0.5) / clumps) * radius]
     const size = radius * (0.2 + random() * 0.13)
     const dome = Math.sqrt(1 - (reach / radius) ** 2 * 0.92) * radius * 0.62
@@ -161,7 +189,10 @@ const crown = (kit: Kit, paints: Paints, at: Vec, radius: number, colors: readon
       { color: colors[i % colors.length], detail: 8, turn: [random(), random() * 3, 0] },
     )
   }
-  // Shade under the leaves.
+  kit.withoutShadow(() => {
+    for (let i = 0; i < clumps; i++) addClump(i)
+  })
+  // Shade under the leaves, and on the ground.
   kit.ball(paints.clay, [radius * 0.8, radius * 0.34, radius * 0.8], [at[0], at[1] + radius * 0.06, at[2]], { color: colors.at(-1), detail: 10 })
 }
 
@@ -181,7 +212,7 @@ function addGreenTree(kit: Kit, paints: Paints, seed: number, size = 1): void {
 function addPalm(kit: Kit, paints: Paints, seed: number): void {
   const random = randomFrom(seed)
   const lean = (random() - 0.5) * 0.4
-  kit.rod(paints.clay, [[0, 0, 0], [lean * 0.3, 0.7, 0.03], [lean, 1.35, 0]], 0.042, { color: '#9a7a55' })
+  kit.withoutShadow(() => kit.rod(paints.clay, [[0, 0, 0], [lean * 0.3, 0.7, 0.03], [lean, 1.35, 0]], 0.042, { color: '#9a7a55' }))
   for (let i = 0; i < 9; i++) {
     const angle = (i / 9) * Math.PI * 2 + random()
     const [dx, dz] = [Math.cos(angle), Math.sin(angle)]
@@ -214,63 +245,65 @@ function addTubeHouse(kit: Kit, paints: Paints, seed: number, width: number, flo
   const [cream, wood] = ['#fbf1d8', '#6b3d1f']
 
   kit.box(wall, [width, height, depth], [0, 0, 0], { color, soft: 0.02 })
-  kit.box(clay, [width + 0.04, 0.09, depth + 0.05], [0, 0, 0], { color: '#bfae8a', soft: 0.015 })
-  for (let floor = 1; floor <= floors; floor++) {
-    kit.box(clay, [width + 0.05, 0.05, depth + 0.07], [0, floor * storey - 0.05, 0], { color: cream, soft: 0.012 })
-  }
-
-  // Shop: open doors, darkness behind them, an awning above.
-  const door = width * 0.62
-  kit.box(clay, [door + 0.09, 0.5, 0.03], [0, 0.03, front], { color: cream, soft: 0.006 })
-  kit.box(clay, [door, 0.45, 0.04], [0, 0.04, front], { color: '#3a2415', soft: 0 })
-  for (const side of [-1, 1]) {
-    for (const k of [0, 1]) {
-      kit.box(clay, [door * 0.17, 0.44, 0.022], [side * (door / 2 - door * 0.085 - k * door * 0.17), 0.045, front + 0.024 + k * 0.004], { color: wood, soft: 0.004 })
+  gableRoof(kit, paints, [width + 0.1, 0.44, depth + 0.26], [0, height - 0.02, 0], { rows: 11 })
+  kit.withoutShadow(() => {
+    kit.box(clay, [width + 0.04, 0.09, depth + 0.05], [0, 0, 0], { color: '#bfae8a', soft: 0.015 })
+    for (let floor = 1; floor <= floors; floor++) {
+      kit.box(clay, [width + 0.05, 0.05, depth + 0.07], [0, floor * storey - 0.05, 0], { color: cream, soft: 0.012 })
     }
-  }
-  const stripes = 7
-  const [dark, light] = AWNINGS[Math.floor(random() * AWNINGS.length)]
-  for (let i = 0; i < stripes; i++) {
-    const w = (width * 0.94) / stripes
-    kit.box(clay, [w, 0.022, 0.4], [(i - (stripes - 1) / 2) * w, 0.52, front + 0.19], { color: i % 2 ? light : dark, soft: 0, turn: [0.42, 0, 0] })
-    kit.box(clay, [w, 0.06, 0.012], [(i - (stripes - 1) / 2) * w, 0.405, front + 0.372], { color: i % 2 ? light : dark, soft: 0 })
-  }
 
-  // Upper floors: French windows with green shutters, some with a balcony.
-  for (let floor = 1; floor < floors; floor++) {
-    const y = floor * storey
-    const count = width > 0.95 ? 2 : 1
-    const hasBalcony = floor === 1 || random() > 0.5
-    for (let i = 0; i < count; i++) {
-      const x = (i - (count - 1) / 2) * width * 0.46
-      const [w, h, sill] = [0.2, hasBalcony ? 0.46 : 0.36, hasBalcony ? 0.05 : 0.16]
-      kit.box(clay, [w + 0.07, h + 0.06, 0.03], [x, y + sill - 0.02, front], { color: cream, soft: 0.006 })
-      kit.box(clay, [w, h, 0.034], [x, y + sill, front], { color: '#40332a', soft: 0 })
-      const isOpen = random() > 0.4
-      for (const side of [-1, 1]) {
-        const leaf = isOpen ? side * (w / 2 + 0.055) : side * w * 0.26
-        kit.box(clay, [isOpen ? 0.1 : w * 0.49, h, 0.018], [x + leaf, y + sill, front + 0.022], { color: shutter, soft: 0.004 })
-        for (let s = 1; s < 5; s++) kit.box(clay, [isOpen ? 0.078 : w * 0.38, 0.012, 0.024], [x + leaf, y + sill + (h * s) / 5, front + 0.024], { color: '#25584f', soft: 0 })
+    // Shop: open doors, darkness behind them, an awning above.
+    const door = width * 0.62
+    kit.box(clay, [door + 0.09, 0.5, 0.03], [0, 0.03, front], { color: cream, soft: 0.006 })
+    kit.box(clay, [door, 0.45, 0.04], [0, 0.04, front], { color: '#3a2415', soft: 0 })
+    for (const side of [-1, 1]) {
+      for (const k of [0, 1]) {
+        kit.box(clay, [door * 0.17, 0.44, 0.022], [side * (door / 2 - door * 0.085 - k * door * 0.17), 0.045, front + 0.024 + k * 0.004], { color: wood, soft: 0.004 })
       }
     }
-    if (!hasBalcony) continue
-    const reach = 0.17
-    kit.box(clay, [width * 0.9, 0.035, reach], [0, y + 0.01, front + reach / 2], { color: cream, soft: 0.008 })
-    kit.box(clay, [width * 0.9, 0.016, 0.02], [0, y + 0.24, front + reach - 0.012], { color: '#3c332c', soft: 0 })
-    for (let i = 0; i <= 10; i++) kit.box(metal, [0.011, 0.2, 0.011], [(i / 10 - 0.5) * width * 0.88, y + 0.045, front + reach - 0.012], { color: '#4b423a', soft: 0 })
-    for (const side of [-1, 1]) kit.box(clay, [0.016, 0.016, reach], [side * width * 0.445, y + 0.24, front + reach / 2], { color: '#3c332c', soft: 0 })
-    // Flower pots on the railing.
-    for (let i = 0; i < 3; i++) {
-      if (random() > 0.6) continue
-      const x = (i - 1) * width * 0.27
-      kit.ball(clay, [0.065, 0.05, 0.05], [x, y + 0.11, front + reach - 0.055], { color: '#5f9147', detail: 7 })
-      kit.ball(clay, 0.024, [x + 0.02, y + 0.15, front + reach - 0.03], { color: i % 2 ? '#e0567a' : '#d9432c', detail: 6 })
+    const stripes = 7
+    const [dark, light] = AWNINGS[Math.floor(random() * AWNINGS.length)]
+    for (let i = 0; i < stripes; i++) {
+      const w = (width * 0.94) / stripes
+      kit.box(clay, [w, 0.022, 0.4], [(i - (stripes - 1) / 2) * w, 0.52, front + 0.19], { color: i % 2 ? light : dark, soft: 0, turn: [0.42, 0, 0] })
+      kit.box(clay, [w, 0.06, 0.012], [(i - (stripes - 1) / 2) * w, 0.405, front + 0.372], { color: i % 2 ? light : dark, soft: 0 })
     }
-  }
-  gableRoof(kit, paints, [width + 0.1, 0.44, depth + 0.26], [0, height - 0.02, 0], { rows: 11 })
-  const gable = new Shape()
-  gable.moveTo(-depth / 2, 0).lineTo(depth / 2, 0).lineTo(0, 0.4)
-  kit.sheet(wall, gable, width - 0.03, [-(width - 0.03) / 2, height - 0.02, 0], { color, upright: true, turn: [0, Math.PI / 2, 0] })
+
+    // Upper floors: French windows with green shutters, some with a balcony.
+    for (let floor = 1; floor < floors; floor++) {
+      const y = floor * storey
+      const count = width > 0.95 ? 2 : 1
+      const hasBalcony = floor === 1 || random() > 0.5
+      for (let i = 0; i < count; i++) {
+        const x = (i - (count - 1) / 2) * width * 0.46
+        const [w, h, sill] = [0.2, hasBalcony ? 0.46 : 0.36, hasBalcony ? 0.05 : 0.16]
+        kit.box(clay, [w + 0.07, h + 0.06, 0.03], [x, y + sill - 0.02, front], { color: cream, soft: 0.006 })
+        kit.box(clay, [w, h, 0.034], [x, y + sill, front], { color: '#40332a', soft: 0 })
+        const isOpen = random() > 0.4
+        for (const side of [-1, 1]) {
+          const leaf = isOpen ? side * (w / 2 + 0.055) : side * w * 0.26
+          kit.box(clay, [isOpen ? 0.1 : w * 0.49, h, 0.018], [x + leaf, y + sill, front + 0.022], { color: shutter, soft: 0.004 })
+          for (let s = 1; s < 5; s++) kit.box(clay, [isOpen ? 0.078 : w * 0.38, 0.012, 0.024], [x + leaf, y + sill + (h * s) / 5, front + 0.024], { color: '#25584f', soft: 0 })
+        }
+      }
+      if (!hasBalcony) continue
+      const reach = 0.17
+      kit.box(clay, [width * 0.9, 0.035, reach], [0, y + 0.01, front + reach / 2], { color: cream, soft: 0.008 })
+      kit.box(clay, [width * 0.9, 0.016, 0.02], [0, y + 0.24, front + reach - 0.012], { color: '#3c332c', soft: 0 })
+      for (let i = 0; i <= 10; i++) kit.box(metal, [0.011, 0.2, 0.011], [(i / 10 - 0.5) * width * 0.88, y + 0.045, front + reach - 0.012], { color: '#4b423a', soft: 0 })
+      for (const side of [-1, 1]) kit.box(clay, [0.016, 0.016, reach], [side * width * 0.445, y + 0.24, front + reach / 2], { color: '#3c332c', soft: 0 })
+      // Flower pots on the railing.
+      for (let i = 0; i < 3; i++) {
+        if (random() > 0.6) continue
+        const x = (i - 1) * width * 0.27
+        kit.ball(clay, [0.065, 0.05, 0.05], [x, y + 0.11, front + reach - 0.055], { color: '#5f9147', detail: 7 })
+        kit.ball(clay, 0.024, [x + 0.02, y + 0.15, front + reach - 0.03], { color: i % 2 ? '#e0567a' : '#d9432c', detail: 6 })
+      }
+    }
+    const gable = new Shape()
+    gable.moveTo(-depth / 2, 0).lineTo(depth / 2, 0).lineTo(0, 0.4)
+    kit.sheet(wall, gable, width - 0.03, [-(width - 0.03) / 2, height - 0.02, 0], { color, upright: true, turn: [0, Math.PI / 2, 0] })
+  })
 }
 
 /** Where the houses of the old quarter stand: angle, width, storeys. Lower towards the middle of the picture. */
@@ -287,13 +320,15 @@ function addOldQuarter(kit: Kit, paints: Paints): void {
   }
   // Roofs of the next street, seen between and above the first row.
   const random = randomFrom(211)
-  for (let i = 0; i < 12; i++) {
-    const height = 1.5 + random() * 1.5
-    onBank(kit, 117 + i * 5.3, HOUSE_ROW + 2.5 + random() * 0.4, 1, () => {
-      kit.box(paints.wall, [1.2, height, 1.4], [0, 0, 0], { color: OCHRES[i % 6], soft: 0.02 })
-      gableRoof(kit, paints, [1.34, 0.46, 1.7], [0, height, 0], { rows: 9 })
-    })
-  }
+  kit.withoutShadow(() => {
+    for (let i = 0; i < 12; i++) {
+      const height = 1.5 + random() * 1.5
+      onBank(kit, 117 + i * 5.3, HOUSE_ROW + 2.5 + random() * 0.4, 1, () => {
+        kit.box(paints.wall, [1.2, height, 1.4], [0, 0, 0], { color: OCHRES[i % 6], soft: 0.02 })
+        gableRoof(kit, paints, [1.34, 0.46, 1.7], [0, height, 0], { rows: 9 })
+      })
+    }
+  })
   for (const [degrees, seed] of [[121.8, 5], [141.9, 11], [161.9, 17], [185.5, 23]]) {
     onBank(kit, degrees, QUAY + 0.72, 1, () => addFlameTree(kit, paints, seed))
   }
@@ -361,9 +396,11 @@ function addSaiGon(kit: Kit, paints: Paints): void {
   for (const [i, [degrees, height, width, color]] of blocks.entries()) {
     onBank(kit, degrees, QUAY + 2.5 + (i % 2) * 0.5, 1, () => addBlock(kit, paints, width, height, color, i))
   }
-  for (const [i, [degrees, height, color]] of ([[8, 3.6, '#d9e0da'], [20, 4.3, '#eadfca'], [27, 3.3, '#d3dedf'], [37, 3.2, '#ecd9b2'], [45, 2.6, '#dfe5dc'], [65, 2.4, '#e8dcc6'], [-4.5, 3.3, '#ead8b4']] as const).entries()) {
-    onBank(kit, degrees, QUAY + 5.6, 1, () => addBlock(kit, paints, 1.5, height, color, i + 3))
-  }
+  kit.withoutShadow(() => {
+    for (const [i, [degrees, height, color]] of ([[8, 3.6, '#d9e0da'], [20, 4.3, '#eadfca'], [27, 3.3, '#d3dedf'], [37, 3.2, '#ecd9b2'], [45, 2.6, '#dfe5dc'], [65, 2.4, '#e8dcc6'], [-4.5, 3.3, '#ead8b4']] as const).entries()) {
+      onBank(kit, degrees, QUAY + 5.6, 1, () => addBlock(kit, paints, 1.5, height, color, i + 3))
+    }
+  })
   for (const [degrees, seed] of [[-15, 71], [-5, 73], [9, 79], [25.5, 83], [38.5, 89], [69.5, 97], [76, 101]]) {
     onBank(kit, degrees, QUAY + 0.78, 1, () => addPalm(kit, paints, seed))
   }
@@ -377,15 +414,17 @@ function addBlock(kit: Kit, paints: Paints, width: number, height: number, color
   const { clay, glaze } = paints
   const depth = width * 0.86
   kit.box(clay, [width, height, depth], [0, 0, 0], { color, soft: 0.03 })
-  kit.box(clay, [width + 0.05, 0.07, depth + 0.05], [0, height - 0.03, 0], { color: '#fbf4e2', soft: 0.02 })
-  kit.box(clay, [width * 0.4, 0.2, depth * 0.4], [width * (seed % 2 ? 0.16 : -0.16), height, 0], { color: '#cfc3a8', soft: 0.02 })
-  const rows = Math.floor((height - 0.25) / 0.3)
-  // Bands rather than single panes: from this far, they look the same and cost a tenth.
-  for (let row = 0; row < rows; row++) {
-    kit.box(glaze, [width * 0.86, 0.15, depth + 0.012], [0, 0.22 + row * 0.3, 0], { color: seed % 3 ? '#7fa3b0' : '#6d93a8', soft: 0 })
-    kit.box(glaze, [width + 0.012, 0.15, depth * 0.84], [0, 0.22 + row * 0.3, 0], { color: seed % 3 ? '#7fa3b0' : '#6d93a8', soft: 0 })
-  }
-  for (let i = 1; i < 5; i++) kit.box(clay, [0.035, height - 0.1, depth + 0.03], [(i / 5 - 0.5) * width * 0.9, 0.05, 0], { color, soft: 0 })
+  kit.withoutShadow(() => {
+    kit.box(clay, [width + 0.05, 0.07, depth + 0.05], [0, height - 0.03, 0], { color: '#fbf4e2', soft: 0.02 })
+    kit.box(clay, [width * 0.4, 0.2, depth * 0.4], [width * (seed % 2 ? 0.16 : -0.16), height, 0], { color: '#cfc3a8', soft: 0.02 })
+    const rows = Math.floor((height - 0.25) / 0.3)
+    // Bands rather than single panes: from this far, they look the same and cost a tenth.
+    for (let row = 0; row < rows; row++) {
+      kit.box(glaze, [width * 0.86, 0.15, depth + 0.012], [0, 0.22 + row * 0.3, 0], { color: seed % 3 ? '#7fa3b0' : '#6d93a8', soft: 0 })
+      kit.box(glaze, [width + 0.012, 0.15, depth * 0.84], [0, 0.22 + row * 0.3, 0], { color: seed % 3 ? '#7fa3b0' : '#6d93a8', soft: 0 })
+    }
+    for (let i = 1; i < 5; i++) kit.box(clay, [0.035, height - 0.1, depth + 0.03], [(i / 5 - 0.5) * width * 0.9, 0.05, 0], { color, soft: 0 })
+  })
 }
 
 /** A market hall with the clock tower that everybody knows from Chợ Bến Thành. */
@@ -465,24 +504,32 @@ function addBitexco(kit: Kit, paints: Paints): void {
   kit.column(paints.metal, [0.003, 0.03, 0.55], [0.04, 0.5 + height, 0], { color: '#dfe3df', sides: 7 })
 }
 
-/** Shop signs, printed: letters this small cannot be modelled. */
-function signs(): Mesh[] {
+/** Shop signs, printed on one sheet: letters this small cannot be modelled. */
+function signs(): Mesh {
   const sign = (text: string, ground: string, [w, h]: readonly [number, number], degrees: number, radius: number, y: number, reach: number) => {
     const { x, z, inwards } = around(degrees, radius)
-    const material = new MeshStandardMaterial({ map: signboard(text, ground, w / h), roughness: 0.75 })
-    const board = new Mesh(new PlaneGeometry(w, h), material)
-    board.position.set(x + Math.sin(inwards) * reach, BANK_Y + y, z + Math.cos(inwards) * reach)
-    board.rotation.y = inwards
-    return board
+    const shape = new PlaneGeometry(w, h).translate(0, BANK_Y + y, reach).rotateY(inwards).translate(x, 0, z)
+    return { shape, print: signboard(text, ground, w / h).image as HTMLCanvasElement }
   }
   const shops = [[4, 'PHỞ GIA TRUYỀN', '#a8321f'], [6, 'CÀ PHÊ TRỨNG', '#4a2d17'], [8, 'BÁNH MÌ', '#c26a1c'], [10, 'HÀNG BẠC', '#1f4f86'], [11, 'BÚN CHẢ', '#2f6b45']] as const
-  return [
+  const boards = [
     sign('CHỢ BẾN THÀNH', '#a43a26', [1.02, 0.17], 58, QUAY + 2.7, 1.1, 1.103),
     ...shops.map(([house, text, ground]) => {
       const [degrees, width] = TUBE_HOUSES[house]
       return sign(text, ground, [width * 0.84, 0.15], degrees, HOUSE_ROW, 0.645, 0.79)
     }),
   ]
+  const [width, height] = [512, 96]
+  for (const [i, { shape }] of boards.entries()) {
+    const { uv } = shape.attributes
+    for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / boards.length)
+  }
+  const map = picture(
+    canvas(width, height * boards.length, (g) => {
+      for (const [i, { print }] of boards.entries()) g.drawImage(print, 0, i * height, width, height)
+    }),
+  )
+  return new Mesh(mergeGeometries(boards.map(({ shape }) => shape)), new MeshStandardMaterial({ map, roughness: 0.75 }))
 }
 
 // ---------- On the water ----------
@@ -521,8 +568,11 @@ function addLotus(kit: Kit, paints: Paints): void {
   }
 }
 
+/** Everything on it is of one material. */
+const onlyShape = (kit: Kit): BufferGeometry => (kit.build().children[0] as Mesh).geometry
+
 interface Boat {
-  boat: Group
+  shape: BufferGeometry
   x: number
   z: number
   yaw: number
@@ -580,7 +630,7 @@ function buildBoats(paints: Paints): Boat[] {
       }
     }
     const { x, z } = around(degrees, radius)
-    return { boat: kit.build(), x, z, yaw }
+    return { shape: onlyShape(kit), x, z, yaw }
   })
 }
 
@@ -589,20 +639,18 @@ function buildBoats(paints: Paints): Boat[] {
 const CLOUD_REACH = 34
 
 /** Cotton wool, pulled apart and set adrift behind the board. */
-function buildClouds(paints: Paints): { cloud: Group; x: number; speed: number }[] {
+function buildClouds(paints: Paints): { shape: BufferGeometry; x: number; y: number; z: number; speed: number; scale: number }[] {
   const random = randomFrom(401)
   return Array.from({ length: 9 }, (_, i) => {
     const kit = new Kit()
-    const size = 0.8 + random() * 0.7
+    const scale = 0.8 + random() * 0.7
     for (let k = 0; k < 8; k++) {
       const x = (k / 7 - 0.5) * 3.4
       const r = (1 - (Math.abs(x) / 2.3) ** 2) * (0.62 + random() * 0.3) + 0.12
       kit.ball(paints.cotton, [r * 1.15, r * 0.72, r], [x, r * 0.35, (random() - 0.5) * 0.7], { color: k % 3 ? '#ffffff' : '#fdf6ea', detail: 13 })
     }
-    const cloud = kit.build({ castShadow: false, receiveShadow: false })
-    cloud.scale.setScalar(size)
-    cloud.position.set(0, 1.1 + (i % 3) * 1.4 + random() * 0.6, -17.5 - (i % 4) * 3.4)
-    return { cloud, x: -CLOUD_REACH + (i / 9) * 2 * CLOUD_REACH + random() * 3, speed: 0.12 + random() * 0.1 }
+    const [y, z] = [1.1 + (i % 3) * 1.4 + random() * 0.6, -17.5 - (i % 4) * 3.4]
+    return { shape: onlyShape(kit), x: -CLOUD_REACH + (i / 9) * 2 * CLOUD_REACH + random() * 3, y, z, speed: 0.12 + random() * 0.1, scale }
   })
 }
 

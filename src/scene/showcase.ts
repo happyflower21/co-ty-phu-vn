@@ -7,7 +7,8 @@ import { Kit } from './kit'
 import { buildFigure } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena } from './print'
-import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
+import { Pacer, QUALITY_LOOKS, type Quality, type QualityLook } from './quality'
+import { closeRenderer, isCalm, keepDrawing, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
 import { softSpot } from './textures'
 
 export type Exhibit = { kind: 'TOKEN'; choice: Token } | { kind: 'DICE'; choice: DiceSet } | { kind: 'ARENA'; choice: Arena }
@@ -20,6 +21,8 @@ const SHOTS: Record<Exhibit['kind'], readonly [distance: number, aim: number, ph
   ARENA: [37, -0.6, 47],
 }
 const ENTRANCE_MS = 380
+/** Enough for how slowly a piece turns by itself. */
+const TURNING_FPS = 30
 /** How far dice that hit the turntable shake it. */
 const JOLT = 0.03
 
@@ -38,15 +41,21 @@ export class Showcase {
   readonly callouts = new Callouts()
   private shown: { model: Group; paints: Paints; since: number; dice?: { cup: DiceCup; set: DiceSet | null } } | null = null
   private turn = 0
+  private isHeld = false
+  private isRolling = false
+  private readonly quality: QualityLook
+  private readonly pacer = new Pacer()
+  private stopDrawing: (() => void) | null = null
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, quality: Quality) {
     this.host = host
-    this.renderer = makeRenderer({ alpha: true })
+    this.quality = QUALITY_LOOKS[quality]
+    this.renderer = makeRenderer(this.quality, { alpha: true })
     this.room = makeRoomLight(this.renderer)
     this.scene.environment = this.room.texture
     this.scene.environmentIntensity = 0.5
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.setScalar(2048)
+    this.sun.shadow.mapSize.setScalar(this.quality.shadowMap)
     Object.assign(this.sun.shadow, { radius: 3, normalBias: 0.02, bias: -0.0002 })
     this.scene.add(this.sun)
 
@@ -56,13 +65,18 @@ export class Showcase {
     canvas.addEventListener('pointerdown', ({ pointerId, x }) => {
       canvas.setPointerCapture(pointerId)
       grabbedAt = x
+      this.isHeld = true
     })
     canvas.addEventListener('pointermove', ({ x }) => {
       if (grabbedAt === null) return
       this.turn += (x - grabbedAt) * 0.01
       grabbedAt = x
     })
-    for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => (grabbedAt = null))
+    const letGo = () => {
+      grabbedAt = null
+      this.isHeld = false
+    }
+    for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, letGo)
     host.append(canvas)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
@@ -88,6 +102,7 @@ export class Showcase {
   }
 
   dispose(): void {
+    this.stopDrawing?.()
     this.observer.disconnect()
     if (this.shown) this.discard(this.shown)
     Object.values(this.paints).forEach(releasePaint)
@@ -129,7 +144,7 @@ export class Showcase {
       this.draw(performance.now())
       this.discard(before)
     }
-    this.renderer.setAnimationLoop(() => this.draw(performance.now()))
+    this.stopDrawing ??= keepDrawing(this.renderer, (time) => this.frame(time))
   }
 
   private turntable(): Group {
@@ -148,9 +163,16 @@ export class Showcase {
     if (paints !== this.paints) Object.values(paints).forEach(releasePaint)
   }
 
+  private frame(time: number): void {
+    const now = performance.now()
+    const isBusy = this.isHeld || this.isRolling || now - this.shown!.since < ENTRANCE_MS
+    const { fps } = this.quality
+    if (this.pacer.isDue(time, isBusy ? fps : Math.min(fps, TURNING_FPS))) this.draw(now)
+  }
+
   private draw(now: number): void {
     const { model, since, dice } = this.shown!
-    dice?.cup.animate(now)
+    this.isRolling = dice?.cup.animate(now) ?? false
     const t = isCalm() ? 1 : Math.min((now - since) / ENTRANCE_MS, 1)
     // Never with its back to the viewer, unless they turn it around.
     const swing = isCalm() ? 0.35 : Math.sin((now - since) / 1900 + 0.36) * 0.7
@@ -166,7 +188,7 @@ export class Showcase {
   private resize(): void {
     const { clientWidth: width, clientHeight: height } = this.host
     if (!width || !height) return
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.pixelRatio))
     this.renderer.setSize(width, height)
     // As much in the picture on a narrow panel as on a wide one.
     this.camera.aspect = width / height

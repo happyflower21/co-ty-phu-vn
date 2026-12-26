@@ -11,6 +11,11 @@ const table = newGame()
 const playerId = 'b'
 
 describe('the bar at the top', () => {
+  it('reports a festival card draw without claiming an effect on an empty portfolio', () => {
+    const cardId = CARDS.find((card) => card.effect.kind === 'FESTIVAL')!.id
+    expect(headlineOf({ playerId, kind: 'CARD', cardId, amount: 0 }, table, playerId)).toBe('rút thẻ Lễ Hội')
+  })
+
   it('has words for all that happens in games of bots, and a card for all that gets one', () => {
     const seen = new Set<string>()
     const listen = (s: GameState) =>

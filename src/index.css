@@ -570,6 +570,10 @@
   &:checked::before {
     translate: 24px 0;
   }
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
 }
 
 /* What is written above the board, see BoardCalloutOverlay. `--tip` is where its tip is, from its left side. */

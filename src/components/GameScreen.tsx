@@ -7,6 +7,7 @@ import type { GameEvent, GameState } from '../engine/types'
 import { useDueNews, useShown } from '../hooks/useClock'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
 import { useRemembered } from '../hooks/useRemembered'
+import type { Graphics } from '../hooks/useQuality'
 import type { SoundSettings } from '../hooks/useSound'
 import { useSoundtrack } from '../hooks/useSoundtrack'
 import { AUCTION_MS } from '../network/hostRoom'
@@ -14,6 +15,7 @@ import { DEAL_MS, INTRO_MS, SKIPPING_RATE, SPOTLIGHT_MS, TURN_SEC, type BotRate 
 import Board3DCanvas from '../scene/Board3DCanvas'
 import { lookOf } from '../scene/layout'
 import { ARENAS, DECK_INK, money } from '../scene/print'
+import { QUALITY_LOOKS } from '../scene/quality'
 import type { Light, View } from '../scene/stage'
 import { tilePicture } from '../scene/textures'
 import ChatDock from './ChatDock'
@@ -81,8 +83,15 @@ const isPurchase = (event: GameEvent): event is GameEvent & { kind: 'BUY' | 'BUY
  * turn it is in the middle. What needs more room than a button comes up at the bottom or beside
  * the tile that it is about.
  */
-export default function GameScreen(props: { game: Multiplayer; state: GameState; sound: SoundSettings; picker: TilePicker | null }) {
-  const { game, state, sound, picker } = props
+interface Props {
+  game: Multiplayer
+  state: GameState
+  sound: SoundSettings
+  graphics: Graphics
+  picker: TilePicker | null
+}
+
+export default function GameScreen({ game, state, sound, graphics, picker }: Props) {
   const myId = game.myId!
   const mySeat = state.players.findIndex((p) => p.id === myId)
 
@@ -196,6 +205,7 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
         arena={arena}
         light={light}
         hasScenery={hasScenery}
+        quality={graphics.quality}
         selectedTile={picker ? picker.tile : selectedTile}
         picks={picks}
         clearing={clearing}
@@ -214,6 +224,7 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
       <TopBar game={game} state={state} due={due}>
         <SettingsMenu
           sound={sound}
+          graphics={graphics}
           table={{
             view: view.name,
             onView: (name) => setView({ name }),
@@ -235,7 +246,9 @@ export default function GameScreen(props: { game: Multiplayer; state: GameState;
                 isOn: hasAutoCamera,
                 onFlip: (isOn) => setCamera(isOn ? 'AUTO' : 'STILL'),
               },
-              { label: 'Cảnh nền', isOn: hasScenery, onFlip: setHasScenery },
+              QUALITY_LOOKS[graphics.quality].hasScenery
+                ? { label: 'Cảnh nền', isOn: hasScenery, onFlip: setHasScenery }
+                : { label: 'Cảnh nền', hint: 'Mức Êm máy không vẽ cảnh nền', isOn: false, isOff: true, onFlip: setHasScenery },
               { label: 'Nắng chiều ấm', isOn: light === 'dusk', onFlip: (isOn) => setLight(isOn ? 'dusk' : 'day') },
             ],
           }}

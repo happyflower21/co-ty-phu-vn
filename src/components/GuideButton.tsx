@@ -2,11 +2,11 @@ import { BookOpen, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 const CHAPTERS: [title: string, text: ReactNode][] = [
-  ['Mục tiêu', <>Gom trọn <b>3 nhóm màu</b> hoặc là người cuối cùng chưa phá sản thì thắng ngay. Hết giờ thì ai nhiều tài sản nhất thắng.</>],
+  ['Mục tiêu', <>Là người cuối cùng chưa phá sản thì thắng. Ván có giờ (không phải <b>Sinh tồn</b>) còn thắng ngay khi gom trọn <b>3 nhóm màu</b> không có ô thế chấp, hoặc hết giờ mà nhiều tài sản nhất.</>],
   ['Tới lượt bạn', <>Đổ xúc xắc rồi đi. Đổ đôi được đổ thêm, nhưng <b>3 lần đôi liên tiếp là vào tù</b>. Đi qua Xuất Phát nhận 300k.</>],
   ['Mua đất', <>Dừng ở ô chưa có chủ thì mua được ngay, kèm nhà nhỏ hoặc biệt thự nếu đủ tiền. Không mua thì ô đó được <b>đấu giá</b>.</>],
   ['Thu tiền thuê', <>Người khác dừng ở đất của bạn phải trả tiền thuê. <b>Trọn nhóm màu</b> thì tiền thuê gấp đôi và xây được Khách sạn.</>],
-  ['Mua lại', <>Dừng ở đất của người khác, trả tiền thuê xong mà còn đủ tiền thì mua lại được ô đó với giá <b>gấp rưỡi</b>.</>],
+  ['Mua lại', <>Dừng ở đất chưa thế chấp của người khác (trừ ga và công ty), trả tiền thuê xong mà còn đủ tiền thì mua lại được, trả <b>gấp rưỡi</b> giá đất và chi phí xây gốc. Ô đã có Khách sạn thì không ai mua lại được.</>],
   ['Giao dịch', <>Trong lượt của mình, bấm <b>Giao dịch</b> để đổi đất, tiền hoặc Giấy Thoát Tù. Mỗi lượt được ra giá tối đa 5 lần.</>],
   ['Thiếu tiền', <>Bán nhà hoặc thế chấp đất để trả nợ. Bán hết vẫn không đủ thì phá sản.</>],
   ['Trong tù', <>Đổ được đôi, nộp 100k hoặc dùng Giấy Thoát Tù để ra. Tới lượt thứ 3 thì phải nộp phạt.</>],

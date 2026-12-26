@@ -8,10 +8,12 @@ import { getFinalRankings } from '../engine/reducer'
 import type { AdminAction, Card, ColorGroup, DeckKind, GameState, Level, Player } from '../engine/types'
 import type { AdminAccess } from '../hooks/useAdminAccess'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import type { Graphics } from '../hooks/useQuality'
 import { useRemembered } from '../hooks/useRemembered'
 import type { SoundSettings } from '../hooks/useSound'
 import { TOKENS } from '../network/protocol'
 import { money, TOKEN_INK } from '../scene/print'
+import { QUALITIES, QUALITY_NAMES } from '../scene/quality'
 import { renderStats } from '../scene/renderStats'
 import DiceFigure from './DiceFigure'
 import GameOverPanel from './GameOverPanel'
@@ -37,6 +39,7 @@ interface Props {
   game: Multiplayer
   access: AdminAccess
   sound: SoundSettings
+  graphics: Graphics
   /** Has clicks on the board choose a tile here, until it is told null. */
   onPicker: (picker: TilePicker | null) => void
 }
@@ -102,7 +105,7 @@ interface Desk {
   onTile: (tile: number) => void
 }
 
-function Dashboard({ game, access, sound, onPicker }: Props) {
+function Dashboard({ game, access, sound, graphics, onPicker }: Props) {
   const { state } = game
   const [tab, setTab] = useState<TabName>('DICE')
   const [isFolded, setIsFolded] = useState(false)
@@ -200,7 +203,7 @@ function Dashboard({ game, access, sound, onPicker }: Props) {
               )}
             </>
           )}
-          {tab === 'INSPECTOR' && <Inspector game={game} act={act} />}
+          {tab === 'INSPECTOR' && <Inspector game={game} act={act} graphics={graphics} />}
         </div>
         <p role="status" className={`px-3.5 py-2 text-[15px] leading-tight font-bold empty:p-0 ${report?.isError ? 'bg-brick' : ''}`}>
           {report?.text}
@@ -647,7 +650,7 @@ function useEverySecond(): number {
   return fps
 }
 
-function Inspector({ game, act }: { game: Multiplayer; act: Desk['act'] }) {
+function Inspector({ game, act, graphics }: { game: Multiplayer; act: Desk['act']; graphics: Graphics }) {
   const { state, status, isHost, roomCode, presence, myId } = game
   const fps = useEverySecond()
   const drawn = renderStats.read?.()
@@ -679,6 +682,13 @@ function Inspector({ game, act }: { game: Multiplayer; act: Desk['act'] }) {
             ]}
           />
         )}
+      </Group>
+      <Group title="Chất lượng đồ họa" columns={3}>
+        {QUALITIES.map((quality) => (
+          <Press key={quality} isOn={graphics.quality === quality} onClick={() => graphics.setQuality(quality)}>
+            {QUALITY_NAMES[quality]}
+          </Press>
+        ))}
       </Group>
       <AssetCheck />
       <StatsReset game={game} />

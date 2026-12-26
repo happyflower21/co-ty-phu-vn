@@ -27,3 +27,7 @@ dist-ssr
 .venv-assets/
 __pycache__/
 tmp_assets/
+
+# Local Cloudflare runs and the zipped build
+.wrangler/
+game-test.zip

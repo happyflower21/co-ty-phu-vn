@@ -2,6 +2,7 @@ import { Check, ChevronDown, Copy, Plus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { BotPersonality, GameState, HouseRules, Player, Token } from '../engine/types'
 import type { Multiplayer } from '../hooks/useMultiplayerGame'
+import type { Graphics } from '../hooks/useQuality'
 import type { SoundSettings } from '../hooks/useSound'
 import { BOT_NAMES } from '../network/hostRoom'
 import { MAX_NAME_LENGTH, MAX_PLAYERS, TOKENS } from '../network/protocol'
@@ -34,8 +35,8 @@ const MATCH_DURATIONS: HouseRules['matchDurationSec'][] = [900, 1200, 1800, null
 const isRoomy = (): boolean => matchMedia('(width >= 64rem) and (height >= 52rem)').matches
 
 /** The room before the game: who is there, and by which rules they are going to play. */
-export default function LobbyScreen({ game, sound }: { game: Multiplayer; sound: SoundSettings }) {
-  return game.state ? <Room game={game} state={game.state} sound={sound} /> : <WayBack game={game} />
+export default function LobbyScreen({ game, sound, graphics }: { game: Multiplayer; sound: SoundSettings; graphics: Graphics }) {
+  return game.state ? <Room game={game} state={game.state} sound={sound} graphics={graphics} /> : <WayBack game={game} />
 }
 
 function WayBack({ game }: { game: Multiplayer }) {
@@ -60,7 +61,7 @@ function WayBack({ game }: { game: Multiplayer }) {
   )
 }
 
-function Room({ game, state, sound }: { game: Multiplayer; state: GameState; sound: SoundSettings }) {
+function Room({ game, state, sound, graphics }: { game: Multiplayer; state: GameState; sound: SoundSettings; graphics: Graphics }) {
   const { isHost, myId, roomCode } = game
   const { players, rules } = state
   const me = players.find((p) => p.id === myId)!
@@ -85,7 +86,7 @@ function Room({ game, state, sound }: { game: Multiplayer; state: GameState; sou
             <h1 className="min-w-0 flex-1 text-xl leading-snug font-extrabold break-words sm:text-2xl">
               {!roomCode ? 'Chơi với máy' : isHost ? 'Phòng của bạn' : `Phòng của ${host.name}`}
             </h1>
-            <SettingsMenu sound={sound} />
+            <SettingsMenu sound={sound} graphics={graphics} />
           </div>
           {roomCode ? (
             <>

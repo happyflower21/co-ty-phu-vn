@@ -46,7 +46,7 @@ export default function TopBar({ game, state, due, children }: Props) {
   )
 }
 
-/** Large screens show it on the board, where it is easy to read; there, this one is only for screen readers. */
+/** Always visible: the board's own clock can sit under a player card or outside the camera's view. */
 function MatchClock({ startedAt, limitSec, stoppedAt }: { startedAt: number | null; limitSec: number | null; stoppedAt: number | null }) {
   const seconds = useMatchSeconds(startedAt, limitSec, stoppedAt)
   if (seconds === null) return null
@@ -56,7 +56,7 @@ function MatchClock({ startedAt, limitSec, stoppedAt }: { startedAt: number | nu
       role="timer"
       aria-label={limitSec === null ? 'Trận đấu đã qua' : 'Trận đấu còn'}
       title={limitSec === null ? 'Đã chơi được chừng này, không giới hạn giờ' : 'Thời gian còn lại của trận'}
-      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums lg:sr-only ${isEnding ? 'text-brick' : ''}`}
+      className={`flex flex-none items-center gap-1.5 text-lg font-extrabold tabular-nums ${isEnding ? 'text-brick' : ''}`}
     >
       <Timer aria-hidden size={18} strokeWidth={2.5} className="landscape:max-lg:hidden" />
       {clockText(seconds)}

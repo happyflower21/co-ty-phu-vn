@@ -79,6 +79,43 @@ export const mixed = (color: string, other: string, share: number): string =>
 
 const UP = new Vector3(0, 1, 0)
 
+/** Which part of a shape throws a shadow: that many of its corners, counted from the first one. */
+export const castingOf = ({ index, userData }: BufferGeometry): number => userData.casting ?? index!.count
+
+/** A mesh that only draws that part into the shadow map. Copies of it do the same. */
+export class Piece extends Mesh<BufferGeometry, Material> {
+  override onBeforeShadow(...[, , , , shape]: Parameters<Mesh['onBeforeShadow']>): void {
+    shape.setDrawRange(0, castingOf(shape))
+  }
+
+  override onAfterShadow(...[, , , , shape]: Parameters<Mesh['onAfterShadow']>): void {
+    shape.setDrawRange(0, Infinity)
+  }
+}
+
+/** One shape out of many of the same kind, with everything that throws a shadow in front. */
+export function joined(shapes: BufferGeometry[]): BufferGeometry {
+  const whole = mergeGeometries(shapes)
+  const { array } = whole.index!
+  const [casting, others]: (typeof array)[][] = [[], []]
+  let from = 0
+  for (const shape of shapes) {
+    const [middle, to] = [from + castingOf(shape), from + shape.index!.count]
+    casting.push(array.subarray(from, middle))
+    others.push(array.subarray(middle, to))
+    from = to
+  }
+  const sorted = array.slice()
+  let at = 0
+  for (const part of [...casting, ...others]) {
+    sorted.set(part, at)
+    at += part.length
+  }
+  whole.index!.array = sorted
+  whole.userData = { casting: casting.reduce((sum, { length }) => sum + length, 0) }
+  return whole
+}
+
 /**
  * A model made from simple shapes, the way one works with clay: every piece gets a material, a color
  * and a place. In the end all pieces of one material become a single mesh, however many there were,
@@ -87,6 +124,7 @@ const UP = new Vector3(0, 1, 0)
 export class Kit {
   private readonly pieces = new Map<Material, BufferGeometry[]>()
   private frame = new Matrix4()
+  private isCasting = true
 
   /** Whatever `work` adds is moved, turned and scaled as one. */
   within(at: Vec, turn: number, size: number, work: () => void): void {
@@ -95,6 +133,14 @@ export class Kit {
     this.frame = outer.clone().multiply(new Matrix4().compose(new Vector3(...at), turned, new Vector3(size, size, size)))
     work()
     this.frame = outer
+  }
+
+  /** Nothing that `work` adds throws a shadow: it lies flat, sits right on something that does, or is too far away. */
+  withoutShadow(work: () => void): void {
+    const wasCasting = this.isCasting
+    this.isCasting = false
+    work()
+    this.isCasting = wasCasting
   }
 
   /** Takes over `shape`, which must not be used for anything else. */
@@ -108,6 +154,7 @@ export class Kit {
     shape.setAttribute('color', new BufferAttribute(colors, 3))
     // Some of three's shapes come without an index, and shapes can only be merged when all are alike.
     if (!shape.index) shape.setIndex(Array.from({ length: count }, (_, i) => i))
+    if (!this.isCasting) shape.userData.casting = 0
     this.of(material).push(shape)
   }
 
@@ -197,11 +244,11 @@ export class Kit {
   }
 
   /** One mesh per material. The kit is empty afterwards. */
-  build({ castShadow = true, receiveShadow = true } = {}): Group {
+  build(): Group {
     const model = new Group()
     for (const [material, shapes] of this.pieces) {
-      const mesh = new Mesh(mergeGeometries(shapes), material)
-      Object.assign(mesh, { castShadow, receiveShadow })
+      const mesh = new Piece(joined(shapes), material)
+      Object.assign(mesh, { castShadow: castingOf(mesh.geometry) > 0, receiveShadow: true })
       model.add(mesh)
     }
     this.pieces.clear()
@@ -285,6 +332,18 @@ export function sweptRoof(
     kit.put(paint, slope(side, 0, false), at, look)
     kit.put(paints.clay, slope(side, thickness, true), at, { color: wood })
   }
+  kit.withoutShadow(() => addRidges(kit, paints, point, [width, rise], at, { thickness, ridge, eavesColor }))
+}
+
+/** Plaster along the edges of such a roof, whose shape is `point`. */
+function addRidges(
+  kit: Kit,
+  paints: Paints,
+  point: (side: number, along: number, down: number) => Vec,
+  [width, rise]: readonly [number, number],
+  at: Vec,
+  { thickness, ridge, eavesColor }: { thickness: number; ridge: number; eavesColor: string },
+): void {
   const shift = ([x, y, z]: Vec): Vec => [x + at[0], y + at[1], z + at[2]]
   const eaves = [0, 1, 2, 3].flatMap((side) => {
     const line = Array.from({ length: 9 }, (_, i) => point(side, (i / 4 - 1) * (side === 0 || side === 3 ? 1 : -1), 1))

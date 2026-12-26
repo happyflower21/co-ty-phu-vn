@@ -31,10 +31,12 @@ import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena, Picks } from './print'
 import { Pieces } from './pieces'
+import { Pacer, QUALITY_LOOKS, type Quality, type QualityLook } from './quality'
 import { renderStats } from './renderStats'
 import { buildRiver, buildScenery, skyGradient, type Scenery } from './sceneryBuilder'
 import { lightIn } from './sellPropertyHighlight'
-import { closeRenderer, isCalm, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
+import { UNSEEN } from './stillLife'
+import { closeRenderer, isCalm, keepDrawing, makeRenderer, makeRoomLight, release, releasePaint } from './studio'
 
 export type View = 'diamond' | 'close' | 'flat'
 export type Light = 'day' | 'dusk'
@@ -83,9 +85,8 @@ const LINGER_MS = 900
 const RETURN_MS = 1200
 /** Pixels: just enough to feel the weight of the dice. */
 const JOLT = 5
-/** The river and the clouds are slow enough for half the usual frames. */
-const DRIFT_FRAME_MS = 30
-const DRIFT_SHADOW_MS = 300
+/** How long after the last movement only the river and the clouds are left, which are slow enough for fewer frames. */
+const REST_MS = 1500
 
 /** All that the camera's position, lens and sliding of the picture depend on. */
 interface Pose extends Framing {
@@ -106,8 +107,7 @@ export class Stage {
   /** The part of the screen that no panel covers. */
   private readonly clearing: HTMLElement
   private readonly renderer: WebGLRenderer
-  /** More pixels than this per CSS pixel cost much and show little. */
-  private readonly finest: number
+  private quality: QualityLook
   private readonly scene = new Scene()
   private readonly camera = new PerspectiveCamera(30, 1, 1, 400)
   private readonly controls: OrbitControls
@@ -159,21 +159,23 @@ export class Stage {
   private wasMoving = false
   private hasOldShadows = true
   private frameAt = 0
-  private drawnAt = 0
-  private shadedAt = 0
+  private readonly pacer = new Pacer()
+  /** When something last moved that the eye follows. */
+  private stirredAt = -Infinity
+  private stopDrawing: (() => void) | null = null
 
   constructor(
     host: HTMLElement,
     clearing: HTMLElement,
     state: GameState,
     arena: Arena,
+    quality: Quality,
     onSelectTile: (tile: number | null) => void,
   ) {
     this.host = host
     this.clearing = clearing
-    const isHandheld = matchMedia('(pointer: coarse)').matches
-    this.finest = isHandheld ? 1.5 : 2
-    this.renderer = makeRenderer()
+    this.quality = QUALITY_LOOKS[quality]
+    this.renderer = makeRenderer(this.quality)
     renderStats.read = () => {
       const { render, memory } = this.renderer.info
       return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures }
@@ -182,7 +184,7 @@ export class Stage {
     shadowMap.autoUpdate = false
 
     this.paints = mixPaints(arena)
-    const pixelsPerTile = isHandheld ? 224 : 384
+    const pixelsPerTile = matchMedia('(pointer: coarse)').matches ? 224 : 384
     this.board = buildBoard(this.paints, { pixelsPerTile })
     this.pieces = new Pieces(this.paints, state, pixelsPerTile)
     this.board.add(this.pieces.root)
@@ -198,8 +200,7 @@ export class Stage {
     this.scene.add(this.board, this.clock.root, this.river.root, this.sky, this.sun)
 
     this.sun.castShadow = true
-    Object.assign(this.sun.shadow, { radius: 3, normalBias: 0.02, bias: -0.0002 })
-    this.sun.shadow.mapSize.setScalar(isHandheld ? 2048 : 4096)
+    this.setQuality(quality)
     this.lightRoom()
 
     this.controls = new OrbitControls(this.camera, canvas)
@@ -214,7 +215,7 @@ export class Stage {
       maxTargetRadius: 6,
       minDistance: 7,
     })
-    this.controls.addEventListener('change', () => (this.isDirty = true))
+    this.controls.addEventListener('change', () => this.stir())
     this.watchHands(canvas, onSelectTile)
     canvas.addEventListener('webglcontextrestored', () => this.lightRoom())
     this.observer = new ResizeObserver((changes) =>
@@ -284,6 +285,7 @@ export class Stage {
   point(tile: number | null): void {
     this.pointedAt = null
     this.pieces.highlight.hover(tile)
+    this.stir()
   }
 
   /** What is to be written above the board. */
@@ -317,7 +319,16 @@ export class Stage {
     this.host.append(this.renderer.domElement)
     this.observer.observe(this.host)
     this.observer.observe(this.clearing)
-    this.renderer.setAnimationLoop(() => this.frame())
+    this.stopDrawing = keepDrawing(this.renderer, (time) => this.frame(time))
+  }
+
+  setQuality(quality: Quality): void {
+    this.quality = QUALITY_LOOKS[quality]
+    const { shadowMap } = this.quality
+    this.sun.shadow.mapSize.setScalar(shadowMap)
+    // As soft on the table at every level: a coarse map is soft enough by itself, but needs more room above the ground.
+    Object.assign(this.sun.shadow, { radius: Math.max(shadowMap / 1024, 1), normalBias: shadowMap < 1024 ? 0.05 : 0.03, bias: -0.0004 })
+    this.redraw()
   }
 
   /** Whether the camera leaves the whole board by itself to go along with whoever is walking. */
@@ -359,7 +370,7 @@ export class Stage {
     }
     if (this.scenery) this.scenery.root.visible = isWanted
     // Shadows are sharper the smaller the area is that shares the shadow map.
-    const reach = isWanted ? 18 : TRAY_RADIUS + 0.8
+    const reach = isWanted ? 15.5 : TRAY_RADIUS + 0.8
     const { camera } = this.sun.shadow
     Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 50 })
     camera.updateProjectionMatrix()
@@ -369,6 +380,7 @@ export class Stage {
   /** Hands back everything that was taken from the graphics card. */
   dispose(): void {
     renderStats.read = null
+    this.stopDrawing?.()
     this.observer.disconnect()
     this.controls.dispose()
     release(this.scene)
@@ -380,8 +392,10 @@ export class Stage {
 
   // ---------- The loop ----------
 
-  private frame(): void {
+  private frame(time: number): void {
     const real = performance.now()
+    const { fps, restFps } = this.quality
+    if (!this.pacer.isDue(time, real - this.stirredAt < REST_MS ? fps : restFps)) return
     const now = this.now(real)
     const seconds = Math.min((now - this.frameAt) / 1000, 0.1)
     this.frameAt = now
@@ -419,28 +433,20 @@ export class Stage {
     const { clientWidth: width, clientHeight: height } = this.host
     this.callouts.place(this.camera, { width, height, top: this.clearing.getBoundingClientRect().top - 2 })
 
-    const isDrifting = this.scenery?.root.visible === true && !isCalm()
-    if (!this.isDirty && !(isDrifting && real - this.drawnAt >= DRIFT_FRAME_MS)) return
-    if (isDrifting) {
-      for (const part of [this.river, this.scenery!]) part.drift(real / 1000)
-      if (real - this.shadedAt >= DRIFT_SHADOW_MS) this.hasOldShadows = true
-    }
-    this.draw(real)
+    if (this.scenery?.root.visible && !isCalm()) for (const part of [this.river, this.scenery]) part.drift(real / 1000)
+    else if (!this.isDirty) return
+    this.draw()
   }
 
-  private draw(now: number): void {
+  private draw(): void {
     const { scene, camera, renderer } = this
     // Always beyond the board, however far away a narrow screen moves the camera.
     const near = Math.max(camera.position.length() + 10, 40)
     Object.assign(scene.fog!, { near, far: near + 36 })
-    if (this.hasOldShadows) {
-      renderer.shadowMap.needsUpdate = true
-      this.shadedAt = now
-    }
+    if (this.hasOldShadows) renderer.shadowMap.needsUpdate = true
     this.isDirty = this.hasOldShadows = false
-    this.drawnAt = now
     // Changes when the page is zoomed or moved to another screen.
-    renderer.setPixelRatio(Math.min(devicePixelRatio, this.finest))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.pixelRatio))
     renderer.render(scene, camera)
   }
 
@@ -455,7 +461,14 @@ export class Stage {
 
   /** For whatever changes more than the point of view. */
   private redraw(): void {
-    this.isDirty = this.hasOldShadows = true
+    this.stir()
+    this.hasOldShadows = true
+  }
+
+  /** Something moves, and is to be seen doing so without a hitch. */
+  private stir(): void {
+    this.isDirty = true
+    this.stirredAt = performance.now()
   }
 
   private lightRoom(): void {
@@ -473,7 +486,7 @@ export class Stage {
     else this.applyLens()
     // Resizing wipes the canvas, so waiting for the next frame would flash.
     this.redraw()
-    this.draw(performance.now())
+    this.draw()
   }
 
   /** A panel has opened or closed, so another part of the screen is left for the board. */
@@ -555,7 +568,7 @@ export class Stage {
     this.camera.position.setFromSphericalCoords(distance, phi, theta).add(target)
     this.camera.lookAt(target)
     this.controls.target.copy(target)
-    this.isDirty = true
+    this.stir()
   }
 
   private applyLens(): void {
@@ -626,12 +639,11 @@ export class Stage {
     canvas.addEventListener('pointerup', lift)
     canvas.addEventListener('pointercancel', lift)
     canvas.addEventListener('pointermove', ({ pointerType, buttons, x, y }) => {
-      if (pointerType === 'mouse' && buttons === 0) this.pointedAt = { x, y }
+      if (pointerType !== 'mouse' || buttons > 0) return
+      this.pointedAt = { x, y }
+      if (this.isPicking) this.stir()
     })
-    canvas.addEventListener('pointerleave', () => {
-      this.pointedAt = null
-      this.pieces.highlight.hover(null)
-    })
+    canvas.addEventListener('pointerleave', () => this.point(null))
     canvas.addEventListener('wheel', () => {
       this.takeOver()
       if (fingers.size === 0) this.letGo()
@@ -643,6 +655,7 @@ export class Stage {
     const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect()
     const raycaster = new Raycaster()
     raycaster.setFromCamera(new Vector2(((x - left) / width) * 2 - 1, 1 - ((y - top) / height) * 2), this.camera)
+    raycaster.layers.enable(UNSEEN)
     const standing: Object3D[] = []
     this.board.traverseVisible((object) => {
       if (object.userData.tile !== undefined) standing.push(object)

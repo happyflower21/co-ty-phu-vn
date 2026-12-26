@@ -40,6 +40,7 @@ import {
 import type { Paints } from './paints'
 import { faceOf, money, TOKEN_INK, type Picks, type TokenInk } from './print'
 import { SellPropertyHighlight } from './sellPropertyHighlight'
+import { StillLife } from './stillLife'
 import { footprints, paperGrain, printedFace, randomFrom, softSpot } from './textures'
 
 const { clamp, damp, lerp } = MathUtils
@@ -85,6 +86,8 @@ export class Pieces {
   /** The cards of tiles that belong or once belonged to somebody. */
   private readonly faces = new Map<number, ReturnType<typeof buildFace>>()
   private readonly tiles = new Map<number, { key: string; group: Group }>()
+  /** Stands in for all that is in `tiles`, whenever nothing happens to it. */
+  private readonly stillLife = new StillLife()
   private drops: Drop[] = []
   /** Where a figure is about to come down. The one before may still be fading when the next one shows up. */
   private landings: { ghost: LandingGhost; turn: number }[] = []
@@ -125,7 +128,7 @@ export class Pieces {
     this.cup.root.rotation.y = -BOARD_YAW
     const post = new Group().add(buildSalePost(paints), groundShadow(contact, 0.34))
     this.highlight = new SellPropertyHighlight(this.callouts, post)
-    this.root.add(store, this.cup.root, this.highlight.root, ...this.figures.map(({ root }) => root))
+    this.root.add(store, this.stillLife.root, this.cup.root, this.highlight.root, ...this.figures.map(({ root }) => root))
   }
 
   /** Where the figure of `players[seat]` is right now, in world coordinates. */
@@ -142,6 +145,7 @@ export class Pieces {
 
   /** Every time here and below is on the clock of whoever calls, which may run faster than the real one. */
   sync(state: GameState, now = performance.now()): void {
+    this.stillLife.hide()
     const walk = walkOf(state)
     const roll = rollKey(state)
     const isNewRoll = roll !== null && roll !== this.roll
@@ -173,6 +177,7 @@ export class Pieces {
       const { building, seat } = group.userData
       return { group, building, card: this.faces.get(tile)!, primary: this.figures[seat].primary }
     }
+    if (picks) this.stillLife.hide()
     this.highlight.show(picks, placeOf, now)
   }
 
@@ -201,6 +206,7 @@ export class Pieces {
       if (!isThere) ghost.dispose()
       return isThere
     })
+    if (this.drops.length === 0 && this.highlight.isIdle) this.stillLife.show(Array.from(this.tiles.values(), ({ group }) => group))
     return moving.includes(true) || this.drops.length > 0 || this.landings.length > 0
   }
 
@@ -301,6 +307,7 @@ export class Pieces {
     const before = this.tiles.get(index)
     if (before?.key === key) return
     before?.group.removeFromParent()
+    this.stillLife.forget()
 
     const { x, z, yaw, inner } = spotOf(index)
     const group = new Group()

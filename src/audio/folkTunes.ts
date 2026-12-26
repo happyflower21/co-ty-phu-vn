@@ -85,6 +85,11 @@ const VOICES: Record<Voice, { volume: number; seconds: number; cutoff: number; p
   BLOCK: { volume: 0.035, seconds: 0.07, cutoff: 1800, parts: [['triangle', 1, 1, 1]] },
 }
 
+/** Takes apart what a sound was made with once it is over: until its next clean-up, the page would go on working on it. */
+export function tidyUp(source: AudioScheduledSourceNode, ...others: AudioNode[]): void {
+  source.onended = () => [source, ...others].forEach((node) => node.disconnect())
+}
+
 /** Strikes one note, `at` seconds on the clock of `context`. */
 export function strike(context: AudioContext, output: AudioNode, { voice, pitch, volume }: Note, at: number): void {
   const { volume: full, seconds, cutoff, parts } = VOICES[voice]
@@ -104,6 +109,9 @@ export function strike(context: AudioContext, output: AudioNode, { voice, pitch,
     gain.gain.exponentialRampToValueAtTime(full * volume * share, at + 0.006)
     gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds * ring)
     body.connect(gain).connect(filter)
+    // The first part always rings the longest.
+    if (ring === 1) tidyUp(body, gain, filter)
+    else tidyUp(body, gain)
     body.start(at)
     body.stop(at + seconds * ring)
   }

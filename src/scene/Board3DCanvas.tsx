@@ -4,6 +4,7 @@ import type { GameState } from '../engine/types'
 import { loadModels } from './assetLoader'
 import { walkKey, walkOf } from './layout'
 import type { Arena, Picks } from './print'
+import { QUALITY_LOOKS, type Quality } from './quality'
 import { Stage, type Light, type View } from './stage'
 import { loadFonts } from './textures'
 
@@ -25,6 +26,7 @@ interface Props {
   arena: Arena
   light: Light
   hasScenery: boolean
+  quality: Quality
   selectedTile: number | null
   /** The tiles to choose from, or null. Only they stay in the light. */
   picks: Picks | null
@@ -46,7 +48,7 @@ interface Props {
 
 /** The three-dimensional table. Fills the whole window, even around a notch; only the clearing keeps to its ancestor. */
 export default function Board3DCanvas(props: Props) {
-  const { state, rate, matchStartedAt, clocksStoppedAt, view, hasAutoCamera, arena, light, hasScenery, selectedTile, picks, clearing } = props
+  const { state, rate, matchStartedAt, clocksStoppedAt, view, hasAutoCamera, arena, light, hasScenery, quality, selectedTile, picks, clearing } = props
   const { matchDurationSec } = state.rules
   const hostRef = useRef<HTMLDivElement>(null)
   const clearingRef = useRef<HTMLDivElement>(null)
@@ -55,7 +57,7 @@ export default function Board3DCanvas(props: Props) {
 
   const selectTile = useEffectEvent(props.onSelectTile)
   const setTable = useEffectEvent(
-    () => new Stage(hostRef.current!, clearingRef.current!, state, arena, (tile) => selectTile(tile)),
+    () => new Stage(hostRef.current!, clearingRef.current!, state, arena, quality, (tile) => selectTile(tile)),
   )
   const handOver = useEffectEvent((made: Stage) => props.onPortraits(made.takePortraits(props.seat)))
   const reportWalk = useEffectEvent(props.onMoveShown)
@@ -86,7 +88,8 @@ export default function Board3DCanvas(props: Props) {
     }
   }, [])
 
-  useEffect(() => stage?.setScenery(hasScenery), [stage, hasScenery])
+  useEffect(() => stage?.setQuality(quality), [stage, quality])
+  useEffect(() => stage?.setScenery(hasScenery && QUALITY_LOOKS[quality].hasScenery), [stage, hasScenery, quality])
   useEffect(() => stage?.setLight(light), [stage, light])
   useEffect(() => stage?.setAutoCamera(hasAutoCamera), [stage, hasAutoCamera])
   useEffect(() => stage?.setClock(matchStartedAt, matchDurationSec, clocksStoppedAt), [stage, matchStartedAt, matchDurationSec, clocksStoppedAt])

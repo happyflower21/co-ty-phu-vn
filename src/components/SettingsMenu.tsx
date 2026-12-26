@@ -1,6 +1,8 @@
 import { Diamond, SlidersHorizontal, Square, Volume2, VolumeX, ZoomIn, type LucideIcon } from 'lucide-react'
+import type { Graphics } from '../hooks/useQuality'
 import type { SoundSettings } from '../hooks/useSound'
 import type { CSSProperties } from 'react'
+import { QUALITIES, QUALITY_NAMES } from '../scene/quality'
 import type { View } from '../scene/stage'
 
 const VIEWS: { name: View; label: string; Icon: LucideIcon }[] = [
@@ -18,18 +20,19 @@ const SPEEDS: [BotSpeed, string][] = [
 
 interface Props {
   sound: SoundSettings
+  graphics: Graphics
   /** How the table looks, once there is one. */
   table?: {
     view: View
     onView: (view: View) => void
     /** How fast bots play, in a game against nobody else. */
     speed?: { value: BotSpeed; isOff: boolean; onPick: (speed: BotSpeed) => void }
-    switches: { label: string; hint?: string; isOn: boolean; onFlip: (isOn: boolean) => void }[]
+    switches: { label: string; hint?: string; isOn: boolean; isOff?: boolean; onFlip: (isOn: boolean) => void }[]
   }
 }
 
 /** Two buttons: one opens everything that can be set, the other one mutes at once. */
-export default function SettingsMenu({ sound, table }: Props) {
+export default function SettingsMenu({ sound, graphics, table }: Props) {
   return (
     <>
       <button type="button" popoverTarget="settings" title="Cài đặt" aria-label="Cài đặt" className="btn btn-switch">
@@ -78,6 +81,22 @@ export default function SettingsMenu({ sound, table }: Props) {
             </div>
           </div>
         )}
+        <div role="group" aria-label="Chất lượng đồ họa" className="mb-1.5">
+          <p className="mb-1.5 font-bold">Chất lượng đồ họa</p>
+          <div className="flex gap-2">
+            {QUALITIES.map((quality) => (
+              <button
+                key={quality}
+                type="button"
+                aria-pressed={graphics.quality === quality}
+                className="btn btn-switch min-w-0 flex-1 text-sm max-sm:px-1"
+                onClick={() => graphics.setQuality(quality)}
+              >
+                {QUALITY_NAMES[quality]}
+              </button>
+            ))}
+          </div>
+        </div>
         {sound.volumes.map(({ label, level, onChange }) => (
           <label key={label} className="flex min-h-11 items-center justify-between gap-6 leading-tight font-bold">
             {label}
@@ -95,13 +114,13 @@ export default function SettingsMenu({ sound, table }: Props) {
             />
           </label>
         ))}
-        {table?.switches.map(({ label, hint, isOn, onFlip }) => (
+        {table?.switches.map(({ label, hint, isOn, isOff, onFlip }) => (
           <label key={label} className="flex min-h-11 cursor-pointer items-center justify-between gap-6 leading-tight">
             <span>
               <span className="font-bold">{label}</span>
               {hint && <span className="block text-sm text-ink-soft">{hint}</span>}
             </span>
-            <input type="checkbox" role="switch" className="switch" checked={isOn} onChange={(e) => onFlip(e.target.checked)} />
+            <input type="checkbox" role="switch" className="switch" checked={isOn} disabled={isOff} onChange={(e) => onFlip(e.target.checked)} />
           </label>
         ))}
       </div>

@@ -315,11 +315,15 @@ export function situation(state: GameState, myId: string): string {
         ? `${debt} Bấm bảng giá trên ô để bán nhà hoặc thế chấp.`
         : `${debt} Bán hết tài sản cũng không đủ trả.`
     }
-    case 'END_TURN':
+    case 'END_TURN': {
       if (!isMe) return `Đợi ${who} kết thúc lượt.`
-      return OWNABLE_TILES.some((i) => state.properties[i].ownerId === myId)
-        ? 'Chọn đất của bạn để xây nhà hoặc thế chấp.'
-        : 'Bạn đi xong rồi.'
+      const canBuild = OWNABLE_TILES.some((tile) => !getActionError(state, { type: 'BUILD_HOUSE', playerId: myId, tile }))
+      const canMortgage = OWNABLE_TILES.some((tile) => !getActionError(state, { type: 'MORTGAGE', playerId: myId, tile }))
+      if (canBuild && canMortgage) return 'Chọn đất của bạn để xây nhà hoặc thế chấp.'
+      if (canBuild) return 'Chọn đất của bạn để xây nhà.'
+      if (canMortgage) return 'Chọn đất của bạn để thế chấp.'
+      return 'Bạn đi xong rồi.'
+    }
     case 'GAME_OVER':
       return VICTORIES[endReason!](upperFirst(name(winnerId)))
   }

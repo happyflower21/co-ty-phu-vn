@@ -1,7 +1,7 @@
 import { dropIn, type EFFECT_NAMES, type JINGLE_NAMES } from '../assets/dropIns'
 import type { DiceSet } from '../engine/types'
 import { DICE_BOUNCES, DICE_MS } from '../network/pace'
-import { barSeconds, notesOf, strike, type Music } from './folkTunes'
+import { barSeconds, notesOf, strike, tidyUp, type Music } from './folkTunes'
 
 // Every sound is made on the spot, the way it would be at a real table: by knocking on wood, tapping
 // brass and blowing a whistle. A browser that cannot do that stays silent, and nothing else changes.
@@ -243,7 +243,9 @@ function tone(at: number, [from, to]: readonly [number, number], seconds: number
   body.type = type
   body.frequency.setValueAtTime(from, at)
   body.frequency.exponentialRampToValueAtTime(to, at + seconds)
-  body.connect(envelope(at, seconds, volume))
+  const gain = envelope(at, seconds, volume)
+  body.connect(gain)
+  tidyUp(body, gain)
   body.start(at)
   body.stop(at + seconds)
 }
@@ -257,7 +259,9 @@ function hiss(at: number, [from, to]: readonly [number, number], seconds: number
   filter.Q.value = focus
   filter.frequency.setValueAtTime(from, at)
   filter.frequency.exponentialRampToValueAtTime(to, at + seconds)
-  air.connect(filter).connect(envelope(at, seconds, volume))
+  const gain = envelope(at, seconds, volume)
+  air.connect(filter).connect(gain)
+  tidyUp(air, filter, gain)
   air.start(at, Math.random() * 0.5)
   air.stop(at + seconds)
 }
@@ -402,11 +406,12 @@ function replay(sound: Sound, recording: AudioBuffer, at: number): void {
   const source = context!.createBufferSource()
   source.buffer = recording
   source.start(at)
-  const left = HUSHED[sound]
-  if (left === undefined) return void source.connect(output)
-  cutFanfare()
   const gain = context!.createGain()
   source.connect(gain).connect(output)
+  tidyUp(source, gain)
+  const left = HUSHED[sound]
+  if (left === undefined) return
+  cutFanfare()
   fanfare = { source, gain }
   hush(left, at - context!.currentTime, recording.duration)
 }
