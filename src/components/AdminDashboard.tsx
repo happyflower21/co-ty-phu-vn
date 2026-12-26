@@ -630,29 +630,27 @@ const CONNECTIONS: Record<Multiplayer['status'], string> = {
   OFFLINE: 'Không dùng (chơi với máy)',
 }
 
-/** Frames of this page during the last second, with everything else that is looked at that often. */
-function useEverySecond(): number {
-  const [fps, setFps] = useState(0)
+/** How many pictures of the board have really been drawn during the last second, with everything else that is looked at that often. */
+function useEverySecond(): { fps: number | null } {
+  // A new object every time, so that the other numbers are up to date even if this one stays the same.
+  const [seen, setSeen] = useState<{ fps: number | null }>({ fps: null })
   useEffect(() => {
-    let frames = 0
-    let since = performance.now()
-    let request = requestAnimationFrame(function count(now) {
-      frames++
-      if (now - since >= 1000) {
-        setFps(Math.round((frames * 1000) / (now - since)))
-        frames = 0
-        since = now
-      }
-      request = requestAnimationFrame(count)
-    })
-    return () => cancelAnimationFrame(request)
+    let before = { frames: renderStats.read?.().frames, at: performance.now() }
+    const timer = setInterval(() => {
+      const now = { frames: renderStats.read?.().frames, at: performance.now() }
+      const drawn = (now.frames ?? NaN) - (before.frames ?? NaN)
+      // A new board starts counting from zero.
+      setSeen({ fps: drawn >= 0 ? Math.round((drawn * 1000) / (now.at - before.at)) : null })
+      before = now
+    }, 1000)
+    return () => clearInterval(timer)
   }, [])
-  return fps
+  return seen
 }
 
 function Inspector({ game, act, graphics }: { game: Multiplayer; act: Desk['act']; graphics: Graphics }) {
   const { state, status, isHost, roomCode, presence, myId } = game
-  const fps = useEverySecond()
+  const { fps } = useEverySecond()
   const drawn = renderStats.read?.()
   const peers = Object.entries(presence).filter(([id, how]) => id !== myId && how === 'ONLINE').length
   const nameOf = (id: string) => state?.players.find((p) => p.id === id)?.name
@@ -661,7 +659,7 @@ function Inspector({ game, act, graphics }: { game: Multiplayer; act: Desk['act'
       <Group title="Chỉ số">
         <Facts
           rows={[
-            ['FPS', fps || '…'],
+            ['FPS', fps ?? (drawn ? '…' : '-')],
             ['Draw calls', drawn?.calls ?? 'Chưa có bàn 3D'],
             ['Geometries', drawn?.geometries ?? '-'],
             ['Tam giác', drawn?.triangles.toLocaleString('vi-VN') ?? '-'],

@@ -28,7 +28,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { DiceSet, Token } from '../engine/types'
 import { modelOf, type ModelName } from './assetLoader'
 import { BLEED, diceFaces } from './diceTextures'
-import { cutSheet, gableRoof, Kit, mixed, roundedRect, sweptRoof, type Vec } from './kit'
+import { BACK, cutSheet, FRONT, gableRoof, Kit, LEFT, mixed, RIGHT, roundedRect, sweptRoof, TOP, WALLS, type Vec } from './kit'
 import { TILE_DEPTH } from './layout'
 import type { Paints } from './paints'
 import { DICE_LOOKS, TOKEN_INK, type TokenInk } from './print'
@@ -104,8 +104,8 @@ function topped(kit: Kit, model: Group | null, y: number, work: () => void): Gro
  * One of the six miniatures from the lobby, in the round. Its base is in the color of whatever its player owns.
  * A model from a file stands on the table by itself, with only a thin ring of that color around it.
  */
-export function buildFigure(paints: Paints, token: Token): Group {
-  const kit = new Kit()
+export function buildFigure(paints: Paints, token: Token, tolerance = 0.0055): Group {
+  const kit = new Kit(tolerance)
   const r = BASE_RADIUS
   const { primary: color } = TOKEN_INK[token]
   const model = modelOf(token.toLowerCase() as Lowercase<Token>, [0.56, 0.76, 0.56], color, undefined, r - 0.032)
@@ -113,9 +113,11 @@ export function buildFigure(paints: Paints, token: Token): Group {
     kit.turned(paints.glaze, [[r - 0.022, 0], [r - 0.018, 0.009], [r + 0.002, 0.009], [r + 0.008, 0]], [0, 0, 0], { color, sides: 48 })
     return kit.build().add(model)
   }
-  kit.turned(paints.glaze, [[r - 0.03, 0], [r - 0.005, 0], [r + 0.008, 0.016], [r + 0.006, 0.05], [r - 0.006, 0.066]], [0, 0, 0], { color, sides: 40 })
-  kit.turned(paints.metal, [[r - 0.006, 0.066], [r - 0.012, 0.076], [r - 0.028, 0.076], [r - 0.032, 0.066]], [0, 0, 0], { color: '#e6bd72', sides: 40 })
-  kit.turned(paints.glaze, [[r - 0.03, 0.066], [r - 0.045, 0.074], [0, BASE_TOP]], [0, 0, 0], { color, sides: 32 })
+  kit.turned(paints.glaze, [[r - 0.005, 0], [r + 0.008, 0.016], [r + 0.006, 0.05], [r - 0.006, 0.066]], [0, 0, 0], { color, sides: 40 })
+  kit.withoutShadow(() => {
+    kit.turned(paints.metal, [[r - 0.006, 0.066], [r - 0.012, 0.076], [r - 0.028, 0.076], [r - 0.032, 0.066]], [0, 0, 0], { color: '#e6bd72', sides: 40 })
+    kit.turned(paints.glaze, [[r - 0.03, 0.066], [r - 0.045, 0.074], [0, BASE_TOP]], [0, 0, 0], { color, sides: 40 })
+  })
   FIGURES[token](kit, paints)
   return kit.build()
 }
@@ -154,27 +156,24 @@ function addRobot(kit: Kit, paints: Paints): void {
   kit.box(glaze, [0.215, 0.105, 0.05], [0, 0.474, 0.082], { color: DARK, soft: 0.024 })
   kit.rod(clay, [[-0.024, 0.495, 0.11], [0, 0.488, 0.112], [0.024, 0.495, 0.11]], 0.004, { color: CREAM })
   // Nón lá: palm leaves over rings of bamboo. Pushed back, or it would hide the face from above.
-  const hat = new Kit()
+  const hat = new Kit(kit.tolerance)
   const [rim, brim, tip] = [0.285, 0, 0.245]
-  const outline = Array.from({ length: 9 }, (_, i): [number, number] => {
-    const rise = i / 8
-    return [rim * (1 - rise) + 0.001, brim + (tip - brim) * rise]
-  })
-  hat.turned(clay, outline, [0, 0, 0], { color: '#f0dcaa', sides: 36 })
+  hat.turned(clay, [[rim, brim], [0.001, tip]], [0, 0, 0], { color: '#f0dcaa', sides: 36 })
   hat.turned(clay, [[0.001, tip - 0.03], [rim - 0.01, brim - 0.002], [rim, brim]], [0, 0, 0], { color: '#c9a868', sides: 36 })
-  for (let i = 0; i < 8; i++) {
-    const rise = i / 8
-    hat.ring(clay, rim * (1 - rise), i === 0 ? 0.0085 : 0.0042, [0, brim + (tip - brim) * rise + 0.001, 0], {
-      color: i === 0 ? '#9c7a3d' : '#cbaa69',
-      turn: [Math.PI / 2, 0, 0],
-      sides: 36,
-    })
-  }
-  for (let i = 0; i < 16; i++) {
-    const angle = (i * Math.PI) / 8
-    const [x, z] = [Math.cos(angle), Math.sin(angle)]
-    hat.rod(clay, [[x * rim, brim + 0.002, z * rim], [x * 0.01, tip, z * 0.01]], 0.0026, { color: '#d3b677', sides: 4 })
-  }
+  hat.withoutShadow(() => {
+    for (let i = 0; i < 8; i++) {
+      const rise = i / 8
+      const [color, half] = i === 0 ? ['#9c7a3d', 0.0085] : ['#cbaa69', 0.0042]
+      const [r, y] = [rim * (1 - rise), brim + (tip - brim) * rise]
+      // Half of each ring is inside of the hat.
+      hat.turned(clay, [[r + half, y - half * 0.6], [r + half * 0.7, y + half * 0.8], [r - half, y + half]], [0, 0, 0], { color, sides: 36 })
+    }
+    for (let i = 0; i < 16; i++) {
+      const angle = (i * Math.PI) / 8
+      const [x, z] = [Math.cos(angle), Math.sin(angle)]
+      hat.rod(clay, [[x * rim, brim + 0.002, z * rim], [x * 0.01, tip, z * 0.01]], 0.0026, { color: '#d3b677', sides: 4 })
+    }
+  })
   hat.ball(clay, 0.014, [0, tip, 0], { color: '#9c7a3d', detail: 8 })
   kit.add(hat, [0, 0.615, -0.045], [-0.5, 0, 0])
 }
@@ -183,18 +182,20 @@ function addRobot(kit: Kit, paints: Paints): void {
 function addWheel(kit: Kit, paints: Paints, [x, y, z]: Vec, radius: number, rim: string, spokes: number): void {
   const upright: Vec = [0, Math.PI / 2, 0]
   kit.ring(paints.clay, radius - 0.016, 0.018, [x, y, z], { color: '#2a201b', turn: upright, sides: 26 })
-  kit.ring(paints.metal, radius - 0.034, 0.0075, [x, y, z], { color: rim, turn: upright, sides: 26 })
-  kit.column(paints.metal, [0.018, 0.018, 0.05], [x, y - 0.025, z], { color: rim, turn: [0, 0, Math.PI / 2], sides: 10 })
-  for (let i = 0; i < spokes; i++) {
-    const angle = (i * Math.PI) / spokes
-    const [dy, dz] = [Math.sin(angle) * (radius - 0.034), Math.cos(angle) * (radius - 0.034)]
-    kit.rod(paints.metal, [[x, y - dy, z - dz], [x, y + dy, z + dz]], 0.0034, { color: rim, sides: 4 })
-  }
+  kit.withoutShadow(() => {
+    kit.ring(paints.metal, radius - 0.034, 0.0075, [x, y, z], { color: rim, turn: upright, sides: 26 })
+    kit.column(paints.metal, [0.018, 0.018, 0.05], [x, y - 0.025, z], { color: rim, turn: [0, 0, Math.PI / 2], sides: 10 })
+    for (let i = 0; i < spokes; i++) {
+      const angle = (i * Math.PI) / spokes
+      const [dy, dz] = [Math.sin(angle) * (radius - 0.034), Math.cos(angle) * (radius - 0.034)]
+      kit.rod(paints.metal, [[x, y - dy, z - dz], [x, y + dy, z + dz]], 0.0034, { color: rim, sides: 4 })
+    }
+  })
 }
 
 /** Mudguard over a wheel, from the front (0) over the top (PI / 2) to the back. */
 function addFender(kit: Kit, paints: Paints, at: Vec, radius: number, from: number, to: number, color: string): void {
-  const arc = new TorusGeometry(radius, 0.026, 8, 16, to - from).rotateZ(from).scale(1, 1, 1.25)
+  const arc = new TorusGeometry(radius, 0.026, kit.arc(0.026, 2 * Math.PI), kit.arc(radius, to - from), to - from).rotateZ(from).scale(1, 1, 1.25)
   // The torus lies in the xy plane; the wheel turns in the yz plane.
   kit.put(paints.glaze, arc, at, { color, turn: [0, -Math.PI / 2, 0] })
 }
@@ -250,9 +251,11 @@ function addPho(kit: Kit, paints: Paints): void {
     { color: white, sides: 40 },
   )
   // Cobalt painting: two lines under the rim, and lotus flowers all around.
-  for (const [r, y, thickness] of [[0.2555, 0.305, 0.0055], [0.2505, 0.283, 0.0026], [0.113, 0.112, 0.004]]) {
-    kit.ring(glaze, r, thickness, [0, y, 0], { color: cobalt, turn: [Math.PI / 2, 0, 0], sides: 44 })
-  }
+  kit.withoutShadow(() => {
+    for (const [r, y, thickness] of [[0.2555, 0.305, 0.0055], [0.2505, 0.283, 0.0026], [0.113, 0.112, 0.004]]) {
+      kit.ring(glaze, r, thickness, [0, y, 0], { color: cobalt, turn: [Math.PI / 2, 0, 0], sides: 44 })
+    }
+  })
   for (let i = 0; i < 9; i++) {
     kit.within([0, 0, 0], (i * Math.PI * 2) / 9, 1, () => {
       for (const [x, y, lean, size] of [[0, 0.222, 0, 1], [-0.024, 0.214, 0.55, 0.85], [0.024, 0.214, -0.55, 0.85], [-0.043, 0.2, 1.05, 0.7], [0.043, 0.2, -1.05, 0.7]]) {
@@ -262,6 +265,17 @@ function addPho(kit: Kit, paints: Paints): void {
     })
   }
   kit.column(glaze, [0.24, 0.236, 0.012], [0, 0.283, 0], { color: '#b26a2c', sides: 32 })
+  kit.withoutShadow(() => fillBowl(kit, paints))
+  // Chopsticks resting on the rim.
+  for (const shift of [0, 0.045]) {
+    const [near, far]: [Vec, Vec] = [[-0.02 + shift, 0.322, 0.14 + shift * 0.3], [0.33 + shift * 0.8, 0.47, -0.16 + shift]]
+    kit.rod(clay, [near, far], 0.0095, { color: '#a4672f' })
+    const at = (t: number): Vec => [near[0] + (far[0] - near[0]) * t, near[1] + (far[1] - near[1]) * t, near[2] + (far[2] - near[2]) * t]
+    kit.rod(glaze, [at(0.84), at(0.95)], 0.0112, { color: '#b63a26' })
+  }
+}
+
+function fillBowl(kit: Kit, { clay }: Paints): void {
   // Noodles: loose loops that dip in and out of the broth.
   const random = randomFrom(7)
   for (let i = 0; i < 15; i++) {
@@ -285,22 +299,18 @@ function addPho(kit: Kit, paints: Paints): void {
   for (const [x, z, turn] of [[0.045, 0.055, 0.4], [-0.045, 0.045, 1.9]]) {
     kit.ball(clay, [0.024, 0.008, 0.009], [x, 0.315, z], { color: '#d23c25', turn: [0, turn, 0], detail: 8 })
   }
-  // Chopsticks resting on the rim.
-  for (const shift of [0, 0.045]) {
-    const [near, far]: [Vec, Vec] = [[-0.02 + shift, 0.322, 0.14 + shift * 0.3], [0.33 + shift * 0.8, 0.47, -0.16 + shift]]
-    kit.rod(clay, [near, far], 0.0095, { color: '#a4672f' })
-    const at = (t: number): Vec => [near[0] + (far[0] - near[0]) * t, near[1] + (far[1] - near[1]) * t, near[2] + (far[2] - near[2]) * t]
-    kit.rod(glaze, [at(0.84), at(0.95)], 0.0112, { color: '#b63a26' })
-  }
 }
 
 function addPhin(kit: Kit, paints: Paints): void {
   const { clay, glaze, metal, glass } = paints
   const steel = '#dddcd4'
   // From the bottom: condensed milk, where it mixes, coffee.
-  kit.column(glaze, [0.119, 0.114, 0.052], [0, BASE_TOP + 0.012, 0], { color: '#f6e6c4', sides: 28 })
-  kit.column(glaze, [0.122, 0.119, 0.02], [0, 0.142, 0], { color: '#b9814f', sides: 28 })
-  kit.column(glaze, [0.133, 0.122, 0.112], [0, 0.162, 0], { color: '#4a2715', sides: 28 })
+  kit.withoutShadow(() => {
+    kit.column(glaze, [0.119, 0.114, 0.052], [0, BASE_TOP + 0.012, 0], { color: '#f6e6c4', sides: 28, isOpen: true })
+    kit.column(glaze, [0.122, 0.119, 0.02], [0, 0.142, 0], { color: '#b9814f', sides: 28, isOpen: true })
+    kit.column(glaze, [0.133, 0.122, 0.112], [0, 0.162, 0], { color: '#4a2715', sides: 28 })
+    kit.ring(glaze, 0.15, 0.0045, [0, 0.331, 0], { color: '#eef8f4', turn: [Math.PI / 2, 0, 0], sides: 36 })
+  })
   for (const [x, z, turn] of [[0.05, 0.05, 0.4], [-0.055, 0.03, 1.1], [0.0, -0.06, 0.1]]) {
     kit.box(glaze, [0.07, 0.07, 0.07], [x, 0.225, z], { color: '#c79b76', soft: 0.012, turn: [0.3, turn, 0.2] })
   }
@@ -310,7 +320,6 @@ function addPhin(kit: Kit, paints: Paints): void {
     [0, 0, 0],
     { color: '#eaf6f2', sides: 36 },
   )
-  kit.ring(glaze, 0.15, 0.0045, [0, 0.331, 0], { color: '#eef8f4', turn: [Math.PI / 2, 0, 0], sides: 36 })
   // The filter: saucer, cup with two ears, lid with a knob.
   kit.turned(metal, [[0, 0.335], [0.165, 0.335], [0.196, 0.348], [0.2, 0.356], [0.194, 0.358], [0.162, 0.346], [0, 0.346]], [0, 0, 0], { color: steel, sides: 40 })
   kit.turned(metal, [[0.106, 0.346], [0.109, 0.36], [0.113, 0.4], [0.118, 0.404], [0.118, 0.41], [0.114, 0.414], [0.12, 0.505], [0.127, 0.51], [0.127, 0.518]], [0, 0, 0], { color: steel, sides: 36 })
@@ -335,11 +344,12 @@ function addDragon(kit: Kit, paints: Paints): void {
   }
   // The tail tapers as it curls up beside the body.
   const tail: Vec[] = [[0.06, 0.125, -0.09], [0.13, 0.112, -0.115], [0.185, 0.118, -0.09], [0.218, 0.155, -0.05], [0.222, 0.205, -0.02], [0.2, 0.25, -0.01]]
-  for (let i = 0; i < 26; i++) {
-    const t = (i / 25) * (tail.length - 1)
+  const beads = kit.steps(0.44, 26)
+  for (let i = 0; i < beads; i++) {
+    const t = (i / (beads - 1)) * (tail.length - 1)
     const [a, b] = [tail[Math.floor(t)], tail[Math.min(Math.floor(t) + 1, tail.length - 1)]]
     const mix = t % 1
-    kit.ball(metal, 0.047 - i * 0.00125, [0, 1, 2].map((axis) => a[axis] + (b[axis] - a[axis]) * mix) as unknown as Vec, { color: bronze, detail: 10 })
+    kit.ball(metal, 0.047 - (i / (beads - 1)) * 0.031, [0, 1, 2].map((axis) => a[axis] + (b[axis] - a[axis]) * mix) as unknown as Vec, { color: bronze, detail: 10 })
   }
   for (const [x, y, lean] of [[0.2, 0.3, 0.15], [0.225, 0.285, -0.55], [0.172, 0.285, 0.75]]) {
     kit.column(clay, [0.002, 0.02, 0.075], [x, y - 0.03, -0.01], { color: teal, turn: [0, 0, lean], sides: 8 })
@@ -366,7 +376,7 @@ function addDragon(kit: Kit, paints: Paints): void {
   // Mane, from the forehead down the back.
   for (const [y, z, size, lean] of [[0.62, 0.0, 0.085, 0.15], [0.6, -0.06, 0.095, -0.5], [0.545, -0.11, 0.1, -1], [0.475, -0.125, 0.095, -1.35], [0.4, -0.12, 0.085, -1.5], [0.325, -0.125, 0.075, -1.5], [0.255, -0.125, 0.065, -1.6]]) {
     for (const x of [-0.045, 0, 0.045]) {
-      kit.put(clay, new CylinderGeometry(0.002, size * 0.3, size, 7).translate(0, size * 0.35, 0), [x, y, z], {
+      kit.put(clay, new CylinderGeometry(0, size * 0.3, size, 7, 1, true).translate(0, size * 0.35, 0), [x, y, z], {
         color: x === 0 ? '#5d9880' : teal,
         turn: [lean, 0, -x * 9],
       })
@@ -399,7 +409,7 @@ function addCyclo(kit: Kit, paints: Paints): void {
   const shell = new Shape()
   shell.absarc(0, 0, radius, from, to, false)
   shell.absarc(0, 0, radius - 0.012, to, from, true)
-  kit.sheet(clay, shell, 0.27, [-0.135, hinge[1], hinge[2]], { color: teal, upright: true, turn: [0, Math.PI / 2, 0], curve: 26 })
+  kit.sheet(clay, shell, 0.27, [-0.135, hinge[1], hinge[2]], { color: teal, upright: true, turn: [0, Math.PI / 2, 0], curve: kit.arc(radius, to - from) })
   for (let i = 0; i < 5; i++) {
     const angle = from + ((to - from) * i) / 4
     const [y, z] = [hinge[1] + Math.sin(angle) * (radius + 0.002), hinge[2] - Math.cos(angle) * (radius + 0.002)]
@@ -409,7 +419,7 @@ function addCyclo(kit: Kit, paints: Paints): void {
   for (const side of [-1, 1]) {
     const cheek = new Shape()
     cheek.moveTo(0, 0).absarc(0, 0, radius - 0.006, 1.6, to, false)
-    kit.sheet(clay, cheek, 0.008, [side * 0.132 - 0.004, hinge[1], hinge[2]], { color: '#5fae9f', upright: true, turn: [0, Math.PI / 2, 0], curve: 16 })
+    kit.sheet(clay, cheek, 0.008, [side * 0.132 - 0.004, hinge[1], hinge[2]], { color: '#5fae9f', upright: true, turn: [0, Math.PI / 2, 0], curve: kit.arc(radius, to - 1.6) })
     kit.ball(metal, 0.014, [side * 0.142, hinge[1], hinge[2]], { color: '#e0b565', detail: 8 })
   }
   // The driver sits behind and steers by the back of the bench.
@@ -428,22 +438,22 @@ function addCyclo(kit: Kit, paints: Paints): void {
 // its tile. Its back, on the near sides of the board, is towards the name and has to stay low; see the test.
 
 /** Chỉ đất: a low painted fence around the plot, and a small board. */
-export function buildLot(paints: Paints, { primary, accent }: TokenInk): Group {
-  const kit = new Kit()
+export function buildLot(paints: Paints, { primary, accent }: TokenInk, tolerance?: number): Group {
+  const kit = new Kit(tolerance)
   const { clay } = paints
   const [w, d] = [0.42, 0.135]
   const post = (x: number, z: number) => {
-    kit.box(clay, [0.026, 0.1, 0.026], [x, 0, z], { color: accent, soft: 0.004 })
+    kit.box(clay, [0.026, 0.1, 0.026], [x, 0, z], { color: accent, only: WALLS })
     kit.column(clay, [0.002, 0.018, 0.016], [x, 0.1, z], { color: accent, sides: 4, turn: [0, Math.PI / 4, 0] })
   }
   for (const z of [-d, d]) for (const x of [-w, -w / 2, 0, w / 2, w]) post(x, z)
   for (const y of [0.028, 0.066]) {
-    for (const z of [-d, d]) kit.box(clay, [2 * w, 0.022, 0.012], [0, y, z], { color: primary, soft: 0 })
-    for (const x of [-w, w]) kit.box(clay, [0.012, 0.022, 2 * d], [x, y, 0], { color: primary, soft: 0 })
+    for (const z of [-d, d]) kit.box(clay, [2 * w, 0.022, 0.012], [0, y, z], { color: primary, only: [TOP, FRONT, BACK] })
+    for (const x of [-w, w]) kit.box(clay, [0.012, 0.022, 2 * d], [x, y, 0], { color: primary, only: [TOP, RIGHT, LEFT] })
   }
   kit.box(clay, [0.03, 0.2, 0.024], [0, 0, 0], { color: '#7a5330', soft: 0.004 })
   kit.box(clay, [0.37, 0.205, 0.026], [0, 0.13, 0], { color: accent, soft: 0.01 })
-  kit.box(clay, [0.332, 0.167, 0.03], [0, 0.149, 0.004], { color: primary, soft: 0.006 })
+  kit.box(clay, [0.332, 0.167, 0.03], [0, 0.149, 0.004], { color: primary, only: [FRONT] })
   const home = new Shape()
   home.moveTo(-0.046, -0.052).lineTo(0.046, -0.052).lineTo(0.046, 0.004).lineTo(0.072, 0.004).lineTo(0, 0.062).lineTo(-0.072, 0.004).lineTo(-0.046, 0.004)
   kit.sheet(clay, home, 0.006, [0, 0.231, 0.019], { color: '#fffaf0', upright: true })
@@ -471,9 +481,16 @@ export function buildSalePost(paints: Paints): Group {
 const BASE_HEIGHT = 0.036
 
 /** Đế: a slab in the owner's color, on which everything that `work` adds stands. A file called `name` replaces all but the slab. */
-function onBase(paints: Paints, { primary }: TokenInk, name: ModelName, [width, height]: readonly [number, number], work: (kit: Kit) => void): Group {
-  const kit = new Kit()
-  kit.box(paints.clay, [width, 0.04, 0.33], [0, 0, 0], { color: primary, soft: 0.012 })
+function onBase(
+  paints: Paints,
+  { primary }: TokenInk,
+  tolerance: number | undefined,
+  name: ModelName,
+  [width, height]: readonly [number, number],
+  work: (kit: Kit) => void,
+): Group {
+  const kit = new Kit(tolerance)
+  kit.box(paints.clay, [width, 0.04, 0.33], [0, 0, 0], { color: primary, soft: 0.012, isMound: true })
   const model = modelOf(name, [width - 0.06, height, 0.3], primary, 0.35)
   return topped(kit, model, BASE_HEIGHT, () => kit.within([0, BASE_HEIGHT, 0], 0, 1, () => work(kit)))
 }
@@ -484,18 +501,20 @@ const PLINTH = '#cdbb95'
 
 /** A window between two open shutters. `at` is the middle of the sill. */
 function addWindow(kit: Kit, paints: Paints, { primary }: TokenInk, [x, y, z]: Vec, [w, h]: readonly [number, number]): void {
-  kit.box(paints.clay, [w, h, 0.01], [x, y, z], { color: '#33291f', soft: 0 })
-  kit.box(paints.clay, [0.005, h, 0.013], [x, y, z], { color: PLASTER, soft: 0 })
+  const only = [FRONT]
+  kit.box(paints.clay, [w, h, 0.01], [x, y, z], { color: '#33291f', only })
+  kit.box(paints.clay, [0.005, h, 0.013], [x, y, z], { color: PLASTER, only })
   for (const side of [-1, 1]) {
-    kit.box(paints.clay, [w * 0.52, h + 0.008, 0.012], [x + side * w * 0.77, y - 0.004, z + 0.004], { color: primary, soft: 0 })
+    kit.box(paints.clay, [w * 0.52, h + 0.008, 0.012], [x + side * w * 0.77, y - 0.004, z + 0.004], { color: primary, only: [RIGHT, LEFT, FRONT] })
   }
-  kit.box(paints.clay, [w * 2.1, 0.01, 0.022], [x, y - 0.012, z + 0.004], { color: primary, soft: 0 })
+  kit.box(paints.clay, [w * 2.1, 0.01, 0.022], [x, y - 0.012, z + 0.004], { color: primary, only: [TOP, FRONT] })
 }
 
 function addDoor(kit: Kit, paints: Paints, { primary }: TokenInk, [x, y, z]: Vec, [w, h]: readonly [number, number]): void {
-  kit.box(paints.clay, [w + 0.028, h + 0.015, 0.01], [x, y, z], { color: primary, soft: 0 })
-  kit.box(paints.clay, [w, h, 0.014], [x, y, z], { color: '#7a4522', soft: 0 })
-  kit.box(paints.clay, [0.004, h - 0.008, 0.016], [x, y, z], { color: '#3f2110', soft: 0 })
+  const only = [FRONT]
+  kit.box(paints.clay, [w + 0.028, h + 0.015, 0.01], [x, y, z], { color: primary, only })
+  kit.box(paints.clay, [w, h, 0.014], [x, y, z], { color: '#7a4522', only })
+  kit.box(paints.clay, [0.004, h - 0.008, 0.016], [x, y, z], { color: '#3f2110', only })
 }
 
 /** Mái hiên: striped cloth over a door or a shop window. `at` is the middle of its upper edge. */
@@ -504,7 +523,7 @@ function addAwning(kit: Kit, paints: Paints, { primary, accent }: TokenInk, [x, 
   const step = width / count
   for (let i = 0; i < count; i++) {
     const at: Vec = [x + (i - (count - 1) / 2) * step, y - reach * 0.21, z + reach * 0.43]
-    kit.box(paints.clay, [step, 0.008, reach], at, { color: i % 2 ? accent : primary, soft: 0, turn: [0.42, 0, 0] })
+    kit.box(paints.clay, [step, 0.008, reach], at, { color: i % 2 ? accent : primary, only: [TOP, FRONT], turn: [0.42, 0, 0] })
   }
 }
 
@@ -516,8 +535,8 @@ function addGables(kit: Kit, paints: Paints, [width, rise, depth]: Vec, [x, y, z
 }
 
 /** Cấp 1: one storey under a tiled roof. */
-export const buildHouse = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 'house-lv1', [0.54, 0.34], (kit) => {
+export const buildHouse = (paints: Paints, ink: TokenInk, tolerance?: number): Group =>
+  onBase(paints, ink, tolerance, 'house-lv1', [0.54, 0.34], (kit) => {
     const { clay } = paints
     const [height, front] = [0.17, 0.115]
     kit.box(clay, [0.4, height, 0.22], [0, 0, 0], { color: WALL, soft: 0.008 })
@@ -530,8 +549,8 @@ export const buildHouse = (paints: Paints, ink: TokenInk): Group =>
   })
 
 /** Cấp 2: a villa of two storeys, one wing towards the street and a tiled porch next to it. */
-export const buildVilla = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 'house-lv2', [0.76, 0.44], (kit) => {
+export const buildVilla = (paints: Paints, ink: TokenInk, tolerance?: number): Group =>
+  onBase(paints, ink, tolerance, 'house-lv2', [0.76, 0.44], (kit) => {
     const { clay } = paints
     const [ground, height] = [0.15, 0.284]
     const [back, front, wing] = [-0.02, 0.08, 0.13]
@@ -540,15 +559,15 @@ export const buildVilla = (paints: Paints, ink: TokenInk): Group =>
     kit.box(clay, [0.24, height, 0.25], [-0.19, 0.01, 0], { color: WALL, soft: 0.008 })
     // The line between the storeys, and the one under the roof.
     for (const y of [ground, height - 0.008]) {
-      kit.box(clay, [0.632, 0.016, 0.212], [0, y, back], { color: ink.accent, soft: 0 })
-      kit.box(clay, [0.252, 0.016, 0.262], [-0.19, y, 0], { color: ink.accent, soft: 0 })
+      kit.box(clay, [0.632, 0.016, 0.212], [0, y, back], { color: ink.accent, only: WALLS })
+      kit.box(clay, [0.252, 0.016, 0.262], [-0.19, y, 0], { color: ink.accent, only: WALLS })
     }
     addWindow(kit, paints, ink, [-0.19, 0.055, wing - 0.004], [0.06, 0.07])
     addWindow(kit, paints, ink, [-0.19, 0.188, wing - 0.004], [0.06, 0.068])
     for (const x of [0.03, 0.21]) addWindow(kit, paints, ink, [x, 0.188, front], [0.056, 0.068])
     addDoor(kit, paints, ink, [0.03, 0.02, front + 0.002], [0.076, 0.1])
     addWindow(kit, paints, ink, [0.21, 0.055, front], [0.056, 0.065])
-    for (const x of [-0.04, 0.125, 0.3]) kit.column(clay, [0.0125, 0.0145, 0.115], [x, 0.02, 0.145], { color: PLASTER, sides: 10 })
+    for (const x of [-0.04, 0.125, 0.3]) kit.column(clay, [0.0125, 0.0145, 0.115], [x, 0.02, 0.145], { color: PLASTER, sides: 10, isOpen: true })
     kit.box(clay, [0.375, 0.014, 0.018], [0.13, 0.128, 0.145], { color: PLASTER, soft: 0 })
     const porch = new BoxGeometry(0.41, 0.014, 0.12)
     const { uv } = porch.attributes
@@ -565,8 +584,8 @@ export const buildVilla = (paints: Paints, ink: TokenInk): Group =>
   })
 
 /** Cấp 3: a grand hotel, three storeys under three tiers of swept roofs, the upper ones closer to the front. */
-export const buildHotel = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 'hotel-lv3', [0.92, 0.54], (kit) => {
+export const buildHotel = (paints: Paints, ink: TokenInk, tolerance?: number): Group =>
+  onBase(paints, ink, tolerance, 'hotel-lv3', [0.92, 0.54], (kit) => {
     const { clay, wall, glaze, metal } = paints
     const [cream, stone, glass, gold] = ['#fff3d8', '#d6c7a6', '#5e93a3', '#e8b64a']
     const color = ink.roof
@@ -576,15 +595,15 @@ export const buildHotel = (paints: Paints, ink: TokenInk): Group =>
     kit.box(wall, [0.54, 0.11, 0.15], [0, 0.17, 0.015], { color: cream, soft: 0.008 })
     kit.box(wall, [0.36, 0.1, 0.12], [0, 0.285, 0.06], { color: cream, soft: 0.008 })
     for (const x of [-0.36, -0.235, -0.115, 0.115, 0.235, 0.36]) {
-      kit.column(glaze, [0.0145, 0.016, 0.12], [x, 0.03, 0.125], { color: ink.primary, sides: 10 })
+      kit.column(glaze, [0.0145, 0.016, 0.12], [x, 0.03, 0.125], { color: ink.primary, sides: 10, isOpen: true })
       kit.column(clay, [0.02, 0.022, 0.014], [x, 0.03, 0.125], { color: stone, sides: 10 })
     }
     addDoor(kit, paints, ink, [0, 0.03, 0.077], [0.13, 0.092])
     const panes = (count: number, step: number, y: number, z: number, [w, h]: readonly [number, number]) => {
       for (let i = 0; i < count; i++) {
         const x = (i - (count - 1) / 2) * step
-        kit.box(clay, [w + 0.02, h + 0.02, 0.012], [x, y - 0.01, z], { color: ink.primary, soft: 0 })
-        kit.box(glaze, [w, h, 0.015], [x, y, z], { color: glass, soft: 0 })
+        kit.box(clay, [w + 0.02, h + 0.02, 0.012], [x, y - 0.01, z], { color: ink.primary, only: [FRONT] })
+        kit.box(glaze, [w, h, 0.015], [x, y, z], { color: glass, only: [FRONT] })
       }
     }
     for (const side of [-1, 1]) {
@@ -599,12 +618,12 @@ export const buildHotel = (paints: Paints, ink: TokenInk): Group =>
     sweptRoof(kit, paints, [0.54, 0.115, 0.23], [0, 0.38, 0.065], { rows: 22, lift: 0.028, ridge: 0.6, color })
     // Five stars over the entrance.
     kit.box(clay, [0.33, 0.06, 0.016], [0, 0.166, 0.162], { color: mixed(ink.primary, '#1c0f06', 0.45), soft: 0, turn: [-0.35, 0, 0] })
-    for (let i = -2; i <= 2; i++) kit.sheet(metal, star(0.026), 0.008, [i * 0.06, 0.195, 0.167], { color: '#ffd76a', upright: true, turn: [-0.35, 0, 0] })
+    for (let i = -2; i <= 2; i++) kit.put(metal, new ShapeGeometry(star(0.026)), [i * 0.06, 0.195, 0.175], { color: '#ffd76a', turn: [-0.35, 0, 0] })
     kit.ball(metal, [0.022, 0.03, 0.022], [0, 0.515, 0.065], { color: gold, detail: 10 })
   })
 
-/** The tower's bundle of square tubes, each ending at its own height. `height` is that of the tallest. */
-export function addLandmark81(kit: Kit, paints: Paints, height: number, width: number): void {
+/** The tower's bundle of square tubes, each ending at its own height. `height` is that of the tallest, which has so many `storeys`. */
+export function addLandmark81(kit: Kit, paints: Paints, height: number, width: number, storeys = 22): void {
   const { clay, glaze, metal } = paints
   const step = width / 5
   const HEIGHTS = [
@@ -619,13 +638,19 @@ export function addLandmark81(kit: Kit, paints: Paints, height: number, width: n
   for (const [row, line] of HEIGHTS.entries()) {
     for (const [column, share] of line.entries()) {
       const [x, z, h] = [(column - 2) * step, (row - 2) * step, share * height]
-      kit.box(glaze, [step * 0.97, h, step * 0.97], [x, 0.03, z], { color: (row + column) % 2 ? '#6f9db3' : '#8ab3c4', soft: step * 0.05 })
+      // A side that a taller neighbor covers cannot be seen.
+      const covers = [[RIGHT, line[column + 1]], [LEFT, line[column - 1]], [FRONT, HEIGHTS[row + 1]?.[column]], [BACK, HEIGHTS[row - 1]?.[column]]]
+      const open = (up: number) => covers.flatMap(([side, neighbor = 0]) => (neighbor * height < up ? [side!] : []))
+      kit.box(glaze, [step * 0.97, h, step * 0.97], [x, 0.03, z], { color: (row + column) % 2 ? '#6f9db3' : '#8ab3c4', only: [TOP, ...open(h)] })
       // Pale floor lines, close enough together to look like storeys.
-      const floors = Math.max(Math.round((h / height) * 22), 3)
-      const line = height * 0.0045
-      for (let i = 1; i <= floors; i++) {
-        kit.box(clay, [step, line, step], [x, 0.03 + (h * i) / floors - line * 0.8, z], { color: '#f3efe2', soft: 0 })
-      }
+      const floors = Math.max(Math.round((h / height) * storeys), 3)
+      const thickness = height * 0.0045
+      kit.withoutShadow(() => {
+        for (let i = 1; i <= floors; i++) {
+          const up = (h * i) / floors
+          kit.box(clay, [step, thickness, step], [x, 0.03 + up - thickness * 0.8, z], { color: '#f3efe2', only: i < floors ? open(up) : [TOP, ...open(up)] })
+        }
+      })
     }
   }
   kit.column(metal, [step * 0.1, step * 0.3, height * 0.1], [0, height + 0.02, 0], { color: '#cfd6d6', sides: 8 })
@@ -633,14 +658,14 @@ export function addLandmark81(kit: Kit, paints: Paints, height: number, width: n
 }
 
 /** The hotel of the tile that bears the tower's name: the tower above a shopping arcade. */
-export const buildLandmarkHotel = (paints: Paints, ink: TokenInk): Group =>
-  onBase(paints, ink, 'landmark81', [0.86, 0.6], (kit) => {
+export const buildLandmarkHotel = (paints: Paints, ink: TokenInk, tolerance?: number): Group =>
+  onBase(paints, ink, tolerance, 'landmark81', [0.86, 0.6], (kit) => {
     const { clay, glaze } = paints
     kit.box(clay, [0.78, 0.09, 0.24], [0, 0, 0], { color: WALL, soft: 0.01 })
-    for (let i = 0; i < 6; i++) kit.box(glaze, [0.1, 0.055, 0.012], [(i - 2.5) * 0.122, 0.012, 0.12], { color: '#5e93a3', soft: 0 })
+    for (let i = 0; i < 6; i++) kit.box(glaze, [0.1, 0.055, 0.012], [(i - 2.5) * 0.122, 0.012, 0.12], { color: '#5e93a3', only: [FRONT] })
     kit.box(clay, [0.82, 0.026, 0.27], [0, 0.088, 0], { color: ink.roof, soft: 0.006 })
     addAwning(kit, paints, ink, [0, 0.086, 0.126], 0.76, 0.05)
-    kit.within([0, 0, 0.035], 0, 1, () => addLandmark81(kit, paints, 0.47, 0.2))
+    kit.within([0, 0, 0.035], 0, 1, () => addLandmark81(kit, paints, 0.47, 0.2, 14))
   })
 
 // ---------- Marks on a tile ----------
@@ -683,7 +708,7 @@ export function buildMonopolyTrim(paints: Paints, isLeftOpen: boolean, isRightOp
     kit.box(paints.metal, [right - left, 0.045, size], [(left + right) / 2, 0, side * z], { color, soft: 0.014 })
     if (side < 0 ? isLeftOpen : isRightOpen) continue
     kit.box(paints.metal, [size, 0.045, 2 * z], [side * x, 0, 0], { color, soft: 0.014 })
-    for (const end of [-z, z]) kit.ball(paints.metal, [0.052, 0.034, 0.052], [side * x, 0.045, end], { color: '#ffdc7d', detail: 10 })
+    for (const end of [-z, z]) kit.ball(paints.metal, [0.052, 0.034, 0.052], [side * x, 0.045, end], { color: '#ffdc7d', detail: 10, isMound: true })
   }
   return kit.build()
 }
@@ -770,7 +795,7 @@ export function buildClock(paints: Paints): { root: Group; write: ReturnType<typ
     }
   }
   kit.add(board, [0, middle, 0], [-tilt, 0, 0])
-  const root = kit.build()
+  const root = kit.build(0)
   const { map, write } = clockFace(w / h)
   const face = new Mesh(new PlaneGeometry(w, h), new MeshStandardMaterial({ map, roughness: 0.9 }))
   face.receiveShadow = true
@@ -791,9 +816,9 @@ export function buildSelection(isCorner: boolean, grow = 0.03): Mesh {
     path.absarc(x - radius, -y + radius, radius, Math.PI * 1.5, Math.PI * 2, false)
     return path
   }
-  const ring = new Shape(outline(0, 0.1).getPoints())
+  const ring = new Shape(outline(0, 0.1).getPoints(2))
   ring.holes.push(outline(0.065, 0.06))
-  return new Mesh(cutSheet(ring, 0.05, { bevel: 0.012 }), new MeshBasicMaterial({ color: '#ffd257' }))
+  return new Mesh(cutSheet(ring, 0.05, { bevel: 0.012, curve: 2 }), new MeshBasicMaterial({ color: '#ffd257' }))
 }
 
 // ---------- Dice ----------
@@ -807,7 +832,7 @@ export type DieModel = Mesh<BufferGeometry, MeshStandardMaterial>
 export function buildDice(): DieModel[] {
   const material = new MeshStandardMaterial({ ...diceFaces(), metalness: 1, bumpScale: 3 })
   return [0, 1].map(() => {
-    const shape = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 5, DIE_ROUNDING)
+    const shape = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 2, DIE_ROUNDING)
     const { uv } = shape.attributes
     // Sides in three's order: right, left, top, bottom, front, back.
     const values = [3, 4, 1, 6, 2, 5]

@@ -6,6 +6,7 @@ import { DICE_MS, SPOTLIGHT_MS } from '../network/pace'
 import { RAIL_Y, SEA_Y } from './boardBuilder'
 import { Callouts } from './callouts'
 import { DiceCup } from './dice'
+import { CLOSE_UP } from './kit'
 import { LandingGhost } from './landingGhost'
 import {
   AIM_MS,
@@ -79,6 +80,9 @@ interface Drop {
 export class Pieces {
   /** In the board's own coordinates. */
   readonly root = new Group()
+  private readonly paints: Paints
+  /** Those of the seats. */
+  private readonly inks: readonly TokenInk[]
   private readonly models: ReturnType<typeof castModels>
   private readonly figures: Figure[]
   readonly cup: DiceCup
@@ -103,7 +107,9 @@ export class Pieces {
 
   constructor(paints: Paints, state: GameState, pixelsPerTile: number) {
     this.pixelsPerTile = pixelsPerTile
-    this.models = castModels(paints, state.players.map(({ token }) => TOKEN_INK[token]))
+    this.paints = paints
+    this.inks = state.players.map(({ token }) => TOKEN_INK[token])
+    this.models = castModels(paints, this.inks)
     // Out of sight, yet cleaned up with everything else in the scene.
     const { landing: _, ...models } = this.models
     const store = new Group().add(...Object.values(models).flat(2))
@@ -165,9 +171,9 @@ export class Pieces {
     this.isFirst = false
   }
 
-  /** What `lookOf` numbers, in the color of a seat. */
+  /** What `lookOf` numbers, in the color of a seat, and made for a picture of its own. To be cleaned up by the caller. */
   sitesOf(seat: number): Group[] {
-    return this.models.sites[seat].map((site) => site.clone())
+    return SITES.map((build) => build(this.paints, this.inks[seat], CLOSE_UP))
   }
 
   /** Leaves only the tiles in the light that can be picked. To be told after every `sync`. */
@@ -380,10 +386,12 @@ function openSides(index: number): number {
   return isKin(index - next) + 2 * isKin(index + next)
 }
 
+const SITES = [buildLot, buildHouse, buildVilla, buildHotel, buildLandmarkHotel]
+
 /** One of each; the board gets copies, which share shapes and paints with these. `inks` are those of the seats. */
 const castModels = (paints: Paints, inks: readonly TokenInk[], dust = buildDust()) => ({
   /** By seat and look. */
-  sites: inks.map((ink) => [buildLot, buildHouse, buildVilla, buildHotel, buildLandmarkHotel].map((build) => build(paints, ink))),
+  sites: inks.map((ink) => SITES.map((build) => build(paints, ink))),
   marks: inks.map((ink) => buildOwnerMark(paints, ink)),
   trims: [0, 1, 2, 3].map((open) => buildMonopolyTrim(paints, (open & 1) > 0, (open & 2) > 0)),
   face: buildFace(paperGrain()),

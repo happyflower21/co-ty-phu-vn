@@ -1,6 +1,6 @@
 import { MeshStandardMaterial, type MeshStandardMaterialParameters } from 'three'
 import type { Arena } from './print'
-import { ARENA_SURFACES, limewash, oak, roofTiles } from './textures'
+import { ARENA_SURFACES, coinEdges, limewash, oak, roofTiles } from './textures'
 
 export type Paints = ReturnType<typeof mixPaints>
 
@@ -37,6 +37,8 @@ export function mixPaints(arena: Arena = 'OAK') {
     cotton: paint({ roughness: 1, emissive: '#e4ecec', emissiveIntensity: 0.42 }),
     /** Brass, copper, steel and gold, told apart by color. */
     metal: paint({ roughness: 0.36, metalness: 0.7 }),
+    /** The outside of a stack of coins. */
+    coins: paint({ map: coinEdges(), roughness: 0.36, metalness: 0.7 }),
     oak: plainOak,
     wall: paint({ ...limewash(), bumpScale: 0.8 }),
     roof: paint({ ...roofTiles(), bumpScale: 2.4 }),

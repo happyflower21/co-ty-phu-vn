@@ -9,13 +9,16 @@ import {
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
+  IcosahedronGeometry,
   LatheGeometry,
   MathUtils,
   Matrix4,
   Mesh,
+  OctahedronGeometry,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
+  Triangle,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -33,6 +36,10 @@ interface Look {
   color?: string
   /** Euler angles. */
   turn?: Vec
+  /** Lies or stands on something, so that only its upper part can be seen. */
+  isMound?: boolean
+  /** Only throws a shadow, for something that is drawn elsewhere. */
+  isShade?: boolean
 }
 
 interface Cut {
@@ -48,14 +55,14 @@ interface Cut {
  * A flat shape cut out of a sheet. It lies on the ground with the shape's y axis pointing away from
  * the viewer, or stands upright facing them.
  */
-export function cutSheet(shape: Shape, thickness: number, { bevel = 0, grow = 0, curve = 10, upright }: Cut = {}): BufferGeometry {
+export function cutSheet(shape: Shape, thickness: number, { bevel = 0, grow = 0, curve = 6, upright }: Cut = {}): BufferGeometry {
   const cut = new ExtrudeGeometry(shape, {
     depth: thickness - 2 * bevel,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelOffset: grow - bevel,
-    bevelSegments: 2,
+    bevelSegments: 1,
     curveSegments: curve,
   })
   cut.translate(0, 0, bevel)
@@ -79,40 +86,90 @@ export const mixed = (color: string, other: string, share: number): string =>
 
 const UP = new Vector3(0, 1, 0)
 
-/** Which part of a shape throws a shadow: that many of its corners, counted from the first one. */
-export const castingOf = ({ index, userData }: BufferGeometry): number => userData.casting ?? index!.count
+/**
+ * How far a curve may be from the true one, in the units of the board. In the default view, this is half a pixel.
+ * What is only seen from further away can do with more, and what is looked at closely needs less.
+ */
+const TOLERANCE = 0.006
+/** For whatever fills a picture of its own. */
+export const CLOSE_UP = 0.001
 
-/** A mesh that only draws that part into the shadow map. Copies of it do the same. */
+/** The sides of a box, in three's order. */
+const BOTTOM = 3
+export const [RIGHT, LEFT, TOP, FRONT, BACK] = [0, 1, 2, 4, 5]
+/** All around, but neither above nor below. */
+export const WALLS = [RIGHT, LEFT, FRONT, BACK]
+
+/** Nobody can look at the table from below, so whatever faces down like this is never seen. */
+const DOWN = -0.97
+/** The same for the upper part of a mound. */
+const MOUND = -0.35
+
+/** Where the sun is, seen from the middle of the board. */
+export const SUNS = { day: [-11, 17, 9], dusk: [-14, 11.5, 8] } as const satisfies Record<string, Vec>
+/** It shines on whatever faces up like this at any time, no matter which way a model is turned. */
+const LIT = 0.9
+
+/**
+ * Leaves out all triangles that face down more than `limit`, and those that have no size at all. The others are sorted:
+ * first those that are only there for the shadow, then those that are seen as well, and last those without a shadow.
+ * Shadows are drawn with the sides that the sun does not shine on. `suns`: the ways to it, for what never turns.
+ */
+export function prune(shape: BufferGeometry, limit = DOWN, isCasting = false, suns?: readonly Vector3[]): void {
+  const { index, attributes: { position } } = shape
+  const corner = (i: number) => (index ? index.getX(i) : i)
+  const [triangle, normal] = [new Triangle(), new Vector3()]
+  const [hidden, both, seen]: number[][] = [[], [], []]
+  for (let i = 0; i < (index ?? position).count; i += 3) {
+    const corners = [corner(i), corner(i + 1), corner(i + 2)] as const
+    triangle.setFromAttributeAndIndices(position, ...corners).getNormal(normal)
+    if (normal.lengthSq() === 0) continue
+    const isLit = suns ? suns.every((sun) => normal.dot(sun) > 0.05) : normal.y > LIT
+    const hasShadow = isCasting && !isLit
+    if (normal.y >= limit) (hasShadow ? both : seen).push(...corners)
+    // The lower part of a mound lies on something, and light never gets there.
+    else if (hasShadow && limit !== MOUND) hidden.push(...corners)
+  }
+  shape.setIndex([...hidden, ...both, ...seen])
+  Object.assign(shape.userData, { hidden: hidden.length, casting: hidden.length + both.length })
+}
+
+/** Where `prune` has put what: from 0 to `casting` it throws a shadow, from `hidden` on it is seen. */
+const partsOf = ({ index, userData }: BufferGeometry): { hidden: number; casting: number } => ({ hidden: 0, casting: index!.count, ...userData })
+
+/** A mesh that only draws into the shadow map what belongs there, and into the picture what can be seen. Copies of it do the same. */
 export class Piece extends Mesh<BufferGeometry, Material> {
   override onBeforeShadow(...[, , , , shape]: Parameters<Mesh['onBeforeShadow']>): void {
-    shape.setDrawRange(0, castingOf(shape))
+    shape.setDrawRange(0, partsOf(shape).casting)
   }
 
   override onAfterShadow(...[, , , , shape]: Parameters<Mesh['onAfterShadow']>): void {
-    shape.setDrawRange(0, Infinity)
+    shape.setDrawRange(partsOf(shape).hidden, Infinity)
   }
 }
 
-/** One shape out of many of the same kind, with everything that throws a shadow in front. */
+/** One shape out of many of the same kind, sorted like each of them. */
 export function joined(shapes: BufferGeometry[]): BufferGeometry {
   const whole = mergeGeometries(shapes)
   const { array } = whole.index!
-  const [casting, others]: (typeof array)[][] = [[], []]
-  let from = 0
-  for (const shape of shapes) {
-    const [middle, to] = [from + castingOf(shape), from + shape.index!.count]
-    casting.push(array.subarray(from, middle))
-    others.push(array.subarray(middle, to))
-    from = to
-  }
   const sorted = array.slice()
+  const ends: number[] = []
   let at = 0
-  for (const part of [...casting, ...others]) {
-    sorted.set(part, at)
-    at += part.length
+  for (const part of [0, 1, 2]) {
+    let from = 0
+    for (const shape of shapes) {
+      const { hidden, casting } = partsOf(shape)
+      const { count } = shape.index!
+      const [start, end] = [[0, hidden], [hidden, casting], [casting, count]][part]
+      sorted.set(array.subarray(from + start, from + end), at)
+      at += end - start
+      from += count
+    }
+    ends.push(at)
   }
   whole.index!.array = sorted
-  whole.userData = { casting: casting.reduce((sum, { length }) => sum + length, 0) }
+  whole.userData = { hidden: ends[0], casting: ends[1] }
+  whole.setDrawRange(ends[0], Infinity)
   return whole
 }
 
@@ -123,8 +180,24 @@ export function joined(shapes: BufferGeometry[]): BufferGeometry {
  */
 export class Kit {
   private readonly pieces = new Map<Material, BufferGeometry[]>()
+  readonly tolerance: number
   private frame = new Matrix4()
   private isCasting = true
+
+  constructor(tolerance = TOLERANCE) {
+    this.tolerance = tolerance
+  }
+
+  /** As many as it takes for a circle to look round, but no more than `most`: a pyramid stays one. */
+  private sides(radius: number, most: number, least = 4): number {
+    const flat = this.tolerance / (radius * this.frame.getMaxScaleOnAxis())
+    return Math.min(Math.max(Math.ceil(Math.PI / Math.acos(Math.max(1 - flat, 0))), least), most)
+  }
+
+  /** The same for a part of a circle, which it goes around by `angle`. */
+  arc(radius: number, angle: number): number {
+    return Math.ceil((this.sides(radius, 64) * angle) / (2 * Math.PI))
+  }
 
   /** Whatever `work` adds is moved, turned and scaled as one. */
   within(at: Vec, turn: number, size: number, work: () => void): void {
@@ -144,7 +217,7 @@ export class Kit {
   }
 
   /** Takes over `shape`, which must not be used for anything else. */
-  put(material: Material, shape: BufferGeometry, at: Vec, { color = '#ffffff', turn = [0, 0, 0] }: Look = {}): void {
+  put(material: Material, shape: BufferGeometry, at: Vec, { color = '#ffffff', turn = [0, 0, 0], isMound, isShade }: Look = {}): void {
     const turned = new Quaternion().setFromEuler(new Euler(...turn))
     shape.applyMatrix4(new Matrix4().compose(new Vector3(...at), turned, new Vector3(1, 1, 1)).premultiply(this.frame))
     const { count } = shape.attributes.position
@@ -154,7 +227,10 @@ export class Kit {
     shape.setAttribute('color', new BufferAttribute(colors, 3))
     // Some of three's shapes come without an index, and shapes can only be merged when all are alike.
     if (!shape.index) shape.setIndex(Array.from({ length: count }, (_, i) => i))
-    if (!this.isCasting) shape.userData.casting = 0
+    shape.computeBoundingBox()
+    // The shadow of anything smaller would be lost between two dots of the shadow map.
+    const isTiny = Math.max(...shape.boundingBox!.getSize(new Vector3())) < 25 * this.tolerance
+    Object.assign(shape.userData, { isCasting: this.isCasting && !isTiny, limit: isShade ? Infinity : isMound ? MOUND : DOWN })
     this.of(material).push(shape)
   }
 
@@ -166,10 +242,13 @@ export class Kit {
 
   // `at` is the middle of the underside for blocks and columns, so that things can be stacked.
 
-  box(material: Material, [w, h, d]: Vec, [x, y, z]: Vec, look?: Look & { soft?: number }): void {
+  /** `only`: the sides that can be seen, for what is mostly hidden. Its shadow needs the underside as well. */
+  box(material: Material, [w, h, d]: Vec, [x, y, z]: Vec, look?: Look & { soft?: number; only?: readonly number[] }): void {
     // Rounded edges cost nine times the triangles, so only pieces large enough to show them get any.
-    const soft = Math.min(w, h, d) < 0.025 ? 0 : (look?.soft ?? Math.min(w, h, d) * 0.12)
-    const shape = soft > 0 ? new RoundedBoxGeometry(w, h, d, soft > 0.05 ? 3 : 1, soft) : new BoxGeometry(w, h, d)
+    const soft = look?.only || Math.min(w, h, d) < 0.025 ? 0 : (look?.soft ?? Math.min(w, h, d) * 0.12)
+    const isRound = soft > 4 * this.tolerance
+    const shape = isRound ? new RoundedBoxGeometry(w, h, d, Math.ceil(this.sides(soft, 24) / 10), soft) : new BoxGeometry(w, h, d)
+    if (look?.only) shape.setIndex([...shape.index!.array].filter((_, i) => [...look.only!, this.isCasting && BOTTOM].includes(Math.floor(i / 6))))
     const { perUnit, isBand } = material.userData
     if (perUnit || isBand) {
       // Each side comes with one whole picture on it. Wood should keep its grain instead, and differ
@@ -185,26 +264,34 @@ export class Kit {
     this.put(material, shape, [x, y + h / 2, z], look)
   }
 
+  /** `isOpen`: both ends are out of sight, inside of something else. */
   column(
     material: Material,
     [top, bottom, h]: readonly [topRadius: number, bottomRadius: number, height: number],
     [x, y, z]: Vec,
-    look?: Look & { sides?: number },
+    look?: Look & { sides?: number; isOpen?: boolean },
   ): void {
-    this.put(material, new CylinderGeometry(top, bottom, h, look?.sides ?? 16), [x, y + h / 2, z], look)
+    const sides = this.sides(Math.max(top, bottom), look?.sides ?? 24)
+    this.put(material, new CylinderGeometry(top < this.tolerance ? 0 : top, bottom, h, sides, 1, look?.isOpen), [x, y + h / 2, z], look)
   }
 
   /** `radius` can differ per axis, for eggs and pebbles. */
   ball(material: Material, radius: number | Vec, at: Vec, look?: Look & { detail?: number }): void {
     const [x, y, z] = typeof radius === 'number' ? [radius, radius, radius] : radius
-    const largest = Math.max(x, y, z)
-    const detail = look?.detail ?? (largest < 0.025 ? 7 : largest < 0.06 ? 10 : 14)
-    const shape = new SphereGeometry(1, detail, Math.round(detail * 0.7))
+    // A petal is narrow and a pebble flat: the middle one of the three tells how round either looks.
+    const detail = this.sides([x, y, z].toSorted((a, b) => a - b)[1], look?.detail ?? 24)
+    let shape: BufferGeometry
+    if (detail > 6) shape = new SphereGeometry(1, detail, 2 * Math.ceil(this.sides(y, detail) / 4))
+    else {
+      // For the same number of triangles, these are rounder.
+      shape = detail > 4 ? new IcosahedronGeometry() : new OctahedronGeometry()
+      shape.setAttribute('normal', shape.attributes.position.clone())
+    }
     this.put(material, shape.scale(x, y, z), at, look)
   }
 
   ring(material: Material, radius: number, thickness: number, at: Vec, look?: Look & { sides?: number }): void {
-    this.put(material, new TorusGeometry(radius, thickness, 8, look?.sides ?? 24), at, look)
+    this.put(material, new TorusGeometry(radius, thickness, this.sides(thickness, 8, 3), this.sides(radius, look?.sides ?? 48)), at, look)
   }
 
   /** Turned on a lathe from its outline, bottom to top. */
@@ -215,16 +302,30 @@ export class Kit {
     look?: Look & { sides?: number },
   ): void {
     const points = outline.map(([radius, y]) => new Vector2(radius, y))
-    this.put(material, new LatheGeometry(points, look?.sides ?? 28), at, look)
+    this.put(material, new LatheGeometry(points, this.sides(Math.max(...points.map(({ x }) => x)), look?.sides ?? 96)), at, look)
   }
 
   /** A bent rod through all of `points`. */
   rod(material: Material, points: readonly Vec[], radius: number, look?: Look & { sides?: number; closed?: boolean }): void {
     const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), look?.closed)
-    const steps = points.length === 2 ? 1 : points.length * 4
-    this.put(material, new TubeGeometry(curve, steps, radius, look?.sides ?? 7, look?.closed), [0, 0, 0], look)
-    if (look?.closed) return
-    for (const end of [points[0], points.at(-1)!]) this.ball(material, radius, end, { ...look, detail: 7 })
+    let steps = look?.closed ? points.length : points.length - 1
+    while (steps > 1 && steps < points.length * 4 && this.strays(curve, steps)) steps *= 2
+    this.put(material, new TubeGeometry(curve, steps, radius, this.sides(radius, look?.sides ?? 12, 3), look?.closed), [0, 0, 0], look)
+    // Nobody can look into one as thin as a thread.
+    if (look?.closed || radius * this.frame.getMaxScaleOnAxis() < 3 * this.tolerance) return
+    for (const end of [points[0], points.at(-1)!]) this.ball(material, radius, end, { ...look, detail: Math.min(look?.sides ?? 7, 7) })
+  }
+
+  /** How many straight pieces it takes for a line that bends by `bend` in all. */
+  steps(bend: number, most: number): number {
+    return Math.min(Math.ceil(Math.sqrt((bend * this.frame.getMaxScaleOnAxis()) / this.tolerance)), most)
+  }
+
+  /** Whether that many straight pieces are too few for a curve. */
+  private strays(curve: CatmullRomCurve3, steps: number): boolean {
+    const joints = curve.getSpacedPoints(steps)
+    const most = this.tolerance / this.frame.getMaxScaleOnAxis()
+    return joints.slice(1).some((to, i) => to.clone().add(joints[i]).multiplyScalar(0.5).distanceTo(curve.getPointAt((i + 0.5) / steps)) > most)
   }
 
   /** See `cutSheet`. */
@@ -243,12 +344,14 @@ export class Kit {
     }
   }
 
-  /** One mesh per material. The kit is empty afterwards. */
-  build(): Group {
+  /** One mesh per material. The kit is empty afterwards. `yaw`: which way the model will always be turned in the scene, if it never moves. */
+  build(yaw?: number): Group {
     const model = new Group()
+    const suns = yaw === undefined ? undefined : Object.values(SUNS).map((at) => new Vector3(...at).normalize().applyAxisAngle(UP, -yaw))
     for (const [material, shapes] of this.pieces) {
+      for (const shape of shapes) prune(shape, shape.userData.limit, shape.userData.isCasting, suns)
       const mesh = new Piece(joined(shapes), material)
-      Object.assign(mesh, { castShadow: castingOf(mesh.geometry) > 0, receiveShadow: true })
+      Object.assign(mesh, { castShadow: mesh.geometry.userData.casting > 0, receiveShadow: true })
       model.add(mesh)
     }
     this.pieces.clear()
@@ -303,18 +406,26 @@ export function sweptRoof(
     const short = down * (depth / 2)
     return side % 2 === 0 ? [along * long * reach, y, sign * short * reach] : [sign * long * reach, y, along * short * reach]
   }
-  const [columns, lines] = [12, 6]
-  const slope = (side: number, drop: number, isUnderside: boolean) => {
+  const columns = 2 * kit.steps(0.35 * lift, 6)
+  /** From corner to corner, closer together towards the corners, which is where it bends. */
+  const alongs = Array.from({ length: columns + 1 }, (_, i) => {
+    const t = (i / columns) * 2 - 1
+    return Math.sign(t) * (1 - (1 - Math.abs(t)) ** 1.5)
+  })
+  const steps = Math.max(kit.steps(0.1 * rise + 0.4 * lift, 6), 2)
+  /** `drop`: how far below the tiles. Without `lines`, it is the board along the eaves, which is that high. */
+  const slope = (side: number, drop: number, isUnderside: boolean, lines: number) => {
     const [positions, uvs, index]: [number[], number[], number[]] = [[], [], []]
     const length = side % 2 === 0 ? width : depth
     const height = Math.hypot(rise, side % 2 === 0 ? depth / 2 : (width * (1 - ridge)) / 2)
-    for (let line = 0; line <= lines; line++) {
+    const last = lines || 1
+    for (let line = 0; line <= last; line++) {
       for (let column = 0; column <= columns; column++) {
-        const [along, down] = [(column / columns) * 2 - 1, line / lines]
+        const [along, down] = [alongs[column], lines ? line / lines : 1]
         const [x, y, z] = point(side, along, down)
-        positions.push(x, y - drop, z)
+        positions.push(x, y - (lines ? drop : line * drop), z)
         uvs.push((along * length * rows) / 16, ((1 - down) * height * rows) / 8)
-        if (line === lines || column === columns) continue
+        if (line === last || column === columns) continue
         const a = line * (columns + 1) + column
         const [b, c, d] = [a + 1, a + columns + 1, a + columns + 2]
         const isFlipped = (side === 1 || side === 2) !== isUnderside
@@ -329,37 +440,27 @@ export function sweptRoof(
     return shape
   }
   for (let side = 0; side < 4; side++) {
-    kit.put(paint, slope(side, 0, false), at, look)
-    kit.put(paints.clay, slope(side, thickness, true), at, { color: wood })
+    // The underside throws the shadow for all of it. Bent as well, or it would come out through the tiles.
+    kit.put(paints.clay, slope(side, thickness, true, Math.ceil(steps / 2)), at, { color: wood })
+    kit.withoutShadow(() => {
+      kit.put(paint, slope(side, 0, false, steps), at, look)
+      kit.put(paints.clay, slope(side, thickness * 1.25, false, 0), at, { color: eavesColor })
+    })
   }
-  kit.withoutShadow(() => addRidges(kit, paints, point, [width, rise], at, { thickness, ridge, eavesColor }))
-}
-
-/** Plaster along the edges of such a roof, whose shape is `point`. */
-function addRidges(
-  kit: Kit,
-  paints: Paints,
-  point: (side: number, along: number, down: number) => Vec,
-  [width, rise]: readonly [number, number],
-  at: Vec,
-  { thickness, ridge, eavesColor }: { thickness: number; ridge: number; eavesColor: string },
-): void {
   const shift = ([x, y, z]: Vec): Vec => [x + at[0], y + at[1], z + at[2]]
-  const eaves = [0, 1, 2, 3].flatMap((side) => {
-    const line = Array.from({ length: 9 }, (_, i) => point(side, (i / 4 - 1) * (side === 0 || side === 3 ? 1 : -1), 1))
-    return line.slice(0, -1).map(([x, y, z]) => shift([x, y - thickness / 2, z]))
-  })
-  kit.rod(paints.clay, eaves, thickness * 0.62, { color: eavesColor, closed: true, sides: 5 })
-  for (const side of [0, 2]) {
-    for (const along of [-1, 1]) {
-      // Past the eaves, where the same curve keeps rising: the horn at each corner.
-      const hip = [0, 0.3, 0.6, 0.85, 1, 1.12].map((down) => shift(point(side, along, down)))
-      kit.rod(paints.clay, hip, thickness * 0.55, { color: RIDGE_PLASTER, sides: 6 })
+  kit.withoutShadow(() => {
+    for (const side of [0, 2]) {
+      for (const along of [-1, 1]) {
+        // Past the eaves, where the same curve keeps rising: the horn at each corner.
+        const hip = [0, 0.55, 1.12].map((down) => shift(point(side, along, down)))
+        kit.rod(paints.clay, hip, thickness * 0.55, { color: RIDGE_PLASTER, sides: 4 })
+      }
     }
-  }
-  const end = (ridge * width) / 2
-  kit.rod(paints.clay, [shift([-end, rise * 1.07, 0]), shift([0, rise, 0]), shift([end, rise * 1.07, 0])], thickness * 0.8, {
-    color: RIDGE_PLASTER,
+    const end = (ridge * width) / 2
+    kit.rod(paints.clay, [shift([-end, rise * 1.07, 0]), shift([0, rise, 0]), shift([end, rise * 1.07, 0])], thickness * 0.8, {
+      color: RIDGE_PLASTER,
+      sides: 4,
+    })
   })
 }
 
@@ -386,8 +487,7 @@ export function gableRoof(
     kit.put(paint, plate, [at[0], at[1] + rise / 2, at[2] + (side * depth) / 4], { ...look, turn: [side * tilt, 0, 0] })
   }
   const end = width / 2
-  kit.rod(paints.clay, [[at[0] - end, at[1] + rise, at[2]], [at[0] + end, at[1] + rise, at[2]]], thickness * 0.8, {
-    color: ridge,
-    sides: 6,
-  })
+  kit.withoutShadow(() =>
+    kit.rod(paints.clay, [[at[0] - end, at[1] + rise, at[2]], [at[0] + end, at[1] + rise, at[2]]], thickness * 0.8, { color: ridge, sides: 6, isMound: true }),
+  )
 }

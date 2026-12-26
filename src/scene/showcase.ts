@@ -3,7 +3,7 @@ import type { DiceSet, Token } from '../engine/types'
 import { buildBoard } from './boardBuilder'
 import { Callouts } from './callouts'
 import { DiceCup } from './dice'
-import { Kit } from './kit'
+import { CLOSE_UP, Kit, SUNS } from './kit'
 import { buildFigure } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
 import type { Arena } from './print'
@@ -115,10 +115,10 @@ export class Showcase {
     const before = this.shown
     const { kind } = exhibit
     const paints = kind === 'ARENA' ? mixPaints(exhibit.choice) : this.paints
-    const model = kind === 'ARENA' ? buildBoard(paints, { pixelsPerTile: 128 }) : this.turntable()
+    const model = kind === 'ARENA' ? buildBoard(paints, { pixelsPerTile: 128, isTurning: true }) : this.turntable()
     this.shown = { model, paints, since: performance.now() }
     if (exhibit.kind === 'TOKEN') {
-      const figure = buildFigure(this.paints, exhibit.choice)
+      const figure = buildFigure(this.paints, exhibit.choice, CLOSE_UP)
       figure.scale.setScalar(1.25)
       model.add(figure)
     } else if (exhibit.kind === 'DICE') {
@@ -134,7 +134,7 @@ export class Showcase {
     this.camera.position.y += aim
     this.camera.lookAt(0, aim, 0)
     const reach = kind === 'ARENA' ? 11 : 1.5
-    this.sun.position.set(-11, 17, 9).setLength(reach * 2)
+    this.sun.position.set(...SUNS.day).setLength(reach * 2)
     Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 })
     this.sun.shadow.camera.updateProjectionMatrix()
 
@@ -148,7 +148,7 @@ export class Showcase {
   }
 
   private turntable(): Group {
-    const kit = new Kit()
+    const kit = new Kit(CLOSE_UP)
     kit.turned(this.paints.oak, [[0, -0.2], [0.98, -0.2], [1.02, -0.17], [1.02, -0.06], [0.98, 0], [0, 0]], [0, 0, 0], {
       color: '#d9b184',
       sides: 72,

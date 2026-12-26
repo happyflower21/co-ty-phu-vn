@@ -210,6 +210,19 @@ export function roofTiles(isPale = false): Surface {
   })
 }
 
+/** The outside of one coin in a stack, to be tinted: a bright edge, and the dark line below it. */
+export const coinEdges = (): Texture =>
+  repeating(
+    picture(
+      canvas(4, 32, (g) => {
+        const edge = g.createLinearGradient(0, 0, 0, 32)
+        for (const [at, color] of [[0, '#ffffff'], [0.7, '#d9d0c0'], [0.76, '#5d4a30'], [1, '#4a3a24']] as const) edge.addColorStop(at, color)
+        g.fillStyle = edge
+        g.fillRect(0, 0, 4, 32)
+      }),
+    ),
+  )
+
 /** Fibres of uncoated card. Lies on the tiles on a second set of coordinates, next to their print. */
 export function paperGrain(): Texture {
   const [fibre, speck] = [hills(47, 60, 24), hills(53, 128, 128)]

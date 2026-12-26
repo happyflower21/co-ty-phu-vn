@@ -19,7 +19,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BOARD } from '../engine/boardData'
 import { modelOf } from './assetLoader'
-import { cutSheet, Kit, roundedRect, sweptRoof, type Vec } from './kit'
+import { BACK, cutSheet, FRONT, Kit, prune, roundedRect, sweptRoof, TOP, WALLS, type Vec } from './kit'
 import { BOARD_HALF, BOARD_YAW, CELL, CELL_SIZE, onTile, SEA_HALF, spotOf, TILE_DEPTH } from './layout'
 import { addNationalFlag, star } from './modelsBuilder'
 import type { Paints } from './paints'
@@ -50,10 +50,12 @@ export const TRAY_RADIUS = 10.1
 
 interface Detail {
   pixelsPerTile: number
+  /** On a turntable, instead of always lying the same way under the sun. */
+  isTurning?: boolean
 }
 
 /** Everything that never changes during a game: tray, frame, tiles, map, decks, corners and gold. */
-export function buildBoard(paints: Paints, { pixelsPerTile }: Detail): Group {
+export function buildBoard(paints: Paints, { pixelsPerTile, isTurning }: Detail): Group {
   const board = new Group()
   board.rotation.y = BOARD_YAW
 
@@ -64,7 +66,7 @@ export function buildBoard(paints: Paints, { pixelsPerTile }: Detail): Group {
   addDecks(kit, paints)
   const corners = addCorners(kit, paints)
   addGold(kit, paints)
-  board.add(kit.build(), ...corners)
+  board.add(kit.build(isTurning ? undefined : BOARD_YAW), ...corners)
 
   board.add(tiles(pixelsPerTile), sea(pixelsPerTile / 2), plates(), ...deckTops(), parkingSign(), ...cornerTargets())
   return board
@@ -97,50 +99,48 @@ function addTray(kit: Kit, paints: Paints): void {
   const r = TRAY_RADIUS
   kit.turned(
     paints.rim,
-    [[0, -0.36], [r - 0.7, -0.36], [r - 0.15, -0.2], [r, 0.1], [r - 0.05, 0.2], [r - 0.2, 0.2], [r - 0.34, 0.04], [r - 0.6, 0], [r - 0.75, 0]],
+    [[r - 0.15, -0.2], [r, 0.1], [r - 0.05, 0.2], [r - 0.2, 0.2], [r - 0.34, 0.04], [r - 0.75, 0]],
     [0, TABLE_Y, 0],
-    { sides: 96 },
+    { sides: 80 },
   )
   perSide(kit, () => {
     // A quarter of the top, painted for whoever sits on this side. It ends below the outer brass line.
-    const top = new CircleGeometry(r - 0.75, 24, -Math.PI * 0.75, Math.PI / 2)
+    const top = new CircleGeometry(r - 0.75, 18, -Math.PI * 0.75, Math.PI / 2)
     const { position, uv } = top.attributes
     for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i), position.getY(i) + r)
     kit.put(paints.tray, top.rotateX(-Math.PI / 2), [0, TABLE_Y, 0])
   })
-  for (const [radius, thickness] of [[r - 0.13, 0.05], [r - 0.75, 0.022], [r - 0.9, 0.012]]) {
-    kit.ring(paints.metal, radius, thickness, [0, TABLE_Y + (radius > r - 0.5 ? 0.2 : 0.004), 0], {
-      color: '#d2a75c',
-      turn: [Math.PI / 2, 0, 0],
-      sides: 128,
-    })
+  const color = '#d2a75c'
+  kit.turned(paints.metal, [[r - 0.08, 0.2], [r - 0.13, 0.245], [r - 0.18, 0.2]], [0, TABLE_Y, 0], { color, sides: 80 })
+  for (const [radius, half] of [[r - 0.75, 0.022], [r - 0.9, 0.012]]) {
+    kit.turned(paints.metal, [[radius + half, 0.004], [radius - half, 0.012]], [0, TABLE_Y, 0], { color, sides: 80 })
   }
 }
 
 function addFrame(kit: Kit, paints: Paints): void {
   const size = 2 * BOARD_HALF
   // Dark ground that shows as a fine line between the tiles.
-  kit.box(paints.clay, [size + 0.2, 0.4, size + 0.2], [0, TABLE_Y + 0.12, 0], { color: '#4a2d17', soft: 0 })
+  kit.box(paints.clay, [size + 0.2, 0.4, size + 0.2], [0, TABLE_Y + 0.12, 0], { color: '#8d7755', only: [TOP] })
   const middle = BOARD_HALF + 0.14 + RAIL_WIDTH / 2
   perSide(kit, () => {
     kit.box(paints.frame, [2 * FRAME_HALF - 0.1, RAIL_HEIGHT, RAIL_WIDTH], [0, TABLE_Y, middle], { soft: 0.1 })
     // Inlaid old brass between wood and card.
     kit.withoutShadow(() => {
-      kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', soft: 0.02 })
-      kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', soft: 0.015 })
+      kit.box(paints.metal, [size + 0.24, 0.42, 0.07], [0, TABLE_Y + 0.25, BOARD_HALF + 0.085], { color: '#b88a45', only: [TOP] })
+      kit.box(paints.metal, [2 * SEA_HALF - 0.02, 0.1, 0.05], [0, -0.075, SEA_HALF - 0.03], { color: '#b88a45', only: [TOP, FRONT, BACK] })
     })
     // Brass shoes cover the joints at the corners.
     kit.within([middle, 0, middle], 0, 1, () => {
       const [half, top] = [RAIL_WIDTH / 2 + 0.02, TABLE_Y + 0.79]
-      kit.box(paints.metal, [0.62, 0.82, 0.62], [0, TABLE_Y - 0.015, 0], { color: '#bf9149', soft: 0.12 })
+      kit.box(paints.metal, [0.62, 0.82, 0.62], [0, TABLE_Y - 0.015, 0], { color: '#bf9149', soft: 0.1 })
       kit.withoutShadow(() => {
         for (const [x, z] of [[-0.17, 0.17], [0.17, -0.17], [0.17, 0.17]]) {
-          kit.ball(paints.metal, [0.045, 0.03, 0.045], [x, top + 0.015, z], { color: '#e6c07a', detail: 8 })
+          kit.ball(paints.metal, [0.045, 0.03, 0.045], [x, top + 0.015, z], { color: '#e6c07a', detail: 6, isMound: true })
         }
         for (const side of [0, Math.PI / 2]) {
           kit.within([0, 0, 0], side, 1, () => {
             for (const y of [-0.42, -0.08]) {
-              kit.ball(paints.metal, [0.045, 0.045, 0.03], [0, y, half + 0.012], { color: '#e6c07a', detail: 8 })
+              kit.ball(paints.metal, [0.045, 0.045, 0.03], [0, y, half + 0.012], { color: '#e6c07a', detail: 6 })
             }
           })
         }
@@ -166,7 +166,9 @@ function tiles(pixelsPerTile: number): Mesh {
   const cards = BOARD.map((_, index) => {
     const { x, z, yaw, isCorner } = spotOf(index)
     const width = isCorner ? TILE_DEPTH : 1
-    const card = cutSheet(roundedRect(width - 0.03, TILE_DEPTH - 0.03, 0.055), 0.09, { bevel: 0.012, curve: 4 })
+    const card = cutSheet(roundedRect(width - 0.03, TILE_DEPTH - 0.03, 0.055), 0.09, { bevel: 0.012, curve: 2 })
+    // The cards stand too close together for anybody to see more than their tops and edges.
+    prune(card, 0.3)
     const [u0, v0, uSize, vSize] = uvOf(index)
     const { position } = card.attributes
     const [print, grain] = [new Float32Array(position.count * 2), new Float32Array(position.count * 2)]
@@ -196,7 +198,7 @@ function sea(pixelsPerUnit: number): Mesh {
 // ---------- The map ----------
 
 /** Rounds the corners of a hand-picked outline. */
-function outline(points: readonly LonLat[], detail = 4): Shape {
+function outline(points: readonly LonLat[], detail = 2): Shape {
   const line = new CatmullRomCurve3(
     points.map((point) => {
       const { x, z } = onMap(point)
@@ -206,6 +208,18 @@ function outline(points: readonly LonLat[], detail = 4): Shape {
     'centripetal',
   )
   return new Shape(line.getPoints(points.length * detail).slice(0, -1).map(({ x, y }) => new Vector2(x, y)))
+}
+
+/** The same shape without the points that are as good as on a line with their neighbors. */
+function straightened(shape: Shape): Shape {
+  const points = shape.getPoints()
+  const kept = [points[0]]
+  for (let i = 1; i < points.length; i++) {
+    const [from, to] = [kept.at(-1)!, points[(i + 1) % points.length]]
+    const way = to.clone().sub(from)
+    if (Math.abs(way.cross(points[i].clone().sub(from))) > 0.01 * way.length()) kept.push(points[i])
+  }
+  return new Shape(kept)
 }
 
 function isInside(shape: Vector2[], x: number, y: number): boolean {
@@ -221,14 +235,14 @@ function isInside(shape: Vector2[], x: number, y: number): boolean {
 function addMap(kit: Kit, paints: Paints): void {
   facingViewer(kit, () => {
     const layer = (points: readonly LonLat[], from: number, thickness: number, color: string, grow = 0) =>
-      kit.sheet(paints.clay, outline(points), thickness, [0, SEA_Y + from, 0], { color, bevel: 0.022, grow })
+      kit.sheet(paints.clay, straightened(outline(points)), thickness, [0, SEA_Y + from, 0], { color, bevel: 0.022, grow, isMound: true })
 
-    layer(MAINLAND, 0, 0.09, '#ecd49a', 0.06)
+    kit.withoutShadow(() => layer(MAINLAND, 0, 0.09, '#ecd49a', 0.06))
     layer(MAINLAND, 0.09, 0.09, '#a9c37c', -0.012)
     for (const hill of HILLS) layer(hill, 0.18, 0.085, '#7fa45c')
     for (const peak of PEAKS) layer(peak, 0.265, 0.08, '#c4985a')
-    layer(PHU_QUOC, 0, 0.09, '#ecd49a', 0.04)
     kit.withoutShadow(() => {
+      layer(PHU_QUOC, 0, 0.09, '#ecd49a', 0.04)
       layer(PHU_QUOC, 0.09, 0.05, '#7fa45c', -0.02)
       addWoods(kit, paints)
     })
@@ -247,7 +261,7 @@ function addWoods(kit: Kit, paints: Paints): void {
       const { x, z } = onMap(point)
       return [x, SEA_Y + 0.178, z]
     })
-    kit.rod(paints.glaze, bed, 0.024, { color: '#4d9fae' })
+    kit.rod(paints.glaze, bed, 0.024, { color: '#4d9fae', sides: 4, isMound: true })
   }
 
   // Woods on the hills: seen from above, they are what makes the layers read as landscape.
@@ -256,15 +270,15 @@ function addWoods(kit: Kit, paints: Paints): void {
     [HILLS, 0.265, 110, ['#4f7f3f', '#5f9147', '#44703a']],
     [PEAKS, 0.345, 22, ['#4a6b38', '#7d8f4a', '#5b7a3c']],
   ] as const) {
-    const woods = groups.map((group) => outline(group, 2).getPoints())
+    const woods = groups.map((group) => outline(group).getPoints())
     for (let i = 0, tries = 0; i < count && tries < 9000; tries++) {
       const [x, y] = [(random() - 0.75) * 4.4, (random() - 0.5) * 7]
       if (!woods.some((wood) => isInside(wood, x, y))) continue
       i++
       const size = 0.04 + random() * 0.035
-      kit.column(paints.clay, [0.004, size, size * 2.3], [x, SEA_Y + height - 0.01, -y], {
+      kit.column(paints.clay, [0, size, size * 2.3], [x, SEA_Y + height - 0.01, -y], {
         color: greens[i % greens.length],
-        sides: 6,
+        sides: 5,
       })
     }
   }
@@ -275,26 +289,28 @@ function addWoods(kit: Kit, paints: Paints): void {
 
 function addIsle(kit: Kit, paints: Paints, [lon, lat, size]: readonly [...LonLat, size: number], isMain: boolean): void {
   const { x, z } = onMap([lon, lat])
-  kit.within([x, SEA_Y, z], lon * 3, 1, () => {
-    kit.ball(paints.clay, [size * 1.08, 0.055, size * 0.82], [0, 0, 0], { color: '#f3e6bf', detail: 16 })
-    kit.ball(paints.clay, [size * 0.82, 0.08, size * 0.6], [0, 0.012, 0], { color: '#ead08f', detail: 14 })
-    if (!isMain) kit.ball(paints.clay, [size * 0.5, 0.085, size * 0.38], [size * 0.1, 0.05, 0], { color: '#5f9147', detail: 9 })
-  })
+  kit.within([x, SEA_Y, z], lon * 3, 1, () =>
+    kit.withoutShadow(() => {
+      kit.ball(paints.clay, [size * 1.08, 0.055, size * 0.82], [0, 0, 0], { color: '#f3e6bf', detail: 10, isMound: true })
+      kit.ball(paints.clay, [size * 0.82, 0.08, size * 0.6], [0, 0.012, 0], { color: '#ead08f', detail: 8, isMound: true })
+      if (!isMain) kit.ball(paints.clay, [size * 0.5, 0.085, size * 0.38], [size * 0.1, 0.05, 0], { color: '#5f9147', detail: 6, isMound: true })
+    }),
+  )
   if (!isMain) return
   // Lighthouse and flag stand upright for the viewer, on the island where people live.
   kit.within([x, SEA_Y + 0.06, z], 0, 1, () => {
     for (const [dx, dz, r] of [[-0.19, 0.05, 0.05], [-0.13, -0.1, 0.06], [0.2, 0.06, 0.05], [0.04, 0.13, 0.045]]) {
-      kit.ball(paints.clay, [r, r * 1.1, r], [dx, 0.05, dz], { color: '#56883f', detail: 8 })
+      kit.ball(paints.clay, [r, r * 1.1, r], [dx, 0.05, dz], { color: '#56883f', detail: 6, isMound: true })
     }
     kit.within([-0.07, 0, -0.01], 0, 1, () => {
       const [stone, red] = ['#fbf3df', '#c0392b']
       kit.column(paints.clay, [0.1, 0.115, 0.05], [0, 0, 0], { color: '#d9c79f' })
       for (let i = 0; i < 5; i++) {
         const [bottom, top] = [0.072 - i * 0.006, 0.066 - i * 0.006]
-        kit.column(paints.clay, [top, bottom, 0.09], [0, 0.05 + i * 0.09, 0], { color: i % 2 ? red : stone })
+        kit.column(paints.clay, [top, bottom, 0.09], [0, 0.05 + i * 0.09, 0], { color: i % 2 ? red : stone, sides: 8, isOpen: true })
       }
       kit.column(paints.clay, [0.066, 0.056, 0.024], [0, 0.5, 0], { color: '#5b4430' })
-      kit.column(paints.glaze, [0.036, 0.036, 0.07], [0, 0.524, 0], { color: '#ffe08a', sides: 10 })
+      kit.column(paints.glaze, [0.036, 0.036, 0.07], [0, 0.524, 0], { color: '#ffe08a', sides: 10, isOpen: true })
       kit.column(paints.clay, [0.006, 0.058, 0.06], [0, 0.594, 0], { color: red, sides: 12 })
     })
     addNationalFlag(kit, paints, [0.15, 0, 0.03], 0.68)
@@ -316,17 +332,17 @@ function addDecks(kit: Kit, paints: Paints): void {
     for (const { x, z, turn } of DECKS) {
       kit.within([x, SEA_Y, z], turn, 1, () => {
         const [w, d] = [CARD[0] + 0.24, CARD[1] + 0.24]
-        kit.box(paints.oak, [w, 0.06, d], [0, 0, 0], { color: '#a87446', soft: 0.02 })
+        kit.box(paints.oak, [w, 0.06, d], [0, 0, 0], { color: '#a87446', only: [TOP] })
         for (const side of [-1, 1]) {
-          kit.box(paints.oak, [w, 0.15, 0.08], [0, 0, side * (d / 2 - 0.04)], { color: '#9a673c', soft: 0.025 })
-          kit.box(paints.oak, [0.08, 0.15, d], [side * (w / 2 - 0.04), 0, 0], { color: '#9a673c', soft: 0.025 })
+          kit.box(paints.oak, [w, 0.15, 0.08], [0, 0, side * (d / 2 - 0.04)], { color: '#9a673c', soft: 0, isMound: true })
+          kit.box(paints.oak, [0.08, 0.15, d], [side * (w / 2 - 0.04), 0, 0], { color: '#9a673c', soft: 0, isMound: true })
         }
         const random = randomFrom(Math.round(x * 100) + 900)
         // The card on top throws the shadow for all of them.
         kit.withoutShadow(() => {
           for (let i = 0; i < 12; i++) {
             kit.within([(random() - 0.5) * 0.035, 0.06 + i * 0.0223, (random() - 0.5) * 0.035], (random() - 0.5) * 0.05, 1, () =>
-              kit.box(paints.clay, [CARD[0], 0.02, CARD[1]], [0, 0, 0], { color: i % 2 ? '#fbf4e2' : '#e4d3ae', soft: 0 }),
+              kit.box(paints.clay, [CARD[0], 0.02, CARD[1]], [0, 0, 0], { color: i % 2 ? '#fbf4e2' : '#e4d3ae', only: WALLS }),
             )
           }
         })
@@ -428,7 +444,7 @@ function addCell(kit: Kit, paints: Paints): void {
         kit.box(paints.clay, [side, 0.05, 0.075], [0, 0, reach], { color: '#a89680', soft: 0.012 })
         for (const y of [0.24, height - 0.02]) kit.box(paints.metal, [side, 0.032, 0.036], [0, y, reach], { color: iron, soft: 0.008 })
         for (let i = 1; i < 9; i++) {
-          kit.column(paints.metal, [0.0125, 0.0125, height - 0.05], [-side / 2 + (i * side) / 9, 0.05, reach], { color: iron, sides: 6 })
+          kit.box(paints.metal, [0.021, height - 0.05, 0.021], [-side / 2 + (i * side) / 9, 0.05, reach], { color: iron, only: WALLS })
         }
         kit.box(paints.wall, [0.1, height + 0.05, 0.1], [reach, 0, reach], { color: '#c9b592', soft: 0.014 })
         kit.box(paints.clay, [0.135, 0.035, 0.135], [reach, height + 0.05, reach], { color: '#a43a26', soft: 0.01 })
@@ -448,8 +464,8 @@ function addPavilion(kit: Kit, paints: Paints): void {
   kit.box(paints.clay, [0.4, 0.05, 0.12], [0, 0, 0.35], { color: stone, soft: 0.012 })
   for (const x of [-0.54, -0.2, 0.2, 0.54]) {
     for (const z of [-0.2, 0.2]) {
-      kit.column(paints.glaze, [0.032, 0.036, 0.4], [x, 0.11, z], { color: wood, sides: 10 })
-      kit.column(paints.clay, [0.045, 0.052, 0.03], [x, 0.11, z], { color: stone, sides: 10 })
+      kit.column(paints.glaze, [0.032, 0.036, 0.4], [x, 0.11, z], { color: wood, sides: 8, isOpen: true })
+      kit.column(paints.clay, [0.045, 0.052, 0.03], [x, 0.11, z], { color: stone, sides: 8 })
     }
   }
   kit.box(paints.wall, [1.0, 0.36, 0.05], [0, 0.11, -0.19], { color: '#e6bb6a', soft: 0.01 })
@@ -460,6 +476,7 @@ function addPavilion(kit: Kit, paints: Paints): void {
   for (const side of [-1, 1]) {
     kit.rod(paints.glaze, [[side * 0.4, 0.9, 0], [side * 0.27, 0.96, 0], [side * 0.17, 0.93, 0], [side * 0.1, 0.97, 0]], 0.02, {
       color: '#e8d7b4',
+      sides: 4,
     })
   }
 }
@@ -504,10 +521,10 @@ function addGold(kit: Kit, paints: Paints): void {
   perSide(kit, (side) => {
     kit.within([side % 2 ? 0.3 : -0.3, TABLE_Y, FRAME_HALF + 1.24], side % 2 ? -0.09 : 0.07, 1, () => {
       const [w, d] = [2.5, 1.25]
-      kit.box(paints.oak, [w, 0.08, d], [0, 0, 0], { color: '#8a5a34', soft: 0.03 })
+      kit.box(paints.oak, [w, 0.08, d], [0, 0, 0], { color: '#8a5a34', only: [TOP] })
       for (const s of [-1, 1]) {
-        kit.box(paints.oak, [w, 0.2, 0.1], [0, 0, s * (d / 2 - 0.05)], { color: '#9a673c', soft: 0.035 })
-        kit.box(paints.oak, [0.1, 0.2, d], [s * (w / 2 - 0.05), 0, 0], { color: '#9a673c', soft: 0.035 })
+        kit.box(paints.oak, [w, 0.2, 0.1], [0, 0, s * (d / 2 - 0.05)], { color: '#9a673c', soft: 0, isMound: true })
+        kit.box(paints.oak, [0.1, 0.2, d], [s * (w / 2 - 0.05), 0, 0], { color: '#9a673c', soft: 0, isMound: true })
       }
       const random = randomFrom(131 + side * 17)
       // Bars: three below, two across them, one on top.
@@ -516,34 +533,37 @@ function addGold(kit: Kit, paints: Paints): void {
       }
       const stacks = [[0.02, -0.28, 9], [0.36, -0.3, 6], [0.2, 0.02, 12], [0.55, 0, 4], [0.86, -0.22, 7], [0.02, 0.32, 3], [0.88, 0.14, 2], [0.5, 0.32, 5]]
       for (const [x, z, count] of stacks) {
-        // Hidden inside, it throws the shadow for the whole stack.
-        kit.column(paints.metal, [0.13, 0.13, count * 0.042 - 0.02], [x, 0.08, z], { color: '#8a5f1f', sides: 10 })
-        kit.withoutShadow(() => {
-          for (let i = 0; i < count; i++) {
-            kit.within([x + (random() - 0.5) * 0.03, 0.08 + i * 0.042, z + (random() - 0.5) * 0.03], random() * 3, 1, () =>
-              addCoin(kit, paints, i === count - 1),
-            )
-          }
-        })
+        for (let i = 0; i < count; i += 5) {
+          const at: Vec = [x + (random() - 0.5) * 0.03, 0.08 + i * COIN_HEIGHT, z + (random() - 0.5) * 0.03]
+          kit.within(at, random() * 3, 1, () => addCoins(kit, paints, Math.min(count - i, 5), i + 5 >= count))
+        }
       }
-      kit.within([0.8, 0.09, 0.4], 0.4, 1, () => addCoin(kit, paints, true))
+      kit.within([0.8, 0.09, 0.4], 0.4, 1, () => addCoins(kit, paints, 1, true))
     })
   })
 }
 
-/** An old coin with a square hole, or just its rim when another coin covers it. */
-function addCoin(kit: Kit, paints: Paints, isOnTop: boolean): void {
-  const rim = [[0.134, 0], [0.145, 0.007], [0.145, 0.035], [0.134, 0.042]] as const
-  const face = [[0.12, 0.042], [0.115, 0.034], [0, 0.034]] as const
-  kit.turned(paints.metal, isOnTop ? [...rim, ...face] : rim, [0, 0, 0], { color: '#e8b64a', sides: 18 })
+const COIN_HEIGHT = 0.042
+
+/** Old coins on top of each other. Only if nothing else lies on them, the square hole of the uppermost one is seen. */
+function addCoins(kit: Kit, paints: Paints, count: number, isOnTop: boolean): void {
+  const [color, sides, height] = ['#e8b64a', 16, count * COIN_HEIGHT]
+  const stack = new CylinderGeometry(0.146, 0.146, height, sides, 1, isOnTop)
+  const { uv } = stack.attributes
+  // One picture per coin. The lids, which come after the outside, get the plain gold from the middle of it.
+  for (let i = 0; i < uv.count; i++) uv.setY(i, i < 2 * (sides + 1) ? uv.getY(i) * count : 0.5)
+  kit.put(paints.coins, stack, [0, height / 2, 0], { color, isMound: true })
   if (!isOnTop) return
-  kit.box(paints.metal, [0.062, 0.01, 0.062], [0, 0.03, 0], { color: '#8a5f1f', soft: 0 })
+  kit.withoutShadow(() => {
+    kit.turned(paints.metal, [[0.146, height], [0, height - 0.006]], [0, 0, 0], { color, sides })
+    kit.box(paints.metal, [0.062, 0.01, 0.062], [0, height - 0.012, 0], { color: '#8a5f1f', only: [TOP] })
+  })
 }
 
 function addBar(kit: Kit, paints: Paints): void {
   // A brick with slanted sides, as it comes out of the mould.
   const profile = new Shape()
   profile.moveTo(-0.125, 0).lineTo(0.125, 0).lineTo(0.09, 0.13).lineTo(-0.09, 0.13)
-  kit.sheet(paints.metal, profile, 0.6, [-0.3, 0, 0], { color: '#edbd4f', bevel: 0.014, upright: true, turn: [0, Math.PI / 2, 0] })
-  kit.box(paints.metal, [0.3, 0.008, 0.09], [0, 0.128, 0], { color: '#c99a35', soft: 0 })
+  kit.sheet(paints.metal, profile, 0.6, [-0.3, 0, 0], { color: '#edbd4f', bevel: 0.014, upright: true, turn: [0, Math.PI / 2, 0], isMound: true })
+  kit.box(paints.metal, [0.3, 0.008, 0.09], [0, 0.128, 0], { color: '#c99a35', only: [TOP] })
 }

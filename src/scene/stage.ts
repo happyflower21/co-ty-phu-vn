@@ -25,7 +25,7 @@ import type { GameState } from '../engine/types'
 import { clockText, ENDING_SEC, matchSeconds, SKIPPING_RATE } from '../network/pace'
 import { buildBoard, FRAME_HALF, SEA_Y, TRAY_RADIUS } from './boardBuilder'
 import type { Callouts } from './callouts'
-import { Kit } from './kit'
+import { Kit, SUNS, type Vec } from './kit'
 import { BOARD_YAW, CLOCK, frameBoard, tileAt, type Framing } from './layout'
 import { buildClock } from './modelsBuilder'
 import { mixPaints, type Paints } from './paints'
@@ -54,9 +54,9 @@ export const VIEWS: Record<View | 'chase', { theta: number; phi: number; fov: nu
   flat: { theta: BOARD_YAW, phi: 0.0005, fov: 14 },
 }
 
-const LIGHTS: Record<Light, { sun: string; power: number; from: [number, number, number]; room: number; sky: string[] }> = {
-  day: { sun: '#fff3dc', power: 3.4, from: [-11, 17, 9], room: 0.42, sky: ['#d3e8ea', '#a9d6e6', '#7dbbdc'] },
-  dusk: { sun: '#ffb469', power: 3.9, from: [-14, 11.5, 8], room: 0.34, sky: ['#f6dfc4', '#f3d2b0', '#c9d5d4'] },
+const LIGHTS: Record<Light, { sun: string; power: number; from: Vec; room: number; sky: string[] }> = {
+  day: { sun: '#fff3dc', power: 3.4, from: SUNS.day, room: 0.42, sky: ['#d3e8ea', '#a9d6e6', '#7dbbdc'] },
+  dusk: { sun: '#ffb469', power: 3.9, from: SUNS.dusk, room: 0.34, sky: ['#f6dfc4', '#f3d2b0', '#c9d5d4'] },
 }
 
 const UP = new Vector3(0, 1, 0)
@@ -178,7 +178,7 @@ export class Stage {
     this.renderer = makeRenderer(this.quality)
     renderStats.read = () => {
       const { render, memory } = this.renderer.info
-      return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures }
+      return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, frames: render.frame }
     }
     const { domElement: canvas, shadowMap } = this.renderer
     shadowMap.autoUpdate = false
@@ -191,7 +191,7 @@ export class Stage {
     this.clock = buildClock(this.paints)
     this.clock.root.position.set(CLOCK.x, SEA_Y, CLOCK.z)
     this.sky = new Mesh(
-      new SphereGeometry(150, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      new SphereGeometry(150, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
       new MeshBasicMaterial({ side: BackSide, fog: false, toneMapped: false, depthWrite: false }),
     )
     // One and the same color, so that nothing shows where the river ends and the sky begins.
@@ -239,6 +239,11 @@ export class Stage {
     const studio = lawn.build()
     scene.add(studio)
     Object.assign(scene.fog!, { near: 100, far: 200 })
+    // The whole shadow map for a single house, so that there is even shade under the eaves.
+    const { shadow } = this.sun
+    const [{ left, right, top, bottom }, { bias, normalBias }] = [shadow.camera, shadow]
+    Object.assign(shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 }).updateProjectionMatrix()
+    Object.assign(shadow, { bias: -0.0001, normalBias: 0.005 })
     renderer.setPixelRatio(1)
     renderer.setSize(width, height, false)
     const pictures = this.pieces.sitesOf(seat).map((site, look) => {
@@ -248,13 +253,15 @@ export class Stage {
       camera.lookAt(0, aim, 0)
       renderer.shadowMap.needsUpdate = true
       renderer.render(scene, camera)
-      site.removeFromParent()
+      site.visible = false
       // At once, because the canvas is blank again as soon as the browser gets to draw.
       return renderer.domElement.toDataURL('image/webp', 0.9)
     })
     studio.traverse((part) => part instanceof Mesh && part.geometry.dispose())
     studio.removeFromParent()
     for (const child of others) child.visible = true
+    Object.assign(shadow.camera, { left, right, top, bottom }).updateProjectionMatrix()
+    Object.assign(shadow, { bias, normalBias })
     this.redraw()
     return pictures
   }

@@ -50,17 +50,21 @@ it('draws all models at once with one mesh per paint, and gives them back', () =
   expect(ray.intersectObjects(seen(board))[0].point.y).toBeCloseTo(2.4)
 })
 
-it('keeps what throws a shadow in front, and only draws that into the shadow map', () => {
+it('only draws into the shadow map what the sun does not shine on, and into the picture what can be seen', () => {
   const still = new StillLife()
   const models = [house(0), house(3)]
   new Group().add(still.root, ...models)
   still.show(models)
   const [{ geometry }] = seen(still.root)
-  // The walls of both houses, but none of their doors.
-  expect(geometry.userData.casting).toBe(72)
+  // The walls and the undersides of both houses, but none of their roofs and doors.
+  expect(geometry.userData).toEqual({ hidden: 12, casting: 60 })
   const { index, attributes } = geometry
-  const wide = Array.from({ length: 72 }, (_, i) => Math.abs(attributes.position.getX(index!.getX(i))))
+  const corners = Array.from({ length: index!.count }, (_, i) => index!.getX(i))
+  const wide = corners.slice(0, 60).map((corner) => Math.abs(attributes.position.getX(corner)))
   expect(new Set(wide)).toEqual(new Set([0.5, 2.5, 3.5]))
+  // Nobody can look at them from below.
+  expect(corners.slice(0, 12).every((corner) => attributes.position.getY(corner) === 0)).toBe(true)
+  expect(geometry.drawRange.start).toBe(12)
 })
 
 it('leaves alone what it cannot move', () => {
